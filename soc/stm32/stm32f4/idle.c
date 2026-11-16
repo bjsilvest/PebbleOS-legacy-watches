@@ -57,7 +57,8 @@ static void prv_enter_stop(void) {
   // On the F439 the same bit is LPUDS (under-drive), which stays clear.
   uint32_t cr = PWR->CR;
   cr &= ~PWR_CR_PDDS;
-  cr |= PWR_CR_LPDS;
+  // The internal flash powers down too, as the stock firmware had it.
+  cr |= PWR_CR_LPDS | PWR_CR_FPDS;
 #if defined(CONFIG_HAL_STM32_STM32F412)
   cr |= PWR_CR_LPLVDS;
 #endif
