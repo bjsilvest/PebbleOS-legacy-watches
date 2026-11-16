@@ -47,6 +47,15 @@ config SOC
       Stringified SoC name, for places that need the name as a token
       (e.g. sftool -c). Empty on QEMU and POSIX boards.
 
+config SOC_STM32_SLEEP_STATS
+    bool "Log sleep statistics"
+    depends on SOC_STM32F4
+    help
+      Log to the flash log, with every analytics heartbeat, the share of
+      time spent running, in WFI and in STOP mode, the time each call
+      site kept STOP mode blocked and the Bluetooth transport's sleep
+      counters. For battery life investigations.
+
 config POSIX_EMSCRIPTEN
     bool "Emscripten"
     depends on SOC_POSIX

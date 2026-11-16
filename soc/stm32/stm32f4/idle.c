@@ -4,10 +4,12 @@
 //! Idle: WFI, or STOP mode (clocks off, low-power regulator) for longer gaps,
 //! woken by the RTC wakeup timer or any EXTI line, as the stock firmware did.
 
+#include <pbl/bluetooth/hci_uart.h>
 #include <pbl/drivers/flash.h>
 #include <pbl/drivers/rtc.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/kernel/idle.h>
+#include <pbl/logging/logging.h>
 #include <pbl/services/analytics/analytics.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/math.h>
@@ -151,4 +153,17 @@ void pbl_analytics_external_collect_cpu_stats(void) {
   PBL_ANALYTICS_SET_UNSIGNED(cpu_sleep0_pct, wfi_pct);
   PBL_ANALYTICS_SET_UNSIGNED(cpu_sleep1_pct, stop_pct);
   PBL_ANALYTICS_SET_UNSIGNED(cpu_sleep2_pct, 0);
+
+#ifdef CONFIG_SOC_STM32_SLEEP_STATS
+  // In 0.01 %, over the heartbeat period.
+  static char s_buf[112];
+  PBL_LOG_ALWAYS("Sleep: run %lu wfi %lu stop %lu", (unsigned long)running_pct,
+                 (unsigned long)wfi_pct, (unsigned long)stop_pct);
+  soc_stm32_sleep_stats_take(s_buf, sizeof(s_buf));
+  PBL_LOG_ALWAYS("Sleep: blocked %s", s_buf);
+#ifdef CONFIG_BT_HCI_UART
+  pbl_bt_hci_uart_copy_rx_stats(s_buf, sizeof(s_buf));
+  PBL_LOG_ALWAYS("Sleep: hci %s", s_buf);
+#endif
+#endif
 }
