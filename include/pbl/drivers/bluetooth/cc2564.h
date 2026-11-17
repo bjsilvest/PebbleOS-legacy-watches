@@ -60,6 +60,9 @@ void cc2564_send_hcill(uint8_t msg);
 /** @brief Stop watching CTS for the wake pulse. */
 void cc2564_cts_wake_disable(void);
 
+/** @brief Whether the controller lets us send (holds our CTS asserted). */
+bool cc2564_cts_clear(void);
+
 /** @brief How far the last boot got, for diagnostics. */
 const char *cc2564_status(void);
 

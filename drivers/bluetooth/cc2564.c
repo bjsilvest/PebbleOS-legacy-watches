@@ -470,6 +470,10 @@ void cc2564_cts_wake_disable(void) {
   exti_disable(pbl_exti_stm32_config(&BOARD_BT_CTS));
 }
 
+bool cc2564_cts_clear(void) {
+  return pbl_gpio_get(&BOARD_BT_CTS) > 0;
+}
+
 void cc2564_shutdown(void) {
   // A plain write: the pin is an output once cc2564_boot() has run.
   pbl_gpio_set(&BOARD_BT_SHUTDOWN, true);

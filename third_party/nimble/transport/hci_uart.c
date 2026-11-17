@@ -1150,6 +1150,14 @@ static volatile RtcTicks s_last_rx_ticks;
 static volatile bool s_cc2564_restart_requested;
 static uint32_t s_cc2564_restarts;
 
+#ifdef CONFIG_BT_CC2564_SLEEP
+//! An awake controller holding CTS off this long, with nothing received, has
+//! stalled. How often the HCI task looks while awake.
+#define CTS_HELD_TIMEOUT_MS 3000U
+#define CTS_CHECK_MS        1000U
+static void prv_check_cts_held(void);
+#endif
+
 //! Drop a packet the parser was part way through.
 static void prv_h4_reset(void) {
   if (s_hci_h4sm.state != H4_SM_IDLE) {
@@ -1264,10 +1272,15 @@ static void prv_hci_task_main(void *unused) {
       prv_wake();
     }
 #elifdef CONFIG_BT_CC2564_SLEEP
-    (void)pbl_sem_take(&s_rx_ready, (s_hcill == HcillCtrlWaking)
-                                        ? PBL_MSEC(HCILL_CTRL_WAKE_TIMEOUT_MS)
-                                        : PBL_FOREVER);
+    pbl_timeout_t wait = PBL_FOREVER;
+    if (s_hcill == HcillCtrlWaking) {
+      wait = PBL_MSEC(HCILL_CTRL_WAKE_TIMEOUT_MS);
+    } else if (s_hcill == HcillAwake && s_controller_state == ControllerStateReady) {
+      wait = PBL_MSEC(CTS_CHECK_MS);
+    }
+    (void)pbl_sem_take(&s_rx_ready, wait);
     prv_hcill_check_false_wake();
+    prv_check_cts_held();
 #else
     pbl_sem_take(&s_rx_ready, PBL_FOREVER);
 #endif
@@ -1469,6 +1482,10 @@ static bool prv_write_byte_bounded(uint8_t byte) {
 }
 
 static void prv_tx_stalled(void) {
+  if (s_controller_state != ControllerStateReady) {
+    // Already restarting, or failed for good.
+    return;
+  }
   s_controller_state = ControllerStatePending;
   cc2564_report_stall(s_rx_paused, s_evt_waiting);
   const RtcTicks now = rtc_get_ticks();
@@ -1485,6 +1502,33 @@ static void prv_tx_stalled(void) {
   s_cc2564_restart_requested = true;
   pbl_sem_give(&s_rx_ready);
 }
+
+#ifdef CONFIG_BT_CC2564_SLEEP
+static RtcTicks s_cts_off_ticks;
+
+//! In the HCI task while awake. An awake controller sends GO_TO_SLEEP_IND
+//! before it holds CTS off for long, so CTS off with nothing received is a
+//! stall. Catch it here: with packets waiting on the controller the host
+//! may not write again for over a minute.
+static void prv_check_cts_held(void) {
+  if (s_controller_state != ControllerStateReady || s_hcill != HcillAwake || cc2564_cts_clear()) {
+    s_cts_off_ticks = 0U;
+    return;
+  }
+  const RtcTicks now = rtc_get_ticks();
+  if (s_cts_off_ticks == 0U) {
+    s_cts_off_ticks = now;
+    return;
+  }
+  const RtcTicks timeout = (CTS_HELD_TIMEOUT_MS * RTC_TICKS_HZ) / 1000U;
+  if ((now - s_cts_off_ticks) < timeout || (now - s_last_rx_ticks) < timeout) {
+    return;
+  }
+  s_cts_off_ticks = 0U;
+  PBL_LOG_ERR("CTS held off while awake");
+  prv_tx_stalled();
+}
+#endif
 #endif
 
 static void prv_write(const uint8_t *data, size_t len) {
