@@ -15,6 +15,13 @@
     __data_load_start = LOADADDR(.kernel_data);
 
 #if CONFIG_CCM_SIZE
+    /* The main thread's stack stays in SRAM, which has room for it: the kernel heap in CCM needs
+       the 4 KB for album art (16 KB on spalding). Matched by name before .ccm_bss takes the other
+       thread stacks. */
+    .kernel_sram_kstack (NOLOAD) : ALIGN(8) {
+        *(.bss.kstack.s_main_stack)
+    } >RAM
+
     /* Zeroed data that is never a DMA target, moved out of the scarce SRAM.
        Must come before the generic .bss rules below, which would take it. */
     .ccm_bss (NOLOAD) : ALIGN(8) {
