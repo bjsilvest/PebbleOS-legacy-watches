@@ -1,0 +1,80 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig ALS
+    bool "Ambient Light Sensor"
+    help
+      Ambient light sensor drivers (pbl/drivers/als.h). The board
+      instantiates the sensor it has and exports it as ALS.
+
+if ALS
+
+config ALS_OPT3001
+    bool "TI OPT3001"
+    default DT_HAS_TI_OPT3001_ENABLED
+    select I2C
+    help
+      Support for the TI OPT3001 ambient light sensor.
+
+config ALS_OPT3001_ALWAYS_ON
+    bool "Convert continuously"
+    depends on ALS_OPT3001
+    help
+      Keep converting instead of converting once per read, for faster reads
+      at the cost of power.
+
+config ALS_W1160
+    bool "Sensortek W1160"
+    default DT_HAS_SENSORTEK_W1160_ENABLED
+    select I2C
+    select REGULATOR
+    help
+      Support for the Sensortek W1160 ambient light sensor.
+
+config ALS_STM32_ADC
+    bool "Analog sensor on the STM32 ADC"
+    depends on SOC_STM32F4
+    help
+      Photodiode or phototransistor read through ADC1 against VREFINT,
+      powered by a GPIO (silk, snowy, spalding).
+
+config ALS_THRESHOLD_LOCAL
+    bool "Keep the dark threshold off the phone sync"
+    help
+      Do not sync the backlight's ambient light threshold with the phone,
+      and drop a stored one once. For sensors whose scale differs a lot
+      from other watches (the original Pebble's reads ~235 in the dark), so
+      a value synced from another watch model cannot keep the backlight off.
+
+config ALS_LUX_TABLE
+    bool "Convert levels to lux with a board table"
+    depends on ALS_STM32_ADC
+    help
+      Convert raw levels to lux by interpolating between calibration points
+      in the sensor's pbl_als_scale table, for a sensor whose response
+      is far from linear (a phototransistor that flattens out in bright
+      light), instead of the linear offset/num/den conversion.
+
+config ALS_SIM
+    bool "Simulator"
+    default y if SOC_QEMU_PEBBLE || SOC_POSIX
+    help
+      Simulated ambient light sensor, reading a level set through its
+      simulator API (pbl/drivers/als/sim.h).
+
+config ALS_BITS
+    int "Ambient light sensor resolution (bits)"
+    default 12 if ALS_OPT3001
+    default 16 if ALS_W1160
+    default 12 if ALS_SIM
+    default 12 if ALS_STM32_ADC
+    help
+      Number of bits in the ambient light sensor reading. Used to derive
+      PBL_ALS_LEVEL_MAX, which bounds the dark/backlight thresholds
+      exposed to the shell and settings UI.
+
+module = DRIVER_ALS
+module-str = Ambient Light Sensor
+source "subsys/logging/Kconfig.template.log_level"
+
+endif # ALS

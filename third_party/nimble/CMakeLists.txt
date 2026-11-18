@@ -74,13 +74,13 @@ if(CONFIG_BT_HCI_NRF52)
 elseif(CONFIG_BT_HCI_SF32LB52)
   list(APPEND sources
     transport/hci_sf32lb52.c
-    ../nonfree/pebbleos-nonfree/sf32lb52/lcpu_52x.c
   )
-  if(CONFIG_NIMBLE_HCI_SF32LB52_TRACE_BINARY)
-    pbl_compile_definitions(NIMBLE_HCI_SF32LB52_TRACE NIMBLE_HCI_SF32LB52_TRACE_BINARY)
-  elseif(CONFIG_NIMBLE_HCI_SF32LB52_TRACE_LOG)
+  if(CONFIG_NIMBLE_HCI_SF32LB52_TRACE_LOG)
     pbl_compile_definitions(NIMBLE_HCI_SF32LB52_TRACE NIMBLE_HCI_SF32LB52_TRACE_LOG)
   endif()
+elseif(CONFIG_BT_HCI_UART AND (CONFIG_BT_CONTROLLER_CC2564 OR CONFIG_BT_CONTROLLER_DA1468X))
+  # The STM32 boards' controllers, on the STM32 USART driver.
+  list(APPEND sources transport/hci_uart_legacy.c)
 elseif(CONFIG_BT_HCI_UART)
   list(APPEND sources transport/hci_uart.c)
 elseif(CONFIG_BT_HCI_FAKE)

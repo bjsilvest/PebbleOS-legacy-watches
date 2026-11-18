@@ -4,39 +4,35 @@
 choice
     prompt "SoC"
     help
-      SoC family. Real boards pick a vendor SoC; QEMU boards pick
-      SOC_QEMU and then choose the emulated core.
+      SoC. Real boards pick their SoC line; QEMU boards pick the core of
+      the Pebble QEMU machine.
 
-config SOC_NRF52
-    bool "Nordic nRF52"
-    select HAL_NORDIC
-    select CPU_CORTEX_M4
-    select CPU_HAS_FPU
-
-config SOC_SF32LB52
-    bool "SiFli SF32LB52"
-    select HAL_SIFLI
-    select CPU_STAR_MC1
-    select CPU_HAS_FPU
-    select RAMFUNC
-
-config SOC_STM32F4
-    bool "ST STM32F4"
-    select HAL_STM32
-    select CPU_CORTEX_M4
-    select CPU_HAS_FPU
-
-config SOC_QEMU
-    bool "QEMU emulated"
+rsource "nrf/Kconfig.soc"
+rsource "sf32lb/Kconfig.soc"
+rsource "qemu/Kconfig.soc"
+rsource "stm32/Kconfig.soc"
 
 config SOC_POSIX
     bool "POSIX host"
     select ARCH_POSIX
+    select SOC_HAS_RESET
+    select TIMER_POSIX
     help
       Run the firmware as a native application on a POSIX host
       (Linux, macOS), with emulated peripherals.
 
 endchoice
+
+config SOC_HAS_MPU_REGIONS
+    bool
+    help
+      The SoC declares MPU regions in pbl_soc_mpu_regions.
+
+config SOC_HAS_RESET
+    bool
+    help
+      The SoC implements pbl_soc_reset(), which the kernel uses instead
+      of the architecture's reset.
 
 config SOC
     string
@@ -46,15 +42,6 @@ config SOC
     help
       Stringified SoC name, for places that need the name as a token
       (e.g. sftool -c). Empty on QEMU and POSIX boards.
-
-config SOC_STM32_SLEEP_STATS
-    bool "Log sleep statistics"
-    depends on SOC_STM32F4
-    help
-      Log to the flash log, with every analytics heartbeat, the share of
-      time spent running, in WFI and in STOP mode, the time each call
-      site kept STOP mode blocked and the Bluetooth transport's sleep
-      counters. For battery life investigations.
 
 config POSIX_EMSCRIPTEN
     bool "Emscripten"
@@ -74,21 +61,11 @@ config SDL
 
 config QEMU
     bool
-    default y if SOC_QEMU
     help
-      Derived alias for SOC_QEMU. Gates features that don't make
+      Derived alias for SOC_QEMU_PEBBLE. Gates features that don't make
       sense under emulation.
 
-choice
-    prompt "Emulated core"
-    depends on SOC_QEMU
-
-config SOC_QEMU_CORTEX_M4
-    bool "Cortex-M4"
-    select CPU_CORTEX_M4
-
-config SOC_QEMU_CORTEX_M33
-    bool "Cortex-M33"
-    select CPU_CORTEX_M33
-
-endchoice
+rsource "nrf/Kconfig"
+rsource "qemu/Kconfig"
+rsource "sf32lb/Kconfig"
+rsource "stm32/Kconfig"

@@ -7,11 +7,11 @@
 
 #include <stdint.h>
 
-#include <pbl/drivers/rtc.h>
 #include <pbl/kernel/msgq.h>
 #include <pbl/kernel/mutex.h>
+#include <pbl/kernel/work.h>
 #include <pbl/services/hrm/hrm_activity_scene.h>
-#include <pbl/services/new_timer/new_timer.h>
+#include <pbl/services/time.h>
 #include <pbl/util/circular_buffer.h>
 #include <pbl/util/list.h>
 
@@ -27,9 +27,9 @@
  */
 
 /**
- * @brief Callback receiving HRM events, for KernelBG and KernelMain subscribers.
+ * @brief Callback receiving HRM events, for SysWorkq and KernelMain subscribers.
  *
- * Called on KernelBG with the HRM manager lock held.
+ * Called on SysWorkq with the HRM manager lock held.
  *
  * @param event Event.
  * @param context Context given at subscription.
@@ -65,12 +65,12 @@ typedef struct HRMSubscriberState {
   AppInstallId app_id;
   /** Task of the subscriber. */
   PebbleTask task;
-  /** Queue events are sent to; NULL for KernelBG. */
+  /** Queue events are sent to; NULL for SysWorkq. */
   struct pbl_msgq *queue;
 
-  /** Callback, only for KernelBG subscribers. */
+  /** Callback, only for SysWorkq subscribers. */
   HRMSubscriberCallback callback_handler;
-  /** Callback context, only for KernelBG subscribers. */
+  /** Callback context, only for SysWorkq subscribers. */
   void *callback_context;
 
   /** Requested update interval, in seconds. */
@@ -88,17 +88,21 @@ typedef struct HRMSubscriberState {
   HRMFeature features;
 
   /** Tick count of the last usable reading this subscriber received. */
-  RtcTicks last_valid_bpm_ticks;
+  uint64_t last_valid_bpm_ticks;
+  /** Waiting for a usable reading since @ref due_since_ticks. */
+  bool is_due;
+  /** Tick count at which this subscriber became due, valid while @ref is_due. */
+  uint64_t due_since_ticks;
 } HRMSubscriberState;
 
 /**
- * @brief Number of events queued for KernelBG subscribers.
+ * @brief Number of events queued for SysWorkq subscribers.
  *
  * Updates come at about 1 Hz, with up to 2 events per second: 8 events allow a 4 s stall when
  * subscribed to both BPM and another feature.
  */
 #define NUM_EVENTS_TO_QUEUE (8)
-/** @brief Size of the KernelBG event storage, in bytes. */
+/** @brief Size of the SysWorkq event storage, in bytes. */
 #define EVENT_STORAGE_SIZE (sizeof(PebbleHRMEvent) * NUM_EVENTS_TO_QUEUE)
 
 /** @brief Accelerometer samples per accelerometer manager update. */
@@ -130,14 +134,14 @@ struct HRMManagerState {
   /** Subscriber list. */
   ListNode *subscribers;
 
-  /** Events pending for KernelBG subscribers. */
-  CircularBuffer system_task_event_buffer;
+  /** Events pending for SysWorkq subscribers. */
+  CircularBuffer sys_work_event_buffer;
   /** Number of dropped events. */
   uint32_t dropped_events;
   /** Last session reference assigned. */
   HRMSessionRef next_session_ref;
-  /** Storage of @ref system_task_event_buffer. */
-  uint8_t system_task_event_storage[EVENT_STORAGE_SIZE];
+  /** Storage of @ref sys_work_event_buffer. */
+  uint8_t sys_work_event_storage[EVENT_STORAGE_SIZE];
 
   /** Accelerometer manager subscription, while the sensor is on. */
   AccelManagerState *accel_state;
@@ -153,8 +157,8 @@ struct HRMManagerState {
   /** Battery state subscription, to track the charger. */
   EventServiceInfo charger_subscription;
 
-  /** Timer turning the sensor back on. */
-  TimerID update_enable_timer_id;
+  /** Timer checking due, expired, and unserved subscriptions. */
+  struct pbl_delayed_work update_enable_timer;
 
   /** Driver reports since the last turn-off check, up to @ref HRM_CHECK_SENSOR_DISABLE_COUNT. */
   uint8_t check_disable_counter;
@@ -167,7 +171,7 @@ struct HRMManagerState {
   /**
    * Tick count when the sensor, or the current optical path, was turned on; 0 while off.
    */
-  RtcTicks sensor_on_since_ticks;
+  uint64_t sensor_on_since_ticks;
   /** The unserved timeout warning was logged during this on-time. */
   bool unserved_timeout_logged;
 
@@ -187,9 +191,9 @@ struct HRMManagerState {
 };
 
 /**
- * @brief Subscribe a KernelBG or KernelMain client to sensor updates.
+ * @brief Subscribe a SysWorkq or KernelMain client to sensor updates.
  *
- * KernelBG clients must pass a callback. KernelMain clients may instead receive events through
+ * SysWorkq clients must pass a callback. KernelMain clients may instead receive events through
  * the event service. Apps and workers use sys_hrm_manager_app_subscribe().
  *
  * @param app_id App install id, @c INSTALL_ID_INVALID for system subscribers.
@@ -198,7 +202,7 @@ struct HRMManagerState {
  * @param features Requested features.
  * @param low_latency true for consumers showing live data that need prompt updates; false for
  * background logging and streaming, letting the sensor drain its FIFO less often to save power.
- * @param callback KernelBG callback.
+ * @param callback SysWorkq callback.
  * @param context Context passed to @p callback.
  * @return Session reference.
  */

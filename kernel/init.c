@@ -6,8 +6,58 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <pbl/device.h>
 #include <pbl/kernel/init.h>
+#include <pbl/kernel/malloc.h>
+#include <pbl/logging/backend.h>
+#include <pbl/logging/logging.h>
+#include <pbl/task_wdt/task_wdt.h>
+#include <pbl/version.h>
 
+static struct pbl_thread s_main_thread;
+PBL_THREAD_STACK_DEFINE(s_main_stack, CONFIG_KERNEL_MAIN_STACK_SIZE);
+
+static void prv_main_entry(void *arg) {
+  int (*entry)(void) = arg;
+
+#ifdef CONFIG_LOG
+  pbl_log_init();
+#endif
+#ifdef CONFIG_TASK_WDT
+  pbl_task_wdt_init();
+#endif
+  (void)pbl_device_init_all();
+
+  entry();
+}
+
+void kernel_init(int (*entry)(void)) {
+  mpu_init();
+  arch_early_init();
+  pbl_soc_early_init();
+  pbl_irq_init();
+  arch_init();
+  pbl_malloc_init();
+  pbl_log_early_init();
+
+  PBL_LOG_ALWAYS("*** Booting PebbleOS %s ***", PBL_VERSION_TAG);
+
+  const struct pbl_thread_attr attr = {
+    .name = "KernelMain",
+    .entry = prv_main_entry,
+    .arg = (void *)entry,
+    .prio = CONFIG_KERNEL_MAIN_THREAD_PRIO,
+    .privileged = true,
+    .stack = s_main_stack,
+    .stack_size = sizeof(s_main_stack),
+  };
+  PBL_ASSERTN(pbl_thread_create(&s_main_thread, &attr) == 0);
+  sys_workq_init();
+
+  pbl_kernel_start();
+}
+
+#ifndef CONFIG_ARCH_POSIX
 extern uint8_t __data_load_start[];
 extern uint8_t __data_start[];
 extern uint8_t __data_end[];
@@ -36,9 +86,6 @@ void kernel_prep_c(void) {
   memset(__ccm_bss_start, 0, __ccm_bss_end - __ccm_bss_start);
 #endif
 
-  pbl_soc_early_init();
-
-  main();
-
-  PBL_ASSERTN(false);
+  kernel_init(main);
 }
+#endif

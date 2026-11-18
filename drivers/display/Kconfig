@@ -10,17 +10,28 @@ if DISPLAY
 
 config DISPLAY_SF32LB_LCDC
     bool "SiFli SF32LB LCD controller"
-    default y if SOC_SF32LB52
-    depends on CLK_SF32LB && PINCTRL && RESET_SF32LB
+    default DT_HAS_SIFLI_SF32LB52_LCDC_ENABLED
+    depends on SOC_SF32LB52
+    select CLK
     select PANEL
+    select PINCTRL
+    select RESET
     help
       Support for the SiFli SF32LB LCD controller, driving a JDI
       memory-in-pixel panel.
 
+config DISPLAY_SF32LB_LCDC_IRQ_PRIO
+    int "Interrupt priority"
+    default 5
+    depends on DISPLAY_SF32LB_LCDC
+    help
+      Priority of the controller interrupt.
+
 config DISPLAY_SHARP_LS013B7DH01
     bool "Sharp LS013B7DH01"
-    default y if SOC_NRF52
-    depends on PWM && SPI
+    default DT_HAS_SHARP_LS013B7DH01_ENABLED
+    select PWM
+    select SPI
     help
       Support for the Sharp LS013B7DH01 memory LCD.
 
@@ -41,7 +52,8 @@ config DISPLAY_ICE40LP_STM32
 
 config DISPLAY_QEMU
     bool "QEMU Framebuffer Display"
-    default y if SOC_QEMU
+    default DT_HAS_QEMU_PEBBLE_DISPLAY_ENABLED
+    depends on SOC_QEMU_PEBBLE
     help
       Support for the QEMU framebuffer display peripheral.
 
@@ -52,9 +64,34 @@ config DISPLAY_SDL
     help
       Display shown in an SDL window on the host of a native build.
 
+if DISPLAY_SDL
+
+config DISPLAY_SDL_WIDTH
+    int "SDL display width"
+    help
+      Width of the SDL display, in pixels.
+
+config DISPLAY_SDL_HEIGHT
+    int "SDL display height"
+    help
+      Height of the SDL display, in pixels.
+
+config DISPLAY_SDL_MONO
+    bool "SDL display is monochrome"
+    help
+      The SDL display takes a 1-bit framebuffer, 8-bit color otherwise.
+
+config DISPLAY_SDL_ROUND
+    bool "SDL display is round"
+    help
+      The SDL display hides the pixels outside the circle of the
+      LS013B7DD02 panel.
+
+endif # DISPLAY_SDL
+
 config DISPLAY_SHELL
     bool "Shell commands"
-    default y
+    default DRIVER_SHELL
     depends on SHELL
     help
       The display shell command, to show the display and turn its panel on
