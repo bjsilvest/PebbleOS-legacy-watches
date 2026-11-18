@@ -643,6 +643,9 @@ static int prv_write_page_begin(const void *vp_buffer, const FlashAddress start_
   return (result < 0) ? result : (int)bytes_in_page;
 }
 
+//! Sector of the last erase started: suspend and resume go to its bank.
+static FlashAddress s_erase_sector;
+
 static int prv_erase_sector_begin(FlashAddress sector_addr) {
   int result = -EIO;
 
@@ -651,6 +654,7 @@ static int prv_erase_sector_begin(FlashAddress sector_addr) {
   // that's being erased they're going to have a bad time. This will probably
   // cause some client fallout though, so tackle this later.
   sector_addr = prv_sector_base(sector_addr);
+  s_erase_sector = sector_addr;
 
   pbl_flash_s29vs_use();
   prv_issue_command(sector_addr, S29VSCommand_ClearStatusRegister);
@@ -834,18 +838,20 @@ static int prv_op_erase_suspend(const struct pbl_flash *flash) {
   (void)flash;
   int ret;
 
+  // Commands and status go to the erasing sector's bank: from another bank the status only says
+  // the operation is elsewhere.
   pbl_flash_s29vs_use();
-  const uint8_t sr = prv_read_status_register(0);
+  const uint8_t sr = prv_read_status_register(s_erase_sector);
   if ((sr & S29VSStatusBit_DeviceReady) != 0) {
     // No erase in progress to suspend: it completed before this call.
     ret = 1;
   } else if ((sr & S29VSStatusBit_BankStatus) != 0) {
-    // The operation is in another bank.
+    // The operation is in another bank than the erase.
     ret = -EINVAL;
   } else {
-    prv_issue_command(0, S29VSCommand_EraseSuspend);
+    prv_issue_command(s_erase_sector, S29VSCommand_EraseSuspend);
     // The erase may have completed between the status read and the command
-    ret = (prv_poll_for_ready(0) & S29VSStatusBit_EraseSuspended) ? 0 : 1;
+    ret = (prv_poll_for_ready(s_erase_sector) & S29VSStatusBit_EraseSuspended) ? 0 : 1;
   }
   prv_release();
 
@@ -857,9 +863,9 @@ static int prv_op_erase_resume(const struct pbl_flash *flash) {
   int ret;
 
   pbl_flash_s29vs_use();
-  const uint8_t sr = prv_read_status_register(0);
+  const uint8_t sr = prv_read_status_register(s_erase_sector);
   if ((sr & S29VSStatusBit_DeviceReady) != 0 && (sr & S29VSStatusBit_EraseSuspended) != 0) {
-    prv_issue_command(0, S29VSCommand_EraseResume);
+    prv_issue_command(s_erase_sector, S29VSCommand_EraseResume);
     ret = 0;
   } else {
     // Busy, or no suspended erase to resume
