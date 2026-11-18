@@ -4,10 +4,10 @@
 //! System clock source on the STM32F4 RTC, clocked by the 32.768 kHz LSE: the calendar and its
 //! sub-second counter, which keep counting in STOP mode, unlike SysTick and the timers.
 //!
-//! The asynchronous prescaler is set to give PBL_TICK_HZ sub-second steps, the synchronous one
-//! to keep the calendar at 1 Hz, so the stock bootloader and PRF still read the time. The
-//! counter is the calendar time in sub-second steps, cut to 32 bits; setting the calendar moves
-//! an offset instead, so the counter never jumps (see stm32_rtc_calendar_set()).
+//! The prescalers are the stock ones (see STM32_RTC_PREDIV_A), so the counter runs at
+//! STM32_RTC_COUNTER_HZ (256 Hz), and the kernel converts to its ticks. The counter is the
+//! calendar time in sub-second steps, cut to 32 bits; setting the calendar moves an offset
+//! instead, so the counter never jumps (see stm32_rtc_calendar_set()).
 
 #include <stdint.h>
 
@@ -18,12 +18,7 @@
 
 #include <pbl/soc/stm32/regs.h>
 
-#define LSE_HZ 32768U
-
-static_assert(LSE_HZ % PBL_TICK_HZ == 0U, "the tick rate must divide the LSE");
-
-#define PREDIV_A ((LSE_HZ / PBL_TICK_HZ) - 1U)
-#define PREDIV_S (PBL_TICK_HZ - 1U)
+#define PREDIV_S STM32_RTC_PREDIV_S
 
 static uint32_t s_offset;
 
@@ -62,7 +57,7 @@ uint32_t stm32_rtc_counter_raw(void) {
   const uint64_t seconds = (uint64_t)prv_days(dr) * 86400U + prv_seconds(tr);
   const uint32_t sub = (ssr <= PREDIV_S) ? (PREDIV_S - ssr) : 0U;
 
-  return (uint32_t)(seconds * PBL_TICK_HZ) + sub;
+  return (uint32_t)(seconds * STM32_RTC_COUNTER_HZ) + sub;
 }
 
 void stm32_rtc_counter_moved(uint32_t before, uint32_t after) {
@@ -87,7 +82,7 @@ const struct pbl_clocksource *const pbl_system_clocksource = &s_rtc_cs;
 
 static int prv_init(const struct pbl_device *dev) {
   stm32_rtc_start();
-  pbl_clocksource_set_hz(&s_rtc_cs, PBL_TICK_HZ);
+  pbl_clocksource_set_hz(&s_rtc_cs, STM32_RTC_COUNTER_HZ);
 
   return 0;
 }
