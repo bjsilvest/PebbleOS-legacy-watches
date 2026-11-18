@@ -11,8 +11,8 @@
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/bitops.h>
 
-#include <board/board.h>
-#include <stm32f4xx.h>
+#include <pbl/board.h>
+#include <pbl/soc/stm32/regs.h>
 #include <system/rtc_registers.h>
 
 #define TIMER_FREQUENCY_HZ 32000

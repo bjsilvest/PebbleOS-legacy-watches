@@ -31,11 +31,12 @@
 #include <pbl/logging/logging.h>
 #include <pbl/soc/stm32/sleep.h>
 
-#include <board/board.h>
-#include <kernel/pbl_malloc.h>
+#include <pbl/board.h>
+#include <pbl/kernel/malloc.h>
 #include <pbl/kernel/delay.h>
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 #include <uzlib.h>
+#include <applib/platform.h>
 #if PBL_ROUND
 #include <applib/graphics/framebuffer.h>
 #include <mfg/mfg_info.h>
@@ -163,7 +164,7 @@ static bool prv_write_bitstream(void) {
   struct {
     TINF_DATA d;
     uint8_t dict[BITSTREAM_WINDOW];
-  } *s = kernel_malloc(sizeof(*s));
+  } *s = pbl_malloc(sizeof(*s));
   if (!s) {
     PBL_LOG_ERR("No memory to inflate the FPGA bitstream");
     return false;
@@ -182,7 +183,7 @@ static bool prv_write_bitstream(void) {
     res = uzlib_uncompress(&s->d);
     prv_spi_write(chunk, s->d.dest - chunk);
   } while (res == TINF_OK);
-  kernel_free(s);
+  pbl_free(s);
 
   if (res != TINF_DONE) {
     PBL_LOG_ERR("FPGA bitstream inflate failed: %d", res);

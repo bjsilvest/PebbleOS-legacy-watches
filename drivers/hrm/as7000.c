@@ -6,6 +6,7 @@
 
 #include <string.h>
 
+#include <pbl/kernel/time.h>
 #include <pbl/drivers/gpio/stm32.h>
 #include <pbl/drivers/hrm.h>
 #include <pbl/drivers/hrm/as7000.h>
@@ -13,12 +14,12 @@
 #include <pbl/kernel/delay.h>
 #include <pbl/logging/logging.h>
 #include <pbl/services/hrm/hrm_manager.h>
-#include <pbl/services/system_task.h>
+#include <pbl/kernel/work.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
 #include <applib/app_logging.h>
-#include <board/board.h>
+#include <pbl/board.h>
 #include <mfg/mfg_info.h>
 
 PBL_LOG_MODULE_DEFINE(driver_hrm_as7000, CONFIG_DRIVER_HRM_LOG_LEVEL);
@@ -318,7 +319,7 @@ static void prv_handshake_isr(void) {
   dev->state->missed_seconds = 0;
   if (!dev->state->handshake_pending) {
     dev->state->handshake_pending =
-        system_task_add_callback_from_isr_droppable(prv_handle_handshake, (void *)dev);
+        pbl_sys_work_try_call(prv_handle_handshake, (void *)dev);
   }
 }
 
@@ -341,7 +342,7 @@ static void prv_power_off(HRMDevice *dev) {
   pbl_gpio_stm32_analog(&dev->int_gpio);
 
   const uint32_t elapsed_ms =
-      (uint32_t)((rtc_get_ticks() - state->power_on_ticks) * 1000 / RTC_TICKS_HZ);
+      (uint32_t)((pbl_uptime_ticks() - state->power_on_ticks) * 1000 / PBL_TICK_HZ);
   if (elapsed_ms < BOOT_DELAY_MS) {
     pbl_sleep_ms(BOOT_DELAY_MS - elapsed_ms);
   }
@@ -350,7 +351,7 @@ static void prv_power_off(HRMDevice *dev) {
   if (dev->led_supply != nullptr) {
     (void)pbl_regulator_disable(dev->led_supply);
   }
-  state->power_off_ticks = rtc_get_ticks();
+  state->power_off_ticks = pbl_uptime_ticks();
   state->state = AS7000State_Off;
   PBL_LOG_DBG("AS7000 off");
 }
@@ -371,7 +372,7 @@ static void prv_watchdog_cb(void *context) {
   HRMDevice *dev = context;
 
   if (++dev->state->missed_seconds == WATCHDOG_TIMEOUT_S) {
-    system_task_add_callback(prv_watchdog_system_cb, context);
+    pbl_sys_work_call(prv_watchdog_system_cb, context);
   }
 }
 
@@ -381,7 +382,7 @@ static bool prv_wait_int(HRMDevice *dev, bool level, int timeout_ms) {
     if ((pbl_gpio_get_raw(&dev->int_gpio) > 0) == level) {
       return true;
     }
-    system_task_watchdog_feed();
+    pbl_task_wdt_feed_self();
     pbl_sleep_ms(1);
   }
   return false;
@@ -486,7 +487,7 @@ static void prv_boot_system_cb(void *context) {
 }
 
 static void prv_boot_timer_cb(void *context) {
-  system_task_add_callback(prv_boot_system_cb, context);
+  pbl_sys_work_call(prv_boot_system_cb, context);
 }
 
 // Caller holds the lock
@@ -496,7 +497,7 @@ static void prv_power_on(HRMDevice *dev) {
   // A restart (e.g. for new features) must let the last application tear down first
   if (state->power_off_ticks != 0) {
     const uint32_t off_ms =
-        (uint32_t)((rtc_get_ticks() - state->power_off_ticks) * 1000 / RTC_TICKS_HZ);
+        (uint32_t)((pbl_uptime_ticks() - state->power_off_ticks) * 1000 / PBL_TICK_HZ);
     if (off_ms < SHUT_DOWN_DELAY_MS) {
       pbl_sleep_ms(SHUT_DOWN_DELAY_MS - off_ms);
     }
@@ -506,7 +507,7 @@ static void prv_power_on(HRMDevice *dev) {
     (void)pbl_regulator_enable(dev->led_supply);
   }
   pbl_gpio_set(&dev->enable, true);
-  state->power_on_ticks = rtc_get_ticks();
+  state->power_on_ticks = pbl_uptime_ticks();
   state->handshake_count = 0;
   state->no_accel = false;
   state->state = AS7000State_Booting;
@@ -572,7 +573,7 @@ void hrm_init(HRMDevice *dev) {
     prv_wait_app(dev, LOADER_TIMEOUT_MS, &info);
   }
   pbl_gpio_set(&dev->enable, false);
-  state->power_off_ticks = rtc_get_ticks();
+  state->power_off_ticks = pbl_uptime_ticks();
 
   if (!found) {
     // A Pebble 2 SE

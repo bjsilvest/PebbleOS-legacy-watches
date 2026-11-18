@@ -68,7 +68,7 @@ static const char *s_syncable_settings[] = {
   "lightIntensity",
   "lightMotion",
   "lightTouch",
-#ifndef CONFIG_AMBIENT_LIGHT_THRESHOLD_LOCAL
+#ifndef CONFIG_ALS_THRESHOLD_LOCAL
   "lightAmbientThreshold",
 #endif
 #ifdef CONFIG_DYNAMIC_BACKLIGHT

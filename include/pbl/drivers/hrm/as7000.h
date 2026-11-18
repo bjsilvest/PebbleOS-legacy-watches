@@ -49,8 +49,8 @@ typedef struct HRMDeviceState {
   AS7000State state;
   struct pbl_mutex lock;
   TimerID boot_timer;
-  RtcTicks power_on_ticks;
-  RtcTicks power_off_ticks;
+  uint64_t power_on_ticks;
+  uint64_t power_off_ticks;
   uint32_t handshake_count;
   uint8_t boot_failures;
   uint8_t pres_detect_thrsh;

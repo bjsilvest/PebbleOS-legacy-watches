@@ -107,7 +107,7 @@ void pbl_als_resume(const struct pbl_als *als) {
 }
 
 bool pbl_als_has_lux(const struct pbl_als *als) {
-#ifdef CONFIG_AMBIENT_LIGHT_LUX_TABLE
+#ifdef CONFIG_ALS_LUX_TABLE
   if (als->scale != nullptr && als->scale->table_len != 0U) {
     return true;
   }
@@ -115,7 +115,7 @@ bool pbl_als_has_lux(const struct pbl_als *als) {
   return als->scale != nullptr && als->scale->den != 0U;
 }
 
-#ifdef CONFIG_AMBIENT_LIGHT_LUX_TABLE
+#ifdef CONFIG_ALS_LUX_TABLE
 static uint32_t prv_table_to_lux(const struct pbl_als_scale *scale, uint32_t level) {
   const struct pbl_als_lux_point *table = scale->table;
   const uint8_t len = scale->table_len;
@@ -141,7 +141,7 @@ uint32_t pbl_als_to_lux(const struct pbl_als *als, uint32_t level) {
   if (!pbl_als_has_lux(als)) {
     return level;
   }
-#ifdef CONFIG_AMBIENT_LIGHT_LUX_TABLE
+#ifdef CONFIG_ALS_LUX_TABLE
   if (scale->table_len != 0U) {
     return prv_table_to_lux(scale, level);
   }

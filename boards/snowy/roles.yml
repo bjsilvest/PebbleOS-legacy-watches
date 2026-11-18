@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+# No devicetree: the devices are defined in snowy.c and declared in
+# snowy_devices.h.
+
+console_uart:
+  symbol: "&s_dbg_uart.uart"
+  include: snowy/snowy_devices.h
+display:
+  symbol: "&s_display.disp"
+  include: snowy/snowy_devices.h
+backlight:
+  symbol: "&s_backlight"
+  include: snowy/snowy_devices.h
+vibe:
+  symbol: "&s_vibe.vibe"
+  include: snowy/snowy_devices.h
+mag:
+  symbol: "&s_mag3110.mag"
+  include: snowy/snowy_devices.h
+als:
+  symbol: "&s_als.als"
+  include: snowy/snowy_devices.h
+accel:
+  symbol: "&s_bmi160.accel"
+  include: snowy/snowy_devices.h
+flash:
+  symbol: "&s_flash"
+  include: snowy/snowy_devices.h
+mic:
+  symbol: "&s_mic"
+  include: snowy/snowy_devices.h
+die_temp:
+  symbol: STM32_TEMP
+  include: pbl/drivers/temp/stm32.h
+rtc:
+  symbol: STM32_RTC
+  include: pbl/drivers/rtc/stm32.h

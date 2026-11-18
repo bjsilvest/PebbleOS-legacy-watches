@@ -12,7 +12,7 @@
 #ifdef CONFIG_SOC_STM32F4
 #include <pbl/kernel/compiler.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 #endif
 
 #if defined(CONFIG_QEMU) || defined(CONFIG_SOC_POSIX)

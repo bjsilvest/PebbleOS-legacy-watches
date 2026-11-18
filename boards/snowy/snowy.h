@@ -10,33 +10,10 @@
 
 #include <pbl/services/imu/units.h>
 
+#include "../board_stm32.h"
+
 #define BT_VENDOR_ID   0x0154
 #define BT_VENDOR_NAME "Pebble Technology"
-
-static const BoardConfig BOARD_CONFIG = {
-  // As the lux-calibrated Core watches: the backlight stops coming on in
-  // light brighter than a desk lamp.
-  .ambient_light_dark_threshold = 800,
-  .ambient_k_delta_threshold = 100,
-#ifdef CONFIG_BOARD_SPALDING
-  .backlight_on_percent = 25,
-#else
-  .backlight_on_percent = 45,
-#endif
-};
-
-static const BoardConfigPower BOARD_CONFIG_POWER = {
-#ifdef CONFIG_BOARD_SNOWY_S3
-  .low_power_threshold = 2,
-  .battery_capacity_hours = 204,
-#elifdef CONFIG_BOARD_SPALDING
-  .low_power_threshold = 7,
-  .battery_capacity_hours = 44,
-#else
-  .low_power_threshold = 3,
-  .battery_capacity_hours = 144,
-#endif
-};
 
 static const BoardConfigAccel BOARD_CONFIG_ACCEL = {
   .accel_config =
@@ -93,11 +70,10 @@ static const BoardConfigIce40Display BOARD_CONFIG_DISPLAY = {
 // MCO1 on PA8 outputs the LSE, the 32 kHz clock of the FPGA and the CC2564.
 static const struct pbl_gpio BOARD_MCO1 = PBL_GPIO(STM32_GPIOA, 8, 0);
 
-extern const struct pbl_uart *const DBG_UART;
 
-#ifdef CONFIG_BT_HCI_UART
+#ifdef CONFIG_BT_HCI_UART_STM32
 // CC2564B HCI: USART1 with hardware flow control.
-extern UARTDevice *const BT_HCI_UART;
+extern UARTDevice *const BT_HCI_USART;
 #define BOARD_BT_HCI_USART USART1
 
 // nSHUTDOWN: active (low) keeps the controller off.
@@ -107,4 +83,4 @@ static const struct pbl_gpio BOARD_BT_CTS = PBL_GPIO(STM32_GPIOA, 11, PBL_GPIO_A
 // Our RTS, normally driven by the UART; held high while the controller sleeps.
 static const struct pbl_gpio BOARD_BT_HOST_RTS = PBL_GPIO(STM32_GPIOA, 12, 0);
 #endif
-extern MicDevice *const MIC;
+

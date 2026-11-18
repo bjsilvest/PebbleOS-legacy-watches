@@ -2,24 +2,25 @@
 /* SPDX-FileCopyrightText: 2026 Brian Silvestri */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <pbl/drivers/ambient/stm32_adc.h>
+#include <pbl/drivers/als/stm32_adc.h>
 #include <pbl/drivers/backlight/pwm.h>
 #include <pbl/drivers/display/ice40lp.h>
+#include <pbl/drivers/flash/s29vs.h>
 #include <pbl/drivers/dma/stm32.h>
 #include <pbl/drivers/i2c/stm32.h>
 #include <pbl/drivers/imu/bmi160/bmi160.h>
 #include <pbl/drivers/imu/mag3110/mag3110.h>
 #include <pbl/drivers/input/stm32_keys.h>
-#include <pbl/drivers/mic/stm32/i2s_pdm_definitions.h>
+#include <pbl/drivers/audio/stm32/i2s_pdm_definitions.h>
 #include <pbl/drivers/pmic/max14690.h>
 #include <pbl/drivers/pwm/stm32.h>
-#include <pbl/drivers/temperature/stm32.h>
+#include <pbl/drivers/temp/stm32.h>
 #include <pbl/drivers/uart/stm32.h>
 #include <pbl/drivers/vibe/pwm.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/util/size.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 
 // Debug UART
 ///////////////////////////////////////////////////////////////////////////////
@@ -36,9 +37,8 @@ static UARTDevice DBG_UART_DEVICE = {
 };
 PBL_IRQ_CONNECT(USART3, 13, uart_irq_handler, &DBG_UART_DEVICE, 0);
 PBL_UART_STM32_DEFINE(s_dbg_uart, "usart3", 115200, &DBG_UART_DEVICE);
-const struct pbl_uart *const DBG_UART = &s_dbg_uart.uart;
 
-#ifdef CONFIG_BT_HCI_UART
+#ifdef CONFIG_BT_HCI_UART_STM32
 // Bluetooth HCI
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -57,9 +57,14 @@ static UARTDevice BT_HCI_UART_DEVICE = {
   .af = GPIO_AF_USART1,
   .irqn = PBL_IRQN(USART1),
 };
-UARTDevice *const BT_HCI_UART = &BT_HCI_UART_DEVICE;
-PBL_IRQ_CONNECT(USART1, 12, uart_irq_handler, BT_HCI_UART, 0);
+UARTDevice *const BT_HCI_USART = &BT_HCI_UART_DEVICE;
+PBL_IRQ_CONNECT(USART1, 12, uart_irq_handler, BT_HCI_USART, 0);
 #endif
+
+// Flash: S29VS parallel NOR on the FMC
+///////////////////////////////////////////////////////////////////////////////
+
+PBL_FLASH_S29VS_DEFINE(s_flash, "flash");
 
 // Display: SPI6_TX on DMA2 stream 5, channel 1
 ///////////////////////////////////////////////////////////////////////////////
@@ -75,8 +80,14 @@ const struct pbl_dma_stm32_stream ICE40LP_TX_DMA = {
   .irqn = PBL_IRQN(DMA2_Stream5),
 };
 
-PBL_DISPLAY_ICE40LP_DEFINE(s_display, "display", PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT);
-const struct pbl_display *const DISPLAY = &s_display.disp;
+#ifdef CONFIG_BOARD_SPALDING
+extern const uint8_t g_display_round_mask[];
+PBL_DISPLAY_ICE40LP_DEFINE(s_display, "display", CONFIG_PLATFORM_DISPLAY_WIDTH,
+                           CONFIG_PLATFORM_DISPLAY_HEIGHT, .round_mask = g_display_round_mask);
+#else
+PBL_DISPLAY_ICE40LP_DEFINE(s_display, "display", CONFIG_PLATFORM_DISPLAY_WIDTH,
+                           CONFIG_PLATFORM_DISPLAY_HEIGHT);
+#endif
 // Same priority as the EXTI handlers, so the DMA handler cannot preempt the
 // BUSY one.
 PBL_IRQ_CONNECT(DMA2_Stream5, 14, pbl_dma_stm32_irq_handler, &ICE40LP_TX_DMA, 0);
@@ -111,7 +122,6 @@ PBL_MAG3110_DEFINE(s_mag3110, &s_i2c1.bus, 0x0e, .int_gpio = PBL_GPIO(STM32_GPIO
 #else
                    .axis_map = {1, 0, 2}, .axis_dir = {-1, -1, 1});
 #endif
-const struct pbl_mag *const MAG = &s_mag3110.mag;
 
 // PMIC
 ///////////////////////////////////////////////////////////////////////////////
@@ -128,9 +138,8 @@ const struct pbl_max14690 *const MAX14690 = &s_max14690;
 PBL_PWM_STM32_DEFINE(s_tim12, "tim12", TIM12, RCC_APB1Periph_TIM12, false, GPIO_AF_TIM12,
                      PBL_GPIO(STM32_GPIOB, 14, 0));
 
-PBL_BACKLIGHT_PWM_DEFINE(s_backlight, .pwm = PBL_PWM(&s_tim12.ctrl, 0, PBL_PWM_HZ(256), 0),
-                         .max_duty_cycle_percent = 100);
-const struct pbl_backlight *const BACKLIGHT = &s_backlight.backlight;
+PBL_BACKLIGHT_PWM_DEFINE(s_backlight, "backlight", {},
+                         PBL_PWM(&s_tim12.ctrl, 0, PBL_PWM_HZ(256), 0));
 
 // Vibe: H-bridge driven by TIM10 CH1, enabled by PF4
 ///////////////////////////////////////////////////////////////////////////////
@@ -140,7 +149,6 @@ PBL_PWM_STM32_DEFINE(s_tim10, "tim10", TIM10, RCC_APB2Periph_TIM10, true, GPIO_A
 
 PBL_VIBE_PWM_DEFINE(s_vibe, true, .pwm = PBL_PWM(&s_tim10.ctrl, 0, PBL_PWM_HZ(22000), 0),
                     .ctl = PBL_GPIO(STM32_GPIOF, 4, 0));
-const struct pbl_vibe *const VIBE = &s_vibe.vibe;
 
 // Ambient light: phototransistor on ADC1 channel 2, powered by PA3
 ///////////////////////////////////////////////////////////////////////////////
@@ -183,15 +191,11 @@ static const struct pbl_als_scale s_als_scale = {
 
 PBL_ALS_STM32_ADC_DEFINE(s_als, &s_als_scale, .enable = PBL_GPIO(STM32_GPIOA, 3, 0),
                          .channel = ADC_Channel_2, .pin = PBL_GPIO(STM32_GPIOA, 2, 0));
-const struct pbl_als *const ALS = &s_als.als;
 
 // Accelerometer: BMI160 on SPI, see BOARD_CONFIG_ACCEL
 ///////////////////////////////////////////////////////////////////////////////
 
 PBL_BMI160_DEFINE(s_bmi160);
-const struct pbl_accel *const ACCEL = &s_bmi160.accel;
-
-const struct pbl_temp *const DIE_TEMP = STM32_TEMP;
 
 // Microphone: I2S on SPI2
 ///////////////////////////////////////////////////////////////////////////////
@@ -209,18 +213,12 @@ static const struct pbl_dma_stm32_stream MIC_DMA = {
 };
 PBL_IRQ_CONNECT(DMA1_Stream3, 15, pbl_dma_stm32_irq_handler, &MIC_DMA, 0);
 
-static MicDeviceState s_mic_state;
-static MicDevice MIC_DEVICE = {
-  .state = &s_mic_state,
-  .spi = SPI2,
-  .spi_rcc = RCC_APB1Periph_SPI2,
-  .dma = &MIC_DMA,
-  .ck_gpio = PBL_GPIO(STM32_GPIOB, 10, 0),
-  .sd_gpio = PBL_GPIO(STM32_GPIOB, 15, 0),
-  .gpio_af = GPIO_AF_SPI2,
-  .default_volume = 250,
-};
-MicDevice *const MIC = &MIC_DEVICE;
+PBL_AUDIO_STM32_I2S_PDM_DEFINE(s_pdm, "i2s2", .spi = SPI2, .spi_rcc = RCC_APB1Periph_SPI2,
+                               .dma = &MIC_DMA, .ck_gpio = PBL_GPIO(STM32_GPIOB, 10, 0),
+                               .sd_gpio = PBL_GPIO(STM32_GPIOB, 15, 0), .gpio_af = GPIO_AF_SPI2,
+                               .volume = 250);
+
+PBL_AUDIO_CARD_DEFINE(s_mic, "mic", &s_pdm, nullptr, nullptr, 0, 0);
 
 void board_early_init(void) {
 }

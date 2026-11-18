@@ -8,7 +8,7 @@
 #include <pbl/drivers/gpio.h>
 #include <pbl/util/misc.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 /**
  * @defgroup drivers_gpio_stm32 STM32 GPIO

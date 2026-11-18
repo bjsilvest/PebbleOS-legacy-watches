@@ -6,10 +6,10 @@
 #include <errno.h>
 
 #include <pbl/drivers/adc/stm32.h>
-#include <pbl/drivers/temperature.h>
-#include <pbl/drivers/temperature/stm32.h>
+#include <pbl/drivers/temp.h>
+#include <pbl/drivers/temp/stm32.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 #define MILLIVOLTS_REF   760   // V25
 #define MILLIDEGREES_REF 25000 // at 25 C

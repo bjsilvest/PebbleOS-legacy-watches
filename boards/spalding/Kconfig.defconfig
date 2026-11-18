@@ -8,11 +8,11 @@ config FW_FLASH_SIZE
 config QEMU_MACHINE
     default "pebble-s4-bb"
 
-# The round framebuffer is 1.7K larger than snowy's: with PULSE's buffers,
+# The round framebuffer is 1.7K larger than snowy's: with the serial console,
 # the kernel SRAM is short, so the interrupt stack goes to CCM (1K less
 # kernel heap).
 config ISR_STACK_CCM
-    default y if PULSE_EVERYWHERE
+    default y if CONSOLE
 
 # Like the stock firmware, use the CC2564's factory (public, TI) address, so
 # the watch keeps its stock name and address. Fall back to one derived from
@@ -47,3 +47,24 @@ config NIMBLE_BLE_TRANSPORT_EVT_COUNT
 # Stable on snowy hardware since -225: the chip sleeps and the host enters STOP.
 config BT_CC2564_SLEEP
     default y
+
+# As the lux-calibrated Core watches: the backlight stops coming on in light
+# brighter than a desk lamp.
+config SERVICE_LIGHT_DARK_THRESHOLD
+    default 800
+
+config SERVICE_LIGHT_DARK_THRESHOLD_DELTA
+    default 100
+
+config SERVICE_LIGHT_BACKLIGHT_ON_PERCENT
+    default 25
+
+config SERVICE_BATTERY_LOW_POWER_PERCENT
+    default 7
+
+config SERVICE_BATTERY_CAPACITY_HOURS
+    default 44
+
+# Two core dumps fit in the stock layout's core dump region.
+config COREDUMP_BACKEND_FLASH_IMAGES
+    default 2

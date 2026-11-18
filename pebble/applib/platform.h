@@ -40,7 +40,11 @@ typedef enum PlatformType {
 #define LEGACY_3X_DISP_COLS CONFIG_PLATFORM_LEGACY_3X_DISPLAY_WIDTH
 #define LEGACY_3X_DISP_ROWS CONFIG_PLATFORM_LEGACY_3X_DISPLAY_HEIGHT
 
-#if PBL_BW
+#ifdef CONFIG_PLATFORM_CHALK
+// Circular framebuffer of the Time Round: all visible pixels plus 76 padding bytes before the
+// first and after the last row, the layout of legacy round apps.
+#define DISPLAY_FRAMEBUFFER_BYTES 25944
+#elif PBL_BW
 #define DISPLAY_FRAMEBUFFER_BYTES \
   (ROUND_TO_MOD_CEIL(PBL_DISPLAY_WIDTH, 32) / 8 * PBL_DISPLAY_HEIGHT)
 #else

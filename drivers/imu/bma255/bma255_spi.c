@@ -6,11 +6,12 @@
 #include "bma255_private.h"
 #include "bma255_regs.h"
 
+#include <pbl/kernel/time.h>
 #include <pbl/drivers/gpio/stm32.h>
 #include <pbl/drivers/rtc.h>
 #include <pbl/kernel/delay.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 #define BMA255_SPI SPI3
 
@@ -22,8 +23,8 @@ static const struct pbl_gpio s_scs = PBL_GPIO(STM32_GPIOA, 4, PBL_GPIO_ACTIVE_LO
 // Wait at least 450 us after a write. One tick is under that, so wait for the
 // tick counter to advance twice.
 #define MIN_TICKS_AFTER_WRITE 2
-static RtcTicks s_last_write_ticks;
-static_assert(RTC_TICKS_HZ < (1000000 / 450), "Tick period < 450us");
+static uint64_t s_last_write_ticks;
+static_assert(PBL_TICK_HZ < (1000000 / 450), "Tick period < 450us");
 
 void bma255_gpio_init(void) {
   pbl_gpio_stm32_af(&s_sclk, GPIO_AF7_SPI3, 0, GPIO_Speed_50MHz);
@@ -92,7 +93,7 @@ void bma255_send_byte(uint8_t byte) {
 
 //! Assert SCS, start the SPI clock and send the address.
 void bma255_prepare_txn(uint8_t address) {
-  while (rtc_get_ticks() < (s_last_write_ticks + MIN_TICKS_AFTER_WRITE)) {
+  while (pbl_uptime_ticks() < (s_last_write_ticks + MIN_TICKS_AFTER_WRITE)) {
     pbl_sleep_ms(1);
   }
   pbl_gpio_set(&s_scs, true);
@@ -124,7 +125,7 @@ void bma255_write_register(uint8_t address, uint8_t data) {
   bma255_prepare_txn(address | BMA255_WRITE_FLAG);
   bma255_send_and_receive_byte(data);
   bma255_end_txn();
-  s_last_write_ticks = rtc_get_ticks();
+  s_last_write_ticks = pbl_uptime_ticks();
 }
 
 void bma255_read_modify_write(uint8_t reg, uint8_t value, uint8_t mask) {

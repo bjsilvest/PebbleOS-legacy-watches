@@ -3,6 +3,7 @@
 
 menuconfig HAL_STM32
     bool "STM32 Standard Peripheral Library"
+    select CMSIS_CORE
     help
       Build the STM32F4xx Standard Peripheral Library.
 

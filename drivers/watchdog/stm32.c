@@ -6,7 +6,7 @@
 
 #include <pbl/drivers/watchdog.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 // LSI ~32 kHz / 64 = 500 Hz; 0xfff ticks is ~8 s, matching the bootloader.
 #define IWDG_PRESCALER IWDG_Prescaler_64

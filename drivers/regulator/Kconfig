@@ -7,6 +7,12 @@ config REGULATOR
       Power rail class (pbl/drivers/regulator.h), selected by the drivers
       that use regulators.
 
+config REGULATOR_GPIO
+    bool "GPIO switched regulators"
+    select REGULATOR
+    help
+      Support for rails switched by a single enable output.
+
 if REGULATOR
 
 config REGULATOR_NPM1300
@@ -23,12 +29,6 @@ config REGULATOR_FIXED
     select GPIO
     help
       Support for rails switched by a GPIO.
-
-config REGULATOR_GPIO
-    bool "GPIO switched regulators"
-    select REGULATOR
-    help
-      Support for rails switched by a single enable output.
 
 module = DRIVER_REGULATOR
 module-str = Regulator

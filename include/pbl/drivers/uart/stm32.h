@@ -9,8 +9,8 @@
 #include <pbl/drivers/gpio.h>
 #include <pbl/drivers/uart.h>
 
-#include <board/board.h>
-#include <stm32f4xx.h>
+#include <pbl/board.h>
+#include <pbl/soc/stm32/regs.h>
 
 //! STM32F4 USART. Besides the @ref drivers_uart class, with PBL_UART_STM32_DEFINE(), a port has
 //! the calls below, for the Bluetooth controllers' HCI: interrupt-driven transmission, RX DMA and

@@ -20,7 +20,7 @@
 #include <pbl/util/size.h>
 
 #include <kernel/event_loop.h>
-#include <kernel/pbl_malloc.h>
+#include <pbl/kernel/malloc.h>
 #include <kernel/util/factory_reset.h>
 #include <process_management/worker_manager.h>
 #include <system/bootbits.h>
@@ -189,7 +189,7 @@ static int prv_cmd_audit_delay(const struct pbl_shell *sh, size_t argc, char **a
   // Short busy waits against the cycle counter, without interruptions. The results go on the
   // heap so they don't take static RAM.
   const size_t num_waits = 500;
-  uint32_t *took_ns = kernel_malloc(num_waits * sizeof(*took_ns));
+  uint32_t *took_ns = pbl_malloc(num_waits * sizeof(*took_ns));
   if (!took_ns) {
     pbl_shell_error(sh, "out of memory");
     return -ENOMEM;
@@ -218,7 +218,7 @@ static int prv_cmd_audit_delay(const struct pbl_shell *sh, size_t argc, char **a
   }
   pbl_shell_print(sh, "busy wait 1..999 us: %" PRIu32 " short, at most %" PRIu32 " ns over",
                   short_waits, max_over_ns);
-  kernel_free(took_ns);
+  pbl_free(took_ns);
   return 0;
 }
 #endif

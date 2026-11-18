@@ -70,7 +70,9 @@ static int prv_set_brightness(const struct pbl_backlight *bl, uint8_t brightness
   }
 
   pbl_pwm_init_state(&dev->pwm, &state);
-  ret = pbl_pwm_set_relative_duty_cycle(&state, brightness, PBL_BACKLIGHT_BRIGHTNESS_MAX);
+  const uint32_t max_pct = (dev->max_duty_cycle_percent != 0U) ? dev->max_duty_cycle_percent : 100U;
+  ret = pbl_pwm_set_relative_duty_cycle(&state, (uint32_t)brightness * max_pct,
+                                        (uint32_t)PBL_BACKLIGHT_BRIGHTNESS_MAX * 100U);
   if (ret != 0) {
     return ret;
   }

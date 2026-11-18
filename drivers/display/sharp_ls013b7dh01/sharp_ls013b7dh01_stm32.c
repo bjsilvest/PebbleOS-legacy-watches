@@ -14,8 +14,8 @@
 #include <pbl/drivers/gpio/stm32.h>
 #include <pbl/util/bitops.h>
 
-#include <board/board.h>
-#include <stm32f4xx.h>
+#include <pbl/board.h>
+#include <pbl/soc/stm32/regs.h>
 
 #define DISP_MODE_WRITE 0x01U
 #define DISP_MODE_CLEAR 0x04U

@@ -37,6 +37,8 @@ struct pbl_backlight_pwm {
   const struct pbl_regulator *supply;
   /** PWM output, with the period to run it at. */
   struct pbl_pwm pwm;
+  /** Duty cycle at full brightness, in percent, for an LED that must not run at 100%; 0 for 100. */
+  uint8_t max_duty_cycle_percent;
 };
 
 /** @cond INTERNAL_HIDDEN */
@@ -49,13 +51,14 @@ extern const struct pbl_backlight_ops pbl_backlight_pwm_ops;
  * @param sym Symbol of the backlight.
  * @param _name Name.
  * @param _enable Enable output, from PBL_GPIO(), or unconnected.
- * @param ... PWM output, from PBL_PWM(), with the period to run it at.
+ * @param _pwm PWM output, from PBL_PWM(), with the period to run it at.
+ * @param ... Optional designated initializers of @c supply and @c max_duty_cycle_percent.
  */
-#define PBL_BACKLIGHT_PWM_DEFINE(sym, _name, _enable, ...)                              \
+#define PBL_BACKLIGHT_PWM_DEFINE(sym, _name, _enable, _pwm, ...)                        \
   PBL_BACKLIGHT_STATE_DEFINE(sym);                                                      \
   PBL_DEVICE_INSTANCE(sym, struct pbl_backlight_pwm, struct pbl_backlight, backlight) { \
     .backlight = PBL_BACKLIGHT_INIT(sym, _name, nullptr, &pbl_backlight_pwm_ops),       \
-    .enable = _enable, .pwm = __VA_ARGS__,                                              \
+    .enable = _enable, .pwm = _pwm, __VA_ARGS__                                         \
   }
 
 /** @} */

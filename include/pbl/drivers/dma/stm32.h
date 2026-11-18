@@ -8,7 +8,7 @@
 
 #include <pbl/kernel/irq.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 /** @brief Called from the DMA interrupt for each half of a circular buffer. */
 typedef void (*PblDmaStm32Callback)(void *context, bool is_complete);

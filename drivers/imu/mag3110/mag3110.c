@@ -13,10 +13,10 @@
 #include <pbl/drivers/mag.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/new_timer/new_timer.h>
+#include <pbl/kernel/work.h>
 #include <pbl/util/misc.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 
 PBL_LOG_MODULE_DEFINE(driver_mag, CONFIG_DRIVER_IMU_LOG_LEVEL);
 
@@ -118,7 +118,7 @@ static void prv_sample_work_cb(void *data) {
 }
 
 static void prv_interrupt_handler(void) {
-  new_timer_add_work_callback_from_isr(prv_sample_work_cb, nullptr);
+  pbl_sys_work_call_high_from_isr(prv_sample_work_cb, nullptr);
 }
 
 static int prv_init(const struct pbl_mag *mag) {

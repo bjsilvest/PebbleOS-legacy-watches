@@ -60,11 +60,11 @@ static const BoardConfigSharpDisplay BOARD_CONFIG_DISPLAY = {
 
 extern const struct pbl_uart *const DBG_UART;
 
-#ifdef CONFIG_BT_HCI_UART
+#ifdef CONFIG_BT_HCI_UART_STM32
 // DA14681 HCI: the bootrom UART pins, RX on USART6 and TX on USART2.
-extern UARTDevice *const BT_HCI_UART;
+extern UARTDevice *const BT_HCI_USART;
 extern UARTDevice *const BT_HCI_TX_UART;
-#define BT_HCI_UART_TX BT_HCI_TX_UART
+#define BT_HCI_USART_TX BT_HCI_TX_UART
 
 // DA14681 reset, active high.
 static const struct pbl_gpio BOARD_BT_RESET = PBL_GPIO(STM32_GPIOC, 5, 0);

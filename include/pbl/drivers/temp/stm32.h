@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <pbl/drivers/temperature.h>
+#include <pbl/drivers/temp.h>
 
 /**
  * @defgroup drivers_temp_stm32 STM32

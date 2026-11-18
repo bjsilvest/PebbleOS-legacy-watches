@@ -9,7 +9,7 @@
 #include <pbl/drivers/i2c.h>
 #include <pbl/kernel/irq.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 enum pbl_i2c_stm32_xfer_state {
   PBL_I2C_STM32_START,

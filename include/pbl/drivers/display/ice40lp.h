@@ -35,11 +35,12 @@ extern const struct pbl_display_ops pbl_display_ice40lp_ops;
  * @param _width Width, in pixels.
  * @param _height Height, in pixels.
  */
-#define PBL_DISPLAY_ICE40LP_DEFINE(sym, _name, _width, _height)                               \
+//! @param ... Optional designated initializer of the display's round mask (.round_mask).
+#define PBL_DISPLAY_ICE40LP_DEFINE(sym, _name, _width, _height, ...)                          \
   PBL_DISPLAY_STATE_DEFINE(sym);                                                              \
   const struct pbl_display_ice40lp sym = {                                                    \
     .disp = PBL_DISPLAY_INIT(sym, _name, &pbl_display_ice40lp_ops, nullptr, _width, _height, \
-                             PBL_DISPLAY_FORMAT_ARGB2222, false),                            \
+                             PBL_DISPLAY_FORMAT_ARGB2222, false, __VA_ARGS__),               \
   };                                                                                          \
   PBL_DEVICE_REGISTER(sym, &sym.disp.dev)
 

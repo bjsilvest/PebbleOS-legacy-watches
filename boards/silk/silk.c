@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <pbl/drivers/ambient/stm32_adc.h>
+#include <pbl/drivers/als/stm32_adc.h>
 #include <pbl/drivers/backlight/pwm.h>
 #include <pbl/drivers/display/sharp_ls013b7dh01_stm32.h>
 #include <pbl/drivers/dma/stm32.h>
@@ -9,18 +9,18 @@
 #include <pbl/drivers/i2c/stm32.h>
 #include <pbl/drivers/imu/bma255/bma255.h>
 #include <pbl/drivers/input/stm32_keys.h>
-#include <pbl/drivers/mic/stm32/dfsdm_definitions.h>
+#include <pbl/drivers/audio/stm32/dfsdm_definitions.h>
 #include <pbl/drivers/pmic/as3701b.h>
 #include <pbl/drivers/pwm/stm32.h>
 #include <pbl/drivers/regulator/gpio.h>
-#include <pbl/drivers/temperature/stm32.h>
+#include <pbl/drivers/temp/stm32.h>
 #include <pbl/drivers/uart/stm32.h>
 #include <pbl/drivers/vibe/pwm.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/util/size.h>
 
-#include <board/board.h>
-#include <flash_region/flash_region.h>
+#include <pbl/board.h>
+#include <pbl/board/partitions.h>
 
 // Debug UART
 ///////////////////////////////////////////////////////////////////////////////
@@ -40,7 +40,7 @@ PBL_IRQ_CONNECT(USART1, 13, uart_irq_handler, &DBG_UART_DEVICE, 0);
 PBL_UART_STM32_DEFINE(s_dbg_uart, "usart1", 115200, &DBG_UART_DEVICE);
 const struct pbl_uart *const DBG_UART = &s_dbg_uart.uart;
 
-#ifdef CONFIG_BT_HCI_UART
+#ifdef CONFIG_BT_HCI_UART_STM32
 // Bluetooth HCI
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -69,8 +69,8 @@ static UARTDevice BT_HCI_RX_UART_DEVICE = {
   .irqn = PBL_IRQN(USART6),
   .rx_dma = &BT_HCI_RX_DMA,
 };
-UARTDevice *const BT_HCI_UART = &BT_HCI_RX_UART_DEVICE;
-PBL_IRQ_CONNECT(USART6, 12, uart_irq_handler, BT_HCI_UART, 0);
+UARTDevice *const BT_HCI_USART = &BT_HCI_RX_UART_DEVICE;
+PBL_IRQ_CONNECT(USART6, 12, uart_irq_handler, BT_HCI_USART, 0);
 
 static UARTDeviceState s_bt_hci_tx_uart_state;
 static UARTDevice BT_HCI_TX_UART_DEVICE = {
@@ -156,10 +156,9 @@ PBL_GPIO_REGULATOR_DEFINE(BOARD_LED_BOOST, "led_boost", STM32_GPIOB, 13, 0, fals
 PBL_PWM_STM32_DEFINE(s_tim3, "tim3", TIM3, RCC_APB1Periph_TIM3, false, GPIO_AF_TIM3,
                      PBL_GPIO(STM32_GPIOC, 6, 0));
 
-PBL_BACKLIGHT_PWM_DEFINE(s_backlight, .supply = &BOARD_LED_BOOST.reg,
-                         .pwm = PBL_PWM(&s_tim3.ctrl, 0, PBL_PWM_HZ(256), 0),
+PBL_BACKLIGHT_PWM_DEFINE(s_backlight, "backlight", {},
+                         PBL_PWM(&s_tim3.ctrl, 0, PBL_PWM_HZ(256), 0), .supply = &BOARD_LED_BOOST.reg,
                          .max_duty_cycle_percent = 67);
-const struct pbl_backlight *const BACKLIGHT = &s_backlight.backlight;
 
 // Vibe: DRV2603 driven by TIM14 CH1
 ///////////////////////////////////////////////////////////////////////////////

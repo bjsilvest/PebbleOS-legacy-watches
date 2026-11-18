@@ -6,7 +6,7 @@
 
 #include <pbl/drivers/adc/stm32.h>
 #include <pbl/drivers/als.h>
-#include <pbl/drivers/ambient/stm32_adc.h>
+#include <pbl/drivers/als/stm32_adc.h>
 #include <pbl/util/misc.h>
 
 static const struct pbl_als_stm32_adc *prv_get(const struct pbl_als *als) {

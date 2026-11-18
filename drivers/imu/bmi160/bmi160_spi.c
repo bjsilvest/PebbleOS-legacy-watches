@@ -9,7 +9,7 @@
 #include <pbl/drivers/gpio/stm32.h>
 
 #include <pbl/kernel/delay.h>
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 #define BMI160_SPI          SPI1
 #define BMI160_SPI_CLOCK_HZ 5000000

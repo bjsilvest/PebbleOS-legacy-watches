@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <board/board.h>
+#include <pbl/board.h>
 
 /**
  * @defgroup drivers_exti External interrupts
@@ -14,7 +14,7 @@
  *
  * @code{.c}
  * static void prv_int_handler(void) {
- *   system_task_add_callback_from_isr(prv_handle_int, NULL);
+ *   pbl_sys_work_call_from_isr(prv_handle_int, NULL);
  * }
  *
  * exti_configure_pin(dev->int_exti, ExtiTrigger_Falling, prv_int_handler);

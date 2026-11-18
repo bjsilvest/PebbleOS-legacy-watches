@@ -17,10 +17,10 @@
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
-#include <board/board.h>
-#include <flash_region/flash_region.h>
+#include <pbl/board.h>
+#include <pbl/board/partitions.h>
 #include <pbl/kernel/delay.h>
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/fatal.h>
 #include <system/status_codes.h>

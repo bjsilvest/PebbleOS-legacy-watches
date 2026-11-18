@@ -191,6 +191,7 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
       subtitle = s_spo2_interval_labels[idx];
       break;
     }
+#endif // CONFIG_HRM_SPO2
 #endif
     default:
       pbl_panic();
@@ -225,12 +226,14 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
       activity_prefs_set_hrm_activity_tracking_enabled(
           !activity_prefs_hrm_activity_tracking_is_enabled());
       break;
+#ifdef CONFIG_HRM_SPO2
     case SettingsHealthSpO2Enabled:
       activity_prefs_set_spo2_enabled(!activity_prefs_spo2_is_enabled());
       break;
     case SettingsHealthSpO2MonitoringInterval:
       prv_spo2_interval_menu_push((SettingsHealthData *)context);
       break;
+#endif
 #endif
     default:
       pbl_panic();

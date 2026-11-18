@@ -4,15 +4,13 @@
 #pragma once
 
 // clang-format off
-#include "display.h"
 
 #include <stdint.h>
 
-#include <pbl/drivers/button_id.h>
 #include <pbl/drivers/gpio/stm32.h>
 #include <pbl/input/input.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 // clang-format on
 
 #define GPIO_Port_NULL (nullptr)
@@ -120,6 +118,3 @@ typedef const struct AudioDevice AudioDevice;
 void board_early_init(void);
 void board_init(void);
 
-// clang-format off
-#include "board_definitions.h"
-// clang-format on

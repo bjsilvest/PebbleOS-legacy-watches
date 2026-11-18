@@ -601,9 +601,9 @@ void music_set_album_art(GBitmap *bitmap, uint8_t token) {
     // requests it again when it opens.
     PBL_LOG_DBG("Drop album art token=%u, Music app closed", token);
     if (bitmap) {
-      kernel_free(bitmap->addr);
-      kernel_free(bitmap->palette);
-      kernel_free(bitmap);
+      pbl_free(bitmap->addr);
+      pbl_free(bitmap->palette);
+      pbl_free(bitmap);
     }
     pbl_mutex_unlock(&s_music_ctx.mutex);
     return;

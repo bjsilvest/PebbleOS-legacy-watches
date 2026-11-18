@@ -1244,8 +1244,8 @@ void shell_prefs_init(void) {
   }
 #endif
 
-#if defined(CONFIG_AMBIENT_LIGHT_W1160) || \
-    (defined(CONFIG_AMBIENT_LIGHT_STM32_ADC) && defined(CONFIG_DYNAMIC_BACKLIGHT))
+#if defined(CONFIG_ALS_W1160) || \
+    (defined(CONFIG_ALS_STM32_ADC) && defined(CONFIG_DYNAMIC_BACKLIGHT))
   // One-time: the ALS pipeline switched from raw counts to lux (W1160 ~5x,
   // the snowy ADC sensor ~3x), so stored threshold overrides are in the wrong
   // unit. Drop them so the device follows the new lux board defaults.

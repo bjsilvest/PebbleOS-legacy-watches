@@ -23,7 +23,6 @@
 #ifdef CONFIG_BT_OWN_SERVICE_CHANGED
 #include <comm/ble/gatt_service_changed.h>
 #endif
-#include <system/reset.h>
 
 void system_message_send(SystemMessageType type) {
   uint8_t buffer[2] = {0x00, type};
