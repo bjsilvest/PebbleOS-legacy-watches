@@ -177,9 +177,16 @@ struct pbl_thread {
  * @param name Name of the stack array.
  * @param size Usable stack size in bytes.
  */
+#if CONFIG_CCM_SIZE
+// In core-coupled RAM with the other zeroed data never used by DMA (kernel-ram.ld)
+#define PBL_THREAD_STACK_SECTION(name) __attribute__((section(".bss.kstack." #name)))
+#else
+#define PBL_THREAD_STACK_SECTION(name)
+#endif
+
 #define PBL_THREAD_STACK_DEFINE(name, size)                                 \
   static uint8_t name[(size) + CONFIG_KERNEL_STACK_GUARD_SIZE] PBL_ALIGNED( \
-      CONFIG_KERNEL_STACK_ALIGN)
+      CONFIG_KERNEL_STACK_ALIGN) PBL_THREAD_STACK_SECTION(name)
 
 /**
  * @brief Create and start a thread.

@@ -20,9 +20,12 @@
     .ccm_bss (NOLOAD) : ALIGN(8) {
         __ccm_bss_start = .;
 
+        /* Thread stacks (PBL_THREAD_STACK_DEFINE), as the kernel stacks were. */
+        *(.bss.kstack.*)
+
 #ifdef CONFIG_BT_CONTROLLER_DA1468X
         /* Its UART RX DMA buffer must stay in SRAM. */
-        EXCLUDE_FILE(*hci_uart.c.obj) *nimble.dir*(.bss .bss.* COMMON)
+        EXCLUDE_FILE(*hci_uart_legacy.c.obj) *nimble.dir*(.bss .bss.* COMMON)
 #else
         *nimble.dir*(.bss .bss.* COMMON)
 #endif

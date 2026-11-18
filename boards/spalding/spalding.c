@@ -2,9 +2,9 @@
 /* SPDX-FileCopyrightText: 2026 Brian Silvestri */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <stdint.h>
+// The Pebble Time Round is a Pebble Time with a round display: the board is snowy's.
 
-#include <board/display.h>
+#include "../snowy/snowy.c"
 
 // Pixels masked at each end of the top half's rows, from the stock spalding
 // framebuffer layout. The framebuffer itself is that packed layout, which is

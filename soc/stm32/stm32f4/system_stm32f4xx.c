@@ -13,7 +13,7 @@
 
 #include <stdint.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 #define PLL_M 16
 #define PLL_N 192
@@ -57,7 +57,7 @@ void SystemInit(void) {
   while ((RCC->CR & RCC_CR_PLLRDY) == 0) {
   }
 
-  FLASH->ACR = FLASH_ACR_PRFTEN | FLASH_ACR_ICEN | FLASH_ACR_DCEN | FLASH_LATENCY;
+  STM32_FLASH_REGS->ACR = FLASH_ACR_PRFTEN | FLASH_ACR_ICEN | FLASH_ACR_DCEN | FLASH_LATENCY;
 
   RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL;
   while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) {

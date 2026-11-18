@@ -106,7 +106,7 @@ bool pbl_mutex_is_owner(const struct pbl_mutex *m) {
 }
 
 bool pbl_mutex_any_held(void) {
-  return pbl_cur != nullptr && pbl_cur->backend.mutexes_held > 0;
+  return pbl_cur != nullptr && pbl_cur->backend.held != nullptr;
 }
 
 void pbl_mutex_assert_held(const struct pbl_mutex *m, bool held) {

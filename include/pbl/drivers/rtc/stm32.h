@@ -1,0 +1,38 @@
+/* SPDX-FileCopyrightText: 2026 Brian Silvestri */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#pragma once
+
+#include <stdint.h>
+
+#include <pbl/drivers/rtc.h>
+
+/** @brief The STM32F4 calendar RTC. */
+extern const struct pbl_rtc pbl_rtc_stm32;
+
+#define STM32_RTC (&pbl_rtc_stm32)
+
+/** @cond INTERNAL_HIDDEN */
+// Shared with the clock source on the same RTC (drivers/timer/stm32_rtc.c).
+
+//! Start the LSE and the RTC, with the calendar at 1 Hz and PBL_TICK_HZ sub-second steps.
+void stm32_rtc_start(void);
+
+//! The calendar in sub-second steps, cut to 32 bits.
+uint32_t stm32_rtc_counter_raw(void);
+
+//! The calendar was set: keep the clock source where it was.
+void stm32_rtc_counter_moved(uint32_t before, uint32_t after);
+/** @endcond */
+
+/** @brief Longest wakeup delay, in microseconds. */
+uint32_t stm32_rtc_wakeup_max_us(void);
+
+/** @brief Raise the RTC wakeup interrupt, which ends STOP mode, in @p us microseconds. */
+void stm32_rtc_wakeup_set(uint32_t us);
+
+/** @brief Cancel the wakeup. */
+void stm32_rtc_wakeup_stop(void);
+
+/** @brief After STOP mode, wait for the calendar registers to be readable again. */
+void stm32_rtc_resync(void);
