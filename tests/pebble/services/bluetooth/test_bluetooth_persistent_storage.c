@@ -554,11 +554,10 @@ void test_bluetooth_persistent_storage__delete_stock_cc2564_ble_pairing(void) {
   // and an 87-byte pairing info) to the same file.
   uint8_t record[109] = {BtPersistBondingTypeBLE, 0x00, 'S', 't', 'o', 'c', 'k'};
   const pbl_bt_bonding_id_t id = 1;
-  SettingsFile file;
-  cl_assert_equal_i(settings_file_open(&file, "gap_bonding_db", 4096), S_SUCCESS);
-  cl_assert_equal_i(settings_file_set(&file, &id, sizeof(id), record, sizeof(record)),
-                    S_SUCCESS);
-  settings_file_close(&file);
+  struct pbl_settings_file file = {};
+  cl_assert_equal_i(pbl_settings_open(&file, "/gap_bonding_db", 4096), 0);
+  cl_assert_equal_i(pbl_settings_set(&file, &id, sizeof(id), record, sizeof(record)), 0);
+  pbl_settings_close(&file);
   cl_assert_equal_i(prv_count_ble_pairings(), 1);
 
   bt_persistent_storage_delete_ble_pairing_by_id(id);

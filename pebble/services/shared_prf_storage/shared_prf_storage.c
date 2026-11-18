@@ -283,9 +283,9 @@ static bool prv_fetch_field(uint8_t *field_out, size_t offset, size_t field_size
    sizeof(SharedPRFData))
 
 // CRC of the stock entry last imported or seen, to notice a pairing made in the stock firmware
-#define STOCK_SPRF_SEEN_FILE "sprf_stock_seen"
+#define STOCK_SPRF_SEEN_FILE "/sprf_stock_seen"
 // Our bonding database, which survives everything but a factory reset
-#define BONDING_DB_FILE "gap_bonding_db"
+#define BONDING_DB_FILE "/gap_bonding_db"
 
 static bool s_imported_stock;
 

@@ -55,8 +55,9 @@ bool firmware_update_is_in_progress(void) {
 void pbl_sleep_ms(uint32_t ms) {
 }
 
-Heap *kernel_heap_get(void) {
-  return NULL;
+void pbl_heap_stats(struct pbl_heap *heap, unsigned int *used, unsigned int *free,
+                    unsigned int *max_free) {
+  *used = *free = *max_free = 0;
 }
 
 void app_storage_get_file_name(char *name, size_t buf_length, AppInstallId app_id,

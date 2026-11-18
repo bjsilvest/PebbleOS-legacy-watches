@@ -304,7 +304,7 @@ static void prv_svc_changed_schedule_reconnect(uint16_t conn_handle, uint32_t de
 // just before rebooting into the update and taken at the first encrypted link
 // after the next boot, whatever its reason. Anything else (a factory reset, an
 // install from the stock recovery, another layout) indicates as before.
-#define SVC_LAYOUT_FILE      "bt_svc_layout"
+#define SVC_LAYOUT_FILE      "/bt_svc_layout"
 #define SVC_LAYOUT_FILE_SIZE 128
 static const uint8_t SVC_LAYOUT_KEY = 1;
 

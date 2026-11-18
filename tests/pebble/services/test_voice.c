@@ -88,6 +88,15 @@ bool voice_speex_is_initialized(void) {
   return true;
 }
 
+void voice_speex_deinit(void) {
+}
+
+const struct pbl_audio *const MIC = nullptr;
+
+bool pbl_audio_is_running(const struct pbl_audio *audio) {
+  return false;
+}
+
 bool voice_speex_init(void) {
   return true;
 }
