@@ -8,12 +8,12 @@
 
 #include <pbl/drivers/gpio/stm32.h>
 #include <pbl/drivers/mic.h>
-#include <pbl/drivers/mic/stm32/dfsdm_definitions.h>
+#include <pbl/drivers/audio/stm32/dfsdm_definitions.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/kernel/fatal.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/system_task.h>
+#include <pbl/kernel/work.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/math.h>
 
@@ -291,6 +291,6 @@ static void prv_dma_handler(void *context, bool is_complete) {
   // Speex encoder does not take CPU time from the UI on KernelMain.
   if (!this->state->bg_pending) {
     this->state->bg_pending = true;
-    system_task_add_callback_from_isr(prv_dispatch_samples_bg, (void *)this);
+    pbl_sys_work_call_from_isr(prv_dispatch_samples_bg,  (void *)this);
   }
 }

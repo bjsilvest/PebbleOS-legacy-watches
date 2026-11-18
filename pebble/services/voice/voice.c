@@ -7,6 +7,7 @@
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/kernel/mutex.h>
+#include <pbl/drivers/audio.h>
 #include <pbl/kernel/syscall.h>
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
@@ -153,7 +154,7 @@ static void prv_reset(void) {
   // The encoder takes over 8 KB of kernel heap: give it back between sessions
   // rather than keep it from the first dictation on. voice_start_dictation()
   // sets it up again. Not while the mic still feeds its frame buffer.
-  if (!mic_is_running(MIC)) {
+  if (!pbl_audio_is_running(MIC)) {
     voice_speex_deinit();
   }
   mic_manager_set_dictation_active(false);

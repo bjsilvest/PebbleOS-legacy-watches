@@ -12,7 +12,7 @@
 #include <pbl/kernel/mutex.h>
 #include <pbl/util/circular_buffer.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 #define DFSDM_BUFFER_LENGTH    (256) // Each half fills 64 times per second
 #define DFSDM_CIRC_BUFFER_SIZE (DFSDM_BUFFER_LENGTH * sizeof(uint16_t) * 2)
