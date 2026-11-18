@@ -1,104 +1,64 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Brian Silvestri */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #pragma once
 
-// Pebble Time (snowy) Spansion S29VS parallel NOR, memory mapped through the
-// FMC. The layout is fixed by the stock bootloader and PRF: SAFE_FIRMWARE,
-// STOCK_SHARED_PRF_STORAGE and MFG_INFO (which also holds the bootloader's
-// FPGA bitstream) must stay where they are and are never written (see
-// flash_guard).
-//
-// The first 128K is "bottom boot": 32K erase sectors. Everything else uses
-// 128K sectors.
+//! Stock Pebble Time and Time Round layout of the 16 MiB Spansion S29VS NOR: the stock
+//! bootloader's PRF, shared PRF storage and MFG info (with the boot FPGA bitstream) stay where the
+//! stock firmware put them. Sectors are 128 KiB, but for the four 32 KiB bottom boot sectors that
+//! hold the debug log.
 
-#define SECTOR_SIZE_BYTES (0x20000)
-#define SECTOR_ADDR_MASK  (~(SECTOR_SIZE_BYTES - 1))
+#include <pbl/util/units.h>
 
-#define SUBSECTOR_SIZE_BYTES (0x20000)
-#define SUBSECTOR_ADDR_MASK  (~(SUBSECTOR_SIZE_BYTES - 1))
+#define PART_DEBUG_DB_OFFSET 0x0000000
+#define PART_DEBUG_DB_SIZE   PBL_KIB(128)
+#define PART_DEBUG_DB        PBL_FLASH_PARTITION(PART_DEBUG_DB)
 
+#define PART_SHARED_PRF_STORAGE_OFFSET 0x0020000
+#define PART_SHARED_PRF_STORAGE_SIZE   PBL_KIB(128)
+#define PART_SHARED_PRF_STORAGE        PBL_FLASH_PARTITION(PART_SHARED_PRF_STORAGE)
+
+// 0x040000 - 0x0C0000 reserved by the stock layout
+
+//! The stock firmware's own shared PRF storage, read once to import its pairing.
+#define PART_STOCK_SHARED_PRF_STORAGE_OFFSET 0x00c0000
+#define PART_STOCK_SHARED_PRF_STORAGE_SIZE   PBL_KIB(128)
+#define PART_STOCK_SHARED_PRF_STORAGE        PBL_FLASH_PARTITION(PART_STOCK_SHARED_PRF_STORAGE)
+
+#define PART_MFG_INFO_OFFSET 0x00e0000
+#define PART_MFG_INFO_SIZE   PBL_KIB(128)
+#define PART_MFG_INFO        PBL_FLASH_PARTITION(PART_MFG_INFO)
+
+#define PART_FIRMWARE_SLOT_1_OFFSET 0x0100000
+#define PART_FIRMWARE_SLOT_1_SIZE   PBL_MIB(1)
+#define PART_FIRMWARE_SLOT_1        PBL_FLASH_PARTITION(PART_FIRMWARE_SLOT_1)
+
+#define PART_SAFE_FIRMWARE_OFFSET 0x0200000
+#define PART_SAFE_FIRMWARE_SIZE   PBL_MIB(1)
+#define PART_SAFE_FIRMWARE        PBL_FLASH_PARTITION(PART_SAFE_FIRMWARE)
+
+#define PART_SYSTEM_RESOURCES_BANK_0_OFFSET 0x0300000
+#define PART_SYSTEM_RESOURCES_BANK_0_SIZE   PBL_KIB(512)
+#define PART_SYSTEM_RESOURCES_BANK_0        PBL_FLASH_PARTITION(PART_SYSTEM_RESOURCES_BANK_0)
+
+#define PART_SYSTEM_RESOURCES_BANK_1_OFFSET 0x0380000
+#define PART_SYSTEM_RESOURCES_BANK_1_SIZE   PBL_KIB(512)
+#define PART_SYSTEM_RESOURCES_BANK_1        PBL_FLASH_PARTITION(PART_SYSTEM_RESOURCES_BANK_1)
+
+#define PART_FILESYSTEM_OFFSET 0x0400000
+#define PART_FILESYSTEM_SIZE   PBL_MIB(12)
+#define PART_FILESYSTEM        PBL_FLASH_PARTITION(PART_FILESYSTEM)
+
+//! The S29VS mapped by the FMC, for resources read in place.
+#define FLASH_MEMORY_MAPPABLE_ADDRESS 0x60000000U
+
+//! Bottom boot sectors, the only ones smaller than 128 KiB.
 #define BOTTOM_BOOT_REGION_END  0x20000
 #define BOTTOM_BOOT_SECTOR_SIZE 0x8000
 
-// The 640K the stock layout leaves free holds the OS's own SHARED_PRF_STORAGE;
-// the stock PRF's copy (STOCK_SHARED_PRF_STORAGE) is never written.
-#define FLASH_REGION_DEF(MACRO, arg)                                                   \
-  MACRO(DEBUG_DB, 0x020000 /*   128K */, arg)                /* 0x000000 - 0x020000 */ \
-  MACRO(SHARED_PRF_STORAGE, 0x020000 /*   128K */, arg)      /* 0x020000 - 0x040000 */ \
-  MACRO(RSVD_OS, 0x080000 /*   512K */, arg)                 /* 0x040000 - 0x0C0000 */ \
-  MACRO(STOCK_SHARED_PRF_STORAGE, 0x020000 /* 128K */, arg)  /* 0x0C0000 - 0x0E0000 */ \
-  MACRO(MFG_INFO, 0x020000 /*   128K */, arg)                /* 0x0E0000 - 0x100000 */ \
-  MACRO(FIRMWARE_SLOT_1, 0x100000 /*  1024K */, arg)         /* 0x100000 - 0x200000 */ \
-  MACRO(SAFE_FIRMWARE, 0x100000 /*  1024K */, arg)           /* 0x200000 - 0x300000 */ \
-  MACRO(SYSTEM_RESOURCES_BANK_0, 0x080000 /*   512K */, arg) /* 0x300000 - 0x380000 */ \
-  MACRO(SYSTEM_RESOURCES_BANK_1, 0x080000 /*   512K */, arg) /* 0x380000 - 0x400000 */ \
-  MACRO(FILESYSTEM, 0xC00000 /* 12288K */, arg)              /* 0x400000 - 0x1000000 */
-
-#include "flash_region_def_helper.h"
-
-//! The NOR is memory mapped through the FMC (bank 1) at this address. Reading
-//! it needs the flash in use (flash_use()): idle, its clock and pins are off.
-#define FLASH_MEMORY_MAPPABLE_ADDRESS 0x60000000U
-
-// Flash region _BEGIN and _END addresses
-//////////////////////////////////////////////////////////////////////////////
-
-#define FLASH_REGION_DEBUG_DB_BEGIN FLASH_REGION_START_ADDR(DEBUG_DB)
-#define FLASH_REGION_DEBUG_DB_END   FLASH_REGION_END_ADDR(DEBUG_DB)
+//! The stock firmware's filesystem pages and debug log blocks.
+#define FLASH_FILESYSTEM_BLOCK_SIZE 0x2000
 #define FLASH_DEBUG_DB_BLOCK_SIZE   BOTTOM_BOOT_SECTOR_SIZE
 
-#define FLASH_REGION_SHARED_PRF_STORAGE_BEGIN FLASH_REGION_START_ADDR(SHARED_PRF_STORAGE)
-#define FLASH_REGION_SHARED_PRF_STORAGE_END   FLASH_REGION_END_ADDR(SHARED_PRF_STORAGE)
-
-#define FLASH_REGION_STOCK_SHARED_PRF_STORAGE_BEGIN \
-  FLASH_REGION_START_ADDR(STOCK_SHARED_PRF_STORAGE)
-#define FLASH_REGION_STOCK_SHARED_PRF_STORAGE_END FLASH_REGION_END_ADDR(STOCK_SHARED_PRF_STORAGE)
-
-#define FLASH_REGION_MFG_INFO_BEGIN FLASH_REGION_START_ADDR(MFG_INFO)
-#define FLASH_REGION_MFG_INFO_END   FLASH_REGION_END_ADDR(MFG_INFO)
-
-// The stock bootloader installs updates from FIRMWARE_SCRATCH, which is
-// FIRMWARE_SLOT_1 here.
-#define FLASH_REGION_FIRMWARE_SLOT_1_BEGIN FLASH_REGION_START_ADDR(FIRMWARE_SLOT_1)
-#define FLASH_REGION_FIRMWARE_SLOT_1_END   FLASH_REGION_END_ADDR(FIRMWARE_SLOT_1)
-
-#define FLASH_REGION_SAFE_FIRMWARE_BEGIN FLASH_REGION_START_ADDR(SAFE_FIRMWARE)
-#define FLASH_REGION_SAFE_FIRMWARE_END   FLASH_REGION_END_ADDR(SAFE_FIRMWARE)
-
-#define FLASH_REGION_SYSTEM_RESOURCES_BANK_0_BEGIN FLASH_REGION_START_ADDR(SYSTEM_RESOURCES_BANK_0)
-#define FLASH_REGION_SYSTEM_RESOURCES_BANK_0_END   FLASH_REGION_END_ADDR(SYSTEM_RESOURCES_BANK_0)
-
-#define FLASH_REGION_SYSTEM_RESOURCES_BANK_1_BEGIN FLASH_REGION_START_ADDR(SYSTEM_RESOURCES_BANK_1)
-#define FLASH_REGION_SYSTEM_RESOURCES_BANK_1_END   FLASH_REGION_END_ADDR(SYSTEM_RESOURCES_BANK_1)
-
-#define FLASH_REGION_FILESYSTEM_BEGIN FLASH_REGION_START_ADDR(FILESYSTEM)
-#define FLASH_REGION_FILESYSTEM_END   FLASH_REGION_END_ADDR(FILESYSTEM)
-#define FLASH_FILESYSTEM_BLOCK_SIZE   0x2000
-
-#define BOARD_NOR_FLASH_SIZE (FLASH_REGION_START_ADDR(_COUNT) - FLASH_REGION_BASE_ADDRESS)
-
-// Static asserts to make sure everything worked out
-//////////////////////////////////////////////////////////////////////////////
-
-FLASH_REGION_SIZE_CHECK(BOTTOM_BOOT_SECTOR_SIZE)
-
-static_assert(BOARD_NOR_FLASH_SIZE == 0x1000000, "snowy flash must be 16 MiB");
-
-// Protected regions must stay at their stock addresses.
-static_assert(FLASH_REGION_SAFE_FIRMWARE_BEGIN - FLASH_REGION_BASE_ADDRESS == 0x200000,
-              "PRF moved");
-static_assert(FLASH_REGION_SAFE_FIRMWARE_END - FLASH_REGION_BASE_ADDRESS == 0x300000,
-              "PRF resized");
-static_assert(FLASH_REGION_STOCK_SHARED_PRF_STORAGE_BEGIN - FLASH_REGION_BASE_ADDRESS == 0x0C0000,
-              "stock shared PRF storage moved");
-static_assert(FLASH_REGION_MFG_INFO_BEGIN - FLASH_REGION_BASE_ADDRESS == 0x0E0000,
-              "MFG info moved");
-static_assert(FLASH_REGION_MFG_INFO_END - FLASH_REGION_BASE_ADDRESS == 0x100000,
-              "MFG info resized");
-static_assert(FLASH_REGION_FIRMWARE_SLOT_1_BEGIN - FLASH_REGION_BASE_ADDRESS == 0x100000,
-              "firmware scratch moved");
-static_assert(FLASH_REGION_SYSTEM_RESOURCES_BANK_0_BEGIN - FLASH_REGION_BASE_ADDRESS == 0x300000,
-              "resources moved");
-static_assert(FLASH_REGION_FILESYSTEM_BEGIN - FLASH_REGION_BASE_ADDRESS == 0x400000,
-              "filesystem moved");
+#define BOARD_NOR_FLASH_SIZE PBL_MIB(16)

@@ -36,7 +36,12 @@
 
 // Configuration Defines
 #define LOG_REGION_SIZE PART_DEBUG_DB_SIZE
+#ifdef FLASH_DEBUG_DB_BLOCK_SIZE
+// Boards whose subsectors are too large for the log region give its own erase unit
+#define ERASE_UNIT_SIZE FLASH_DEBUG_DB_BLOCK_SIZE
+#else
 #define ERASE_UNIT_SIZE SUBSECTOR_SIZE_BYTES
+#endif
 
 #define DEFAULT_LOG_PAGE_SIZE (0x2000)
 #if ERASE_UNIT_SIZE < DEFAULT_LOG_PAGE_SIZE
@@ -147,11 +152,11 @@ static uint8_t prv_get_next_log_file_id(uint8_t file_id) {
 }
 
 static uint32_t prv_get_unit_base_address(uint32_t addr) {
-  return addr & SUBSECTOR_ADDR_MASK;
+  return addr & ~(ERASE_UNIT_SIZE - 1U);
 }
 
 static void prv_erase_unit(uint32_t addr) {
-  pbl_flash_erase(FLASH, addr, SUBSECTOR_SIZE_BYTES);
+  pbl_flash_erase(FLASH, addr, ERASE_UNIT_SIZE);
 }
 
 static void prv_format_flash_logging_region(void) {

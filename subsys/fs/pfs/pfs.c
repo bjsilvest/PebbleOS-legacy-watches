@@ -34,7 +34,12 @@ static PBL_MUTEX_DEFINE(s_pfs_mutex);
 
 #define IS_FILE_TYPE(file_type, type) ((file_type) == (type))
 
-#define PFS_PAGE_SIZE              SUBSECTOR_SIZE_BYTES
+#ifdef FLASH_FILESYSTEM_BLOCK_SIZE
+// Boards whose subsectors are larger than a filesystem page
+#define PFS_PAGE_SIZE FLASH_FILESYSTEM_BLOCK_SIZE
+#else
+#define PFS_PAGE_SIZE SUBSECTOR_SIZE_BYTES
+#endif
 #define PFS_PAGES_PER_ERASE_SECTOR (SECTOR_SIZE_BYTES / PFS_PAGE_SIZE)
 #define GC_REGION_SIZE             SECTOR_SIZE_BYTES
 

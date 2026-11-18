@@ -4,7 +4,7 @@
 #include <pbl/drivers/flash/flash_guard.h>
 
 #include <clar.h>
-#include <flash_region/flash_region.h>
+#include <pbl/board/partitions.h>
 
 static void prv_check_region(uint32_t begin, uint32_t end) {
   cl_assert(!flash_guard_is_protected(begin - 1, 1));
@@ -19,20 +19,20 @@ static void prv_check_region(uint32_t begin, uint32_t end) {
 }
 
 void test_flash_guard__prf(void) {
-  prv_check_region(FLASH_REGION_SAFE_FIRMWARE_BEGIN, FLASH_REGION_SAFE_FIRMWARE_END);
+  prv_check_region(PART_SAFE_FIRMWARE_OFFSET, (PART_SAFE_FIRMWARE_OFFSET + PART_SAFE_FIRMWARE_SIZE));
 }
 
 void test_flash_guard__stock_shared_prf_storage(void) {
   // MFG info directly follows, so only check the start edge here.
-  const uint32_t begin = FLASH_REGION_STOCK_SHARED_PRF_STORAGE_BEGIN;
+  const uint32_t begin = PART_STOCK_SHARED_PRF_STORAGE_OFFSET;
   cl_assert(!flash_guard_is_protected(begin - 1, 1));
   cl_assert(flash_guard_is_protected(begin, 1));
   cl_assert(flash_guard_is_protected(begin - 1, 2));
 }
 
 void test_flash_guard__mfg_info(void) {
-  const uint32_t begin = FLASH_REGION_MFG_INFO_BEGIN;
-  const uint32_t end = FLASH_REGION_MFG_INFO_END;
+  const uint32_t begin = PART_MFG_INFO_OFFSET;
+  const uint32_t end = (PART_MFG_INFO_OFFSET + PART_MFG_INFO_SIZE);
   cl_assert(flash_guard_is_protected(begin, 1));
   cl_assert(flash_guard_is_protected(end - 1, 1));
   cl_assert(flash_guard_is_protected(begin, end - begin));
@@ -40,24 +40,24 @@ void test_flash_guard__mfg_info(void) {
 
 void test_flash_guard__os_regions_writable(void) {
   cl_assert(!flash_guard_is_protected(
-      FLASH_REGION_FIRMWARE_SLOT_1_BEGIN,
-      FLASH_REGION_FIRMWARE_SLOT_1_END - FLASH_REGION_FIRMWARE_SLOT_1_BEGIN));
+      PART_FIRMWARE_SLOT_1_OFFSET,
+      (PART_FIRMWARE_SLOT_1_OFFSET + PART_FIRMWARE_SLOT_1_SIZE) - PART_FIRMWARE_SLOT_1_OFFSET));
   cl_assert(!flash_guard_is_protected(
-      FLASH_REGION_SYSTEM_RESOURCES_BANK_1_BEGIN,
-      FLASH_REGION_SYSTEM_RESOURCES_BANK_1_END - FLASH_REGION_SYSTEM_RESOURCES_BANK_1_BEGIN));
-  cl_assert(!flash_guard_is_protected(FLASH_REGION_FILESYSTEM_BEGIN,
-                                      FLASH_REGION_FILESYSTEM_END - FLASH_REGION_FILESYSTEM_BEGIN));
+      PART_SYSTEM_RESOURCES_BANK_1_OFFSET,
+      (PART_SYSTEM_RESOURCES_BANK_1_OFFSET + PART_SYSTEM_RESOURCES_BANK_1_SIZE) - PART_SYSTEM_RESOURCES_BANK_1_OFFSET));
+  cl_assert(!flash_guard_is_protected(PART_FILESYSTEM_OFFSET,
+                                      (PART_FILESYSTEM_OFFSET + PART_FILESYSTEM_SIZE) - PART_FILESYSTEM_OFFSET));
   cl_assert(!flash_guard_is_protected(
-      FLASH_REGION_SHARED_PRF_STORAGE_BEGIN,
-      FLASH_REGION_SHARED_PRF_STORAGE_END - FLASH_REGION_SHARED_PRF_STORAGE_BEGIN));
-  cl_assert(!flash_guard_is_protected(FLASH_REGION_TZINFO_BEGIN, SUBSECTOR_SIZE_BYTES));
+      PART_SHARED_PRF_STORAGE_OFFSET,
+      (PART_SHARED_PRF_STORAGE_OFFSET + PART_SHARED_PRF_STORAGE_SIZE) - PART_SHARED_PRF_STORAGE_OFFSET));
+  cl_assert(!flash_guard_is_protected(PART_TZINFO_OFFSET, SUBSECTOR_SIZE_BYTES));
 }
 
 void test_flash_guard__oversized_length(void) {
   // A length that would wrap 32 bits must still be seen as covering PRF.
-  cl_assert(flash_guard_is_protected(FLASH_REGION_FIRMWARE_SLOT_1_BEGIN, UINT32_MAX));
+  cl_assert(flash_guard_is_protected(PART_FIRMWARE_SLOT_1_OFFSET, UINT32_MAX));
   // Resources bank 1 runs right up to PRF; overflowing it must be caught.
   cl_assert(flash_guard_is_protected(
-      FLASH_REGION_SYSTEM_RESOURCES_BANK_1_BEGIN,
-      FLASH_REGION_SYSTEM_RESOURCES_BANK_1_END - FLASH_REGION_SYSTEM_RESOURCES_BANK_1_BEGIN + 1));
+      PART_SYSTEM_RESOURCES_BANK_1_OFFSET,
+      (PART_SYSTEM_RESOURCES_BANK_1_OFFSET + PART_SYSTEM_RESOURCES_BANK_1_SIZE) - PART_SYSTEM_RESOURCES_BANK_1_OFFSET + 1));
 }

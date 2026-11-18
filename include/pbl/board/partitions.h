@@ -17,4 +17,8 @@
 #include "partitions_dual_slot.h"
 #elifdef CONFIG_BOARD_PARTITIONS_SINGLE_SLOT
 #include "partitions_single_slot.h"
+#elifdef CONFIG_FLASH_LAYOUT_SNOWY
+#include "partitions_snowy.h"
+#elifdef CONFIG_FLASH_LAYOUT_SILK
+#include "partitions_silk.h"
 #endif

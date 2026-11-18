@@ -9,7 +9,7 @@
 #include <pbl/drivers/flash.h>
 #include <pbl/logging/logging.h>
 
-#include <flash_region/flash_region.h>
+#include <pbl/board/partitions.h>
 #include <mfg/mfg_info.h>
 
 //! Stock struct version; the layout below must match what the factory wrote.
@@ -29,7 +29,7 @@ typedef struct {
 static MfgData prv_fetch_struct(void) {
   MfgData result;
 
-  flash_read_bytes((uint8_t *)&result, FLASH_REGION_MFG_INFO_BEGIN, sizeof(result));
+  pbl_flash_read(FLASH, PART_MFG_INFO_OFFSET, (uint8_t *)&result, sizeof(result));
 
   switch (result.data_version) {
     case STOCK_DATA_VERSION:

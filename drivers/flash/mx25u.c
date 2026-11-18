@@ -15,8 +15,8 @@
 #include <pbl/logging/logging.h>
 #include <pbl/util/math.h>
 
-#include <board/board.h>
-#include <flash_region/flash_region.h>
+#include <pbl/board.h>
+#include <pbl/board/partitions.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/fatal.h>
 #include <system/status_codes.h>
@@ -121,8 +121,8 @@ static void prv_lock_stock_regions(void) {
     return;
   }
 
-  status_t sc = prv_lock_range(FLASH_REGION_SAFE_FIRMWARE_BEGIN, FLASH_REGION_SAFE_FIRMWARE_END);
-  sc |= prv_lock_range(FLASH_REGION_STOCK_SHARED_PRF_STORAGE_BEGIN, FLASH_REGION_MFG_INFO_END);
+  status_t sc = prv_lock_range(PART_SAFE_FIRMWARE_OFFSET, (PART_SAFE_FIRMWARE_OFFSET + PART_SAFE_FIRMWARE_SIZE));
+  sc |= prv_lock_range(PART_STOCK_SHARED_PRF_STORAGE_OFFSET, (PART_MFG_INFO_OFFSET + PART_MFG_INFO_SIZE));
   if (FAILED(sc)) {
     PBL_LOG_ERR("Failed to lock PRF/MFG flash blocks");
   }

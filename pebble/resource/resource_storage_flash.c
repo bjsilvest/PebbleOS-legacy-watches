@@ -13,7 +13,6 @@
 #include <pbl/services/process_management/app_storage.h>
 #include <pbl/util/size.h>
 
-#include <flash_region/flash_region.h>
 #include <resource/resource_version.auto.h>
 #include <system/bootbits.h>
 

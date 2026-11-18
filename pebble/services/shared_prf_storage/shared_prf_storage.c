@@ -279,7 +279,7 @@ static bool prv_fetch_field(uint8_t *field_out, size_t offset, size_t field_size
 
 #ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK
 #define STOCK_SPRF_NUM_PAGES                                                                   \
-  ((FLASH_REGION_STOCK_SHARED_PRF_STORAGE_END - FLASH_REGION_STOCK_SHARED_PRF_STORAGE_BEGIN) / \
+  (PART_STOCK_SHARED_PRF_STORAGE_SIZE / \
    sizeof(SharedPRFData))
 
 // CRC of the stock entry last imported or seen, to notice a pairing made in the stock firmware
@@ -348,12 +348,12 @@ static bool prv_stock_changed(uint32_t stock_crc) {
 //! when the phone paired with the stock firmware since, so both firmwares use the same IRK,
 //! pinned address and bonding. Never writes the stock region.
 static void prv_import_stock(void) {
-  SharedPRFData *stock = kernel_zalloc_check(sizeof(*stock));
+  SharedPRFData *stock = pbl_zalloc_check(sizeof(*stock));
   bool found = false;
 
   for (uint32_t i = 0; i < STOCK_SPRF_NUM_PAGES; i++) {
-    const uint32_t addr = FLASH_REGION_STOCK_SHARED_PRF_STORAGE_BEGIN + i * sizeof(*stock);
-    flash_read_bytes((uint8_t *)stock, addr, sizeof(*stock));
+    const uint32_t addr = PART_STOCK_SHARED_PRF_STORAGE_OFFSET + i * sizeof(*stock);
+    pbl_flash_read(FLASH, addr, (uint8_t *)stock, sizeof(*stock));
     if (stock->magic == SprfMagic_ValidEntry && prv_valid_struct(stock)) {
       found = true;
       break;
@@ -368,9 +368,8 @@ static void prv_import_stock(void) {
 
   const uint32_t stock_crc = pbl_crc32(0, stock, sizeof(*stock));
   SprfRootKeys ours;
-  flash_read_bytes((uint8_t *)&ours,
-                   prv_current_page_flash_addr() + offsetof(SharedPRFData, root_keys),
-                   sizeof(ours));
+  pbl_flash_read(FLASH, prv_current_page_flash_addr() + offsetof(SharedPRFData, root_keys),
+                 (uint8_t *)&ours, sizeof(ours));
   if (ours.crc != SPRF_UNWRITTEN_CRC &&
       memcmp(&ours.keys[PBL_BT_SM_ROOT_KEY_TYPE_IDENTITY], stock_irk, sizeof(*stock_irk)) == 0 &&
       !prv_stock_changed(stock_crc)) {
@@ -401,7 +400,7 @@ static void prv_import_stock(void) {
   s_imported_stock = true;
 
 done:
-  kernel_free(stock);
+  pbl_free(stock);
 }
 
 bool shared_prf_storage_imported_stock(void) {
@@ -460,8 +459,8 @@ static bool prv_key_is_nil_v2(const struct pbl_bt_sm_key *key) {
 //! DHK) and its DHK is the stored encryption root key; see
 //! pbl_bt_le_dm_stock() for its dm.
 static void prv_import_stock_v2(void) {
-  StockV2Data *stock = kernel_zalloc_check(sizeof(*stock));
-  flash_read_bytes((uint8_t *)stock, FLASH_REGION_STOCK_SHARED_PRF_STORAGE_BEGIN, sizeof(*stock));
+  StockV2Data *stock = pbl_zalloc_check(sizeof(*stock));
+  pbl_flash_read(FLASH, PART_STOCK_SHARED_PRF_STORAGE_OFFSET, (uint8_t *)stock, sizeof(*stock));
 
   struct pbl_bt_sm_key *stock_er = &stock->root_keys[PBL_BT_SM_ROOT_KEY_TYPE_ENCRYPTION];
   struct pbl_bt_sm_key *stock_ir = &stock->root_keys[PBL_BT_SM_ROOT_KEY_TYPE_IDENTITY];
@@ -520,7 +519,7 @@ static void prv_import_stock_v2(void) {
   }
 
 done:
-  kernel_free(stock);
+  pbl_free(stock);
 }
 #endif
 

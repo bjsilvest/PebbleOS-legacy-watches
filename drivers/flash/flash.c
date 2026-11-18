@@ -9,6 +9,7 @@
 
 #include <pbl/analytics/analytics.h>
 #include <pbl/drivers/flash.h>
+#include <pbl/drivers/flash/flash_guard.h>
 #include <pbl/drivers/watchdog.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
@@ -43,6 +44,11 @@ static PBL_ALWAYS_INLINE bool prv_in_range(const struct pbl_flash *flash, uint32
 
 static bool prv_is_protected(const struct pbl_flash *flash, uint32_t addr, size_t len) {
   const struct pbl_flash_state *st = flash->state;
+
+  if (flash_guard_is_protected(addr, len)) {
+    // A stock area the firmware does not own, such as the stock PRF
+    return true;
+  }
 
   return st->protect.enabled && addr < st->protect.end && (addr + len) > st->protect.start;
 }
