@@ -14,6 +14,7 @@
 #include <pbl/logging/logging.h>
 #include <pbl/task_wdt/task_wdt.h>
 #include <pbl/util/circular_buffer.h>
+#include <pbl/util/math.h>
 
 PBL_LOG_MODULE_DECLARE(service_mic_manager, CONFIG_SERVICE_MIC_MANAGER_LOG_LEVEL);
 
@@ -27,12 +28,12 @@ PBL_LOG_MODULE_DECLARE(service_mic_manager, CONFIG_SERVICE_MIC_MANAGER_LOG_LEVEL
 // Queue between the device interrupt and the clients. The heap fragments, so a smaller one is
 // taken when needed; transcription degrades below the minimum.
 #define FIFO_MS        320U
-#define FIFO_MIN_MS    128U
+#define FIFO_MIN_MS    CONFIG_SERVICE_MIC_MANAGER_FIFO_MIN_MS
 #define FIFO_STEP_MS   32U
 #define FIFO_BYTES(ms) ((ms) * SAMPLES_PER_MS * MIC_MANAGER_CHANNELS * sizeof(int16_t))
 
 // Heap left for the Bluetooth packets that carry the audio
-#define FIFO_HEAP_RESERVE_BYTES 2048U
+#define FIFO_HEAP_RESERVE_BYTES CONFIG_SERVICE_MIC_MANAGER_HEAP_RESERVE
 
 // Frames per SysWorkq callback, leaving time for Bluetooth to drain between batches
 #define MAX_FRAMES_PER_CALLBACK 8U
@@ -118,7 +119,7 @@ static uint8_t *prv_alloc_fifo(uint16_t *size) {
   unsigned int used, free_bytes, max_free;
 
   pbl_heap_stats(pbl_malloc_heap(), &used, &free_bytes, &max_free);
-  for (uint32_t ms = FIFO_MS; ms >= FIFO_MIN_MS; ms -= FIFO_STEP_MS) {
+  for (uint32_t ms = FIFO_MS;; ms = MAX(ms - FIFO_STEP_MS, FIFO_MIN_MS)) {
     uint8_t *storage = nullptr;
 
     if (FIFO_BYTES(ms) + FIFO_HEAP_RESERVE_BYTES <= max_free) {
@@ -132,9 +133,13 @@ static uint8_t *prv_alloc_fifo(uint16_t *size) {
       *size = FIFO_BYTES(ms);
       return storage;
     }
+
+    if (ms == FIFO_MIN_MS) {
+      break;
+    }
   }
 
-  PBL_LOG_ERR("No memory for the mic queue (max_free %u B)", max_free);
+  PBL_LOG_ERR("No memory for the mic queue (free %u B, max_free %u B)", free_bytes, max_free);
   return nullptr;
 }
 
@@ -156,9 +161,11 @@ static bool prv_start_locked(void) {
   uint16_t fifo_size;
   int ret;
 
-  s_src.ring = pbl_audio_buf_alloc(pbl_audio_ring_bytes(&stream));
-  s_src.fifo_storage = s_src.ring != nullptr ? prv_alloc_fifo(&fifo_size) : nullptr;
-  if (s_src.fifo_storage == nullptr) {
+  // The queue first, sized from the largest free block; the ring is small.
+  s_src.fifo_storage = prv_alloc_fifo(&fifo_size);
+  s_src.ring = s_src.fifo_storage != nullptr ? pbl_audio_buf_alloc(pbl_audio_ring_bytes(&stream))
+                                             : nullptr;
+  if (s_src.ring == nullptr) {
     prv_free_locked();
     return false;
   }

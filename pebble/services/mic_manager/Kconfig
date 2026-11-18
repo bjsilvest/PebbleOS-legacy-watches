@@ -10,6 +10,21 @@ config SERVICE_MIC_MANAGER
 
 if SERVICE_MIC_MANAGER
 
+config SERVICE_MIC_MANAGER_FIFO_MIN_MS
+    int "Smallest microphone queue (ms)"
+    range 20 320
+    default 128
+    help
+      The microphone queue is taken from the heap at up to 320 ms, smaller
+      when the heap is short, down to this length. Shorter queues drop
+      audio when Bluetooth stalls.
+
+config SERVICE_MIC_MANAGER_HEAP_RESERVE
+    int "Heap left free beside the microphone queue (bytes)"
+    default 2048
+    help
+      Heap the queue leaves for the Bluetooth packets that carry the audio.
+
 module = SERVICE_MIC_MANAGER
 module-str = Mic manager
 source "subsys/logging/Kconfig.template.log_level"

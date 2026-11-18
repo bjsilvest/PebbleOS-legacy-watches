@@ -68,3 +68,12 @@ config SERVICE_BATTERY_CAPACITY_HOURS
 # Two core dumps fit in the stock layout's core dump region.
 config COREDUMP_BACKEND_FLASH_IMAGES
     default 2
+
+# The kernel heap is ~41 KB: a 128 ms mic queue and a 2 KB reserve do not fit
+# beside the Speex encoder once notifications are open. The stock and 4.44
+# drivers used a 40 ms buffer.
+config SERVICE_MIC_MANAGER_FIFO_MIN_MS
+    default 40
+
+config SERVICE_MIC_MANAGER_HEAP_RESERVE
+    default 1024
