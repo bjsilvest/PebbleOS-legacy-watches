@@ -23,11 +23,15 @@
         /* Thread stacks (PBL_THREAD_STACK_DEFINE), as the kernel stacks were. */
         *(.bss.kstack.*)
 
-#ifdef CONFIG_BT_CONTROLLER_DA1468X
-        /* Its UART RX DMA buffer must stay in SRAM. */
+        /* NimBLE, but for buffer pools left in SRAM for a larger kernel heap here (the thread
+           stacks take much of CCM since 4.47), and, with the DA1468X, the UART RX DMA buffer,
+           which must stay in SRAM. */
+#if defined(CONFIG_BOARD_SPALDING)
+        EXCLUDE_FILE(*transport.c.obj *os_msys.c.obj) *nimble.dir*(.bss .bss.* COMMON)
+#elif defined(CONFIG_BT_CONTROLLER_DA1468X)
         EXCLUDE_FILE(*hci_uart_legacy.c.obj) *nimble.dir*(.bss .bss.* COMMON)
 #else
-        *nimble.dir*(.bss .bss.* COMMON)
+        EXCLUDE_FILE(*transport.c.obj) *nimble.dir*(.bss .bss.* COMMON)
 #endif
         /* The app mic stream's state and encoded frame. */
         *services__mic_stream.dir*(.bss .bss.*)

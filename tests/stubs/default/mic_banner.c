@@ -30,8 +30,3 @@ bool PBL_WEAK mic_banner_get_accessory_area(GRect *area_out) {
   *area_out = GRectZero;
   return false;
 }
-
-bool PBL_WEAK mic_banner_get_accessory_area(GRect *area_out) {
-  *area_out = GRectZero;
-  return false;
-}
