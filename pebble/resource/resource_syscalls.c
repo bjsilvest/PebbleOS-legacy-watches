@@ -3,6 +3,7 @@
 
 #include "resource.h"
 
+#include <pbl/board/partitions.h>
 #include <pbl/kernel/syscall.h>
 #include <pbl/logging/logging.h>
 
@@ -63,6 +64,11 @@ PBL_SYSCALL(const uint8_t *, sys_resource_read_only_bytes, (VAL, ResAppNum, app_
   }
   if (from_user) {
     prv_assert_app_num_accessible(app_num);
+#ifdef FLASH_MEMORY_MAPPABLE_ADDRESS
+    // The flash is mapped outside the firmware's MPU region, where apps cannot read: they copy
+    // the bytes instead.
+    return nullptr;
+#endif
   }
 
   return resource_get_readonly_bytes(app_num, resource_id, num_bytes_out);
