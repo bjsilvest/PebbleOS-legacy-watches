@@ -50,10 +50,22 @@ static uint32_t prv_seconds(uint32_t tr) {
 }
 
 uint32_t stm32_rtc_counter_raw(void) {
-  // Reading SSR freezes TR and DR until DR is read, so the three agree.
-  const uint32_t ssr = STM32_RTC_REGS->SSR;
-  const uint32_t tr = STM32_RTC_REGS->TR;
-  const uint32_t dr = STM32_RTC_REGS->DR;
+  uint32_t ssr;
+  uint32_t tr;
+  uint32_t dr;
+  uint32_t ssr_again;
+
+  // Reading SSR should freeze TR and DR until DR is read, but not when the read meets a shadow
+  // register update (STM32F4 erratum): read again until SSR did not change. The second SSR read
+  // locks TR and DR too: read DR to release them, or the next read gets a stale TR.
+  do {
+    ssr = STM32_RTC_REGS->SSR;
+    tr = STM32_RTC_REGS->TR;
+    dr = STM32_RTC_REGS->DR;
+    ssr_again = STM32_RTC_REGS->SSR;
+    (void)STM32_RTC_REGS->DR;
+  } while (ssr_again != ssr);
+
   const uint64_t seconds = (uint64_t)prv_days(dr) * 86400U + prv_seconds(tr);
   const uint32_t sub = (ssr <= PREDIV_S) ? (PREDIV_S - ssr) : 0U;
 
@@ -65,7 +77,17 @@ void stm32_rtc_counter_moved(uint32_t before, uint32_t after) {
 }
 
 static uint32_t prv_read(const struct pbl_clocksource *cs) {
-  return stm32_rtc_counter_raw() + s_offset;
+  static uint32_t s_last;
+  static bool s_have_last;
+  const uint32_t now = stm32_rtc_counter_raw() + s_offset;
+
+  // The kernel takes a step back for a near full wrap, 48 days ahead: never go back.
+  if (s_have_last && (int32_t)(now - s_last) < 0) {
+    return s_last;
+  }
+  s_last = now;
+  s_have_last = true;
+  return now;
 }
 
 static int prv_init(const struct pbl_device *dev);
