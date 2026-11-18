@@ -143,8 +143,6 @@ typedef const struct QSPIFlashPart {
     /** Mask applied to @c read_protection_status to check that protection is enabled. */
     uint8_t protection_enabled_mask;
   } block_lock;
-  /** Security registers. */
-  FlashSecurityRegisters sec_registers;
   /** Time after a reset before the part accepts commands, in milliseconds. */
   uint32_t reset_latency_ms;
   /** Time from an erase suspend until reads are allowed, in microseconds. */

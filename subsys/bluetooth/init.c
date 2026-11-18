@@ -28,7 +28,7 @@ PBL_LOG_MODULE_DEFINE(bt, CONFIG_BT_LOG_LEVEL);
 
 static const uint32_t s_bt_stack_start_stop_timeout_ms = 10000;
 
-#ifdef CONFIG_BT_HCI_UART
+#ifdef CONFIG_BT_HCI_UART_STM32
 // Long enough for the transport to retry booting its controller; the wait
 // feeds the caller's task watchdog.
 #ifdef CONFIG_BT_CONTROLLER_CC2564
@@ -43,11 +43,11 @@ extern void nimble_discover_init(void);
 extern void nimble_gattc_op_queue_init(void);
 
 #if NIMBLE_CFG_CONTROLLER
-static struct pbl_thread *s_ll_task_handle;
-PBL_THREAD_STACK_DEFINE(s_ll_task_stack, 1384);
+static struct pbl_thread s_ll_thread;
+PBL_THREAD_STACK_DEFINE(s_ll_task_stack, CONFIG_BT_LL_THREAD_STACK_SIZE);
 #endif
-static struct pbl_thread *s_host_task_handle;
-PBL_THREAD_STACK_DEFINE(s_host_task_stack, 5000);
+static struct pbl_thread s_host_thread;
+PBL_THREAD_STACK_DEFINE(s_host_task_stack, CONFIG_BT_HOST_THREAD_STACK_SIZE);
 static PBL_SEM_DEFINE(s_host_started, 0, 1);
 static PBL_SEM_DEFINE(s_host_stopped, 0, 1);
 static struct ble_hs_stop_listener s_listener;
@@ -64,9 +64,18 @@ typedef enum {
 static DriverState s_driver_state = DriverStateStopped;
 
 static int prv_ensure_addr(void);
+#define LL_MAX_TX_OCTETS  251
+#define LL_MAX_TX_TIME_US 2120
 
 static void prv_sync_cb(void) {
   PBL_LOG_DBG("NimBLE host synchronized");
+
+  // Controllers default to 27-byte LL PDUs when transmitting.
+  int rc = ble_gap_write_sugg_def_data_len(LL_MAX_TX_OCTETS, LL_MAX_TX_TIME_US);
+  if (rc != 0) {
+    PBL_LOG_WRN("Failed to set the default data length (0x%04x)", (uint16_t)rc);
+  }
+
   pbl_sem_give(&s_host_started);
   // A host reset clears our identity address; pbl_bt_start() sets it on the first sync.
   if (s_driver_state == DriverStateStarted) {
@@ -174,27 +183,27 @@ void pbl_bt_init(void) {
   struct pbl_thread_attr host_attr = {
     .name = "NimbleHost",
     .entry = prv_host_task_main,
-    .prio = PBL_PRIO_MAX - 1,
+    .prio = CONFIG_BT_HOST_THREAD_PRIO,
     .privileged = true,
     .stack = s_host_task_stack,
     .stack_size = sizeof(s_host_task_stack),
   };
 
-  s_host_task_handle = pebble_task_create(PebbleTask_BTHost, &host_attr);
-  PBL_ASSERTN(s_host_task_handle);
+  PBL_ASSERTN(pbl_thread_create(&s_host_thread, &host_attr) == 0);
+  pebble_task_register(PebbleTask_BTHost, &s_host_thread);
 
 #if NIMBLE_CFG_CONTROLLER
   struct pbl_thread_attr ll_attr = {
     .name = "NimbleLL",
     .entry = nimble_port_ll_task_func,
-    .prio = PBL_PRIO_MAX,
+    .prio = CONFIG_BT_LL_THREAD_PRIO,
     .privileged = true,
     .stack = s_ll_task_stack,
     .stack_size = sizeof(s_ll_task_stack),
   };
 
-  s_ll_task_handle = pebble_task_create(PebbleTask_BTController, &ll_attr);
-  PBL_ASSERTN(s_ll_task_handle);
+  PBL_ASSERTN(pbl_thread_create(&s_ll_thread, &ll_attr) == 0);
+  pebble_task_register(PebbleTask_BTController, &s_ll_thread);
 #endif
 }
 
@@ -212,7 +221,7 @@ bool pbl_bt_start(struct pbl_bt_config *config) {
     return false;
   }
 
-#ifdef CONFIG_BT_HCI_UART
+#ifdef CONFIG_BT_HCI_UART_STM32
   // A controller that never came up would time the host start out below,
   // which crashes; report the failure instead.
   if (!pbl_bt_hci_uart_wait_ready(BT_HCI_UART_READY_TIMEOUT_MS)) {

@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+# No devicetree: the devices are defined in silk.c and declared in
+# silk_devices.h.
+
+console_uart:
+  symbol: "&s_dbg_uart.uart"
+  include: silk/silk_devices.h
+display:
+  symbol: "&s_display.disp"
+  include: silk/silk_devices.h
+backlight:
+  symbol: "&s_backlight"
+  include: silk/silk_devices.h
+vibe:
+  symbol: "&s_vibe.vibe"
+  include: silk/silk_devices.h
+als:
+  symbol: "&s_als.als"
+  include: silk/silk_devices.h
+accel:
+  symbol: "&s_bma255.accel"
+  include: silk/silk_devices.h
+flash:
+  symbol: "&s_flash"
+  include: silk/silk_devices.h
+mic:
+  symbol: "&s_mic"
+  include: silk/silk_devices.h
+die_temp:
+  symbol: STM32_TEMP
+  include: pbl/drivers/temp/stm32.h
+rtc:
+  symbol: STM32_RTC
+  include: pbl/drivers/rtc/stm32.h

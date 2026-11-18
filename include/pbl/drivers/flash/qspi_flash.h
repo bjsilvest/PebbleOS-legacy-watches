@@ -167,64 +167,10 @@ status_t qspi_flash_lock_sector(QSPIFlash *dev, uint32_t addr);
  */
 status_t qspi_flash_unlock_all(QSPIFlash *dev);
 
-/**
- * @brief Read a byte from a security register.
- *
- * @param dev Device.
- * @param addr Security register address.
- * @param[out] val Byte read.
- * @return As flash_impl_read_security_register().
- */
-status_t qspi_flash_read_security_register(QSPIFlash *dev, uint32_t addr, uint8_t *val);
 
-/**
- * @brief Check whether a security register is locked.
- *
- * @param dev Device.
- * @param address Security register address.
- * @param[out] locked true if locked.
- * @return As flash_impl_security_register_is_locked().
- */
-status_t qspi_flash_security_register_is_locked(QSPIFlash *dev, uint32_t address, bool *locked);
 
-/**
- * @brief Erase a security register.
- *
- * @param dev Device.
- * @param addr Security register address.
- * @return As flash_impl_erase_security_register().
- */
-status_t qspi_flash_erase_security_register(QSPIFlash *dev, uint32_t addr);
 
-/**
- * @brief Write a byte to a security register.
- *
- * @param dev Device.
- * @param addr Security register address.
- * @param val Byte to write.
- * @return As flash_impl_write_security_register().
- */
-status_t qspi_flash_write_security_register(QSPIFlash *dev, uint32_t addr, uint8_t val);
 
-/**
- * @brief Get the security register layout.
- *
- * @param dev Device.
- * @return Security register information.
- */
-const FlashSecurityRegisters *qspi_flash_security_registers_info(QSPIFlash *dev);
 
-#ifdef CONFIG_RECOVERY_FW
-/**
- * @brief Permanently lock the security registers.
- *
- * @warning One-time operation that cannot be undone.
- *
- * @param dev Device.
- * @param address Security register address.
- * @return As flash_impl_lock_security_register().
- */
-status_t qspi_flash_lock_security_register(QSPIFlash *dev, uint32_t address);
-#endif // CONFIG_RECOVERY_FW
 
 /** @} */

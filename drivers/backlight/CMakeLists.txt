@@ -3,10 +3,10 @@
 
 pbl_library()
 pbl_library_sources(backlight.c)
-pbl_library_sources_ifdef(CONFIG_BACKLIGHT_AW2016 aw2016.c)
-pbl_library_sources_ifdef(CONFIG_BACKLIGHT_IS31FL3196 is31fl3196.c)
 pbl_library_sources_ifdef(CONFIG_BACKLIGHT_AW9364E aw9364e.c)
+pbl_library_sources_ifdef(CONFIG_BACKLIGHT_LED led.c)
 pbl_library_sources_ifdef(CONFIG_BACKLIGHT_PWM pwm.c)
 pbl_library_sources_ifdef(CONFIG_BACKLIGHT_QEMU qemu.c)
 pbl_library_sources_ifdef(CONFIG_BACKLIGHT_POSIX posix.c)
 pbl_library_sources_ifdef(CONFIG_BACKLIGHT_SHELL shell.c)
+pbl_library_sources_ifdef(CONFIG_BACKLIGHT_IS31FL3196 is31fl3196.c)

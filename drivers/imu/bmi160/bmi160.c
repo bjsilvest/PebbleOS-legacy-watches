@@ -16,16 +16,17 @@
 #include <pbl/drivers/exti.h>
 #include <pbl/drivers/imu/bmi160/bmi160.h>
 #include <pbl/drivers/rtc.h>
+#include <pbl/kernel/time.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/kernel/fatal.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/new_timer/new_timer.h>
+#include <pbl/kernel/work.h>
 #include <pbl/util/math.h>
 #include <pbl/util/misc.h>
 #include <pbl/util/size.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 
 #define BMI160_DEBUG 0
 
@@ -59,7 +60,7 @@ static void prv_work_cb(void *data) {
 
 //! Run driver work on the timer task, with the device lock held
 static void prv_queue_work_from_isr(void (*work)(void)) {
-  new_timer_add_work_callback_from_isr(prv_work_cb, (void *)work);
+  pbl_sys_work_call_high_from_isr(prv_work_cb, (void *)work);
 }
 
 static int16_t s_raw_unit_to_mgs = 8192;
@@ -223,10 +224,7 @@ static void prv_convert_accel_raw_data_to_mgs(const uint8_t *raw_buf, AccelDrive
 }
 
 static uint64_t prv_get_curr_system_time_ms(void) {
-  time_t time_s;
-  uint16_t time_ms;
-  rtc_get_time_ms(&time_s, &time_ms);
-  return (((uint64_t)time_s) * 1000 + time_ms);
+  return pbl_realtime_ms();
 }
 
 static uint32_t prv_sensortime_to_timestamp(uint8_t sensor_time[3]) {

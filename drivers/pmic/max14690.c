@@ -15,10 +15,10 @@
 #include <pbl/drivers/pmic/max14690.h>
 #include <pbl/kernel/mutex.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/new_timer/new_timer.h>
-#include <pbl/services/system_task.h>
+#include <pbl/kernel/work.h>
+#include <pbl/kernel/work.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 #include <kernel/events.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/kernel/assert.h>
@@ -66,7 +66,6 @@ static const PmicMonConfig MON_VSYS = {4, 0b010};
 //! Held from selecting a MON source until it is deselected.
 static PBL_MUTEX_DEFINE(s_mon_lock);
 
-static TimerID s_debounce_usb_conn_timer = TIMER_INVALID_ID;
 
 //! False if the PMIC did not answer at init (e.g. under emulation).
 static bool s_present;
@@ -142,7 +141,7 @@ static void prv_clear_pending_interrupts(void) {
   prv_read_register(PmicRegisters_INTB, &throwaway);
 }
 
-static void prv_debounce_callback(void *data) {
+static void prv_debounce_callback(struct pbl_work *work) {
   const bool is_connected = pmic_is_usb_connected();
   if (is_connected) {
     // Configure the charger whenever the cable is connected.
@@ -165,14 +164,16 @@ static void prv_debounce_callback(void *data) {
   event_put(&event);
 }
 
+static PBL_DELAYED_WORK_DEFINE(s_debounce_usb_conn_work, prv_debounce_callback);
+
 static void prv_handle_interrupt(void *data) {
   prv_clear_pending_interrupts();
-  new_timer_start(s_debounce_usb_conn_timer, USB_CONN_DEBOUNCE_MS, prv_debounce_callback, nullptr,
-                  0);
+  pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_debounce_usb_conn_work,
+                              PBL_MSEC(USB_CONN_DEBOUNCE_MS));
 }
 
 static void prv_interrupt_handler(void) {
-  system_task_add_callback_from_isr(prv_handle_interrupt, nullptr);
+  pbl_sys_work_call_from_isr(prv_handle_interrupt, nullptr);
 }
 
 static void prv_configure_interrupts(void) {
@@ -198,8 +199,6 @@ static bool prv_is_alive(void) {
 }
 
 int pbl_max14690_init(const struct pbl_device *dev) {
-  s_debounce_usb_conn_timer = new_timer_create();
-
   pbl_gpio_configure(&MAX14690->int_gpio, PBL_GPIO_INPUT | PBL_GPIO_PULL_UP);
 
   if (!prv_is_alive()) {

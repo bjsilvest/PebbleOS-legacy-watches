@@ -3,7 +3,7 @@
 
 #include <pbl/drivers/flash/flash_guard.h>
 
-#include <flash_region/flash_region.h>
+#include <pbl/board/partitions.h>
 
 typedef struct {
   uint32_t begin;
@@ -11,9 +11,10 @@ typedef struct {
 } FlashGuardRange;
 
 static const FlashGuardRange s_protected[] = {
-  {FLASH_REGION_SAFE_FIRMWARE_BEGIN, FLASH_REGION_SAFE_FIRMWARE_END},
-  {FLASH_REGION_STOCK_SHARED_PRF_STORAGE_BEGIN, FLASH_REGION_STOCK_SHARED_PRF_STORAGE_END},
-  {FLASH_REGION_MFG_INFO_BEGIN, FLASH_REGION_MFG_INFO_END},
+  {PART_SAFE_FIRMWARE_OFFSET, PART_SAFE_FIRMWARE_OFFSET + PART_SAFE_FIRMWARE_SIZE},
+  {PART_STOCK_SHARED_PRF_STORAGE_OFFSET,
+   PART_STOCK_SHARED_PRF_STORAGE_OFFSET + PART_STOCK_SHARED_PRF_STORAGE_SIZE},
+  {PART_MFG_INFO_OFFSET, PART_MFG_INFO_OFFSET + PART_MFG_INFO_SIZE},
 };
 
 bool flash_guard_is_protected(uint32_t addr, uint32_t len) {

@@ -41,3 +41,26 @@ config NIMBLE_BLE_TRANSPORT_EVT_COUNT
 # Stable on hardware since -225: the chip sleeps and the host enters STOP.
 config BT_CC2564_SLEEP
     default y
+
+# As the lux-calibrated Core watches: the backlight stops coming on in light
+# brighter than a desk lamp.
+config SERVICE_LIGHT_DARK_THRESHOLD
+    default 800
+
+config SERVICE_LIGHT_DARK_THRESHOLD_DELTA
+    default 100
+
+config SERVICE_LIGHT_BACKLIGHT_ON_PERCENT
+    default 45
+
+config SERVICE_BATTERY_LOW_POWER_PERCENT
+    default 2 if BOARD_SNOWY_S3
+    default 3
+
+config SERVICE_BATTERY_CAPACITY_HOURS
+    default 204 if BOARD_SNOWY_S3
+    default 144
+
+# Two core dumps fit in the stock layout's core dump region.
+config COREDUMP_BACKEND_FLASH_IMAGES
+    default 2

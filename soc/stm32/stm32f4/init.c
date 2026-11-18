@@ -4,7 +4,7 @@
 #include <pbl/drivers/watchdog.h>
 #include <pbl/kernel/init.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 void pbl_soc_early_init(void) {
   SystemInit();

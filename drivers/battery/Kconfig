@@ -1,6 +1,19 @@
 # SPDX-FileCopyrightText: 2026 Core Devices LLC
 # SPDX-License-Identifier: Apache-2.0
 
+config BATTERY_HIGH_LOAD
+    bool
+    help
+      The battery driver implements battery_high_load_request() and
+      battery_high_load_release().
+
+config BATTERY_SIMPLE
+    bool
+    default DT_HAS_SIMPLE_BATTERY_ENABLED
+    help
+      The battery cell described in the devicetree, for chargers and fuel
+      gauges to read.
+
 menuconfig BATTERY
     bool "Battery"
     help
@@ -8,11 +21,12 @@ menuconfig BATTERY
 
 if BATTERY
 
-config BATTERY_PMIC
-    bool "PMIC-based"
+config BATTERY_SIM
+    bool "Simulator"
+    default y if SOC_QEMU_PEBBLE || SOC_POSIX
     help
-      Battery management via external PMIC. Used on platforms where the
-      PMIC handles battery monitoring (asterix, obelix, getafix).
+      Simulated battery, set through its simulator API
+      (pbl/drivers/battery/sim.h).
 
 config BATTERY_GPIO_ADC
     bool "Charger GPIOs and ADC"
@@ -20,17 +34,5 @@ config BATTERY_GPIO_ADC
     help
       Battery without a PMIC: USB power and charging status on GPIOs and
       the battery voltage on the ADC (the original Pebble).
-
-config BATTERY_QEMU
-    bool "QEMU Battery"
-    default y if SOC_QEMU
-    help
-      Stub battery driver for QEMU (fixed values).
-
-config BATTERY_POSIX
-    bool "POSIX Battery"
-    default y if SOC_POSIX
-    help
-      Battery driver for a native build (fixed values).
 
 endif # BATTERY

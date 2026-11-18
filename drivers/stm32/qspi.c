@@ -7,9 +7,9 @@
 //! Reads are polled through the FIFO for now (no DMA or memory mapping).
 //! Callers (flash_api) serialize access.
 
+#include <inttypes.h>
 #include <string.h>
 
-#include <pbl/drivers/flash/flash_impl.h>
 #include <pbl/drivers/flash/qspi_flash.h>
 #include <pbl/drivers/flash/qspi_flash_definitions.h>
 #include <pbl/drivers/gpio/stm32.h>
@@ -17,10 +17,10 @@
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
-#include <board/board.h>
-#include <flash_region/flash_region.h>
+#include <pbl/board.h>
+#include <pbl/board/partitions.h>
 #include <pbl/kernel/delay.h>
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/fatal.h>
 #include <system/status_codes.h>
@@ -432,29 +432,3 @@ status_t qspi_flash_unlock_all(QSPIFlash *dev) {
   return S_SUCCESS;
 }
 
-// Security registers: not used on this hardware.
-///////////////////////////////////////////////////////////////////////////////
-
-status_t qspi_flash_read_security_register(QSPIFlash *dev, uint32_t addr, uint8_t *val) {
-  return E_INVALID_OPERATION;
-}
-
-status_t qspi_flash_security_register_is_locked(QSPIFlash *dev, uint32_t address, bool *locked) {
-  return E_INVALID_OPERATION;
-}
-
-status_t qspi_flash_erase_security_register(QSPIFlash *dev, uint32_t addr) {
-  return E_INVALID_OPERATION;
-}
-
-status_t qspi_flash_write_security_register(QSPIFlash *dev, uint32_t addr, uint8_t val) {
-  return E_INVALID_OPERATION;
-}
-
-const FlashSecurityRegisters *qspi_flash_security_registers_info(QSPIFlash *dev) {
-  return &dev->state->part->sec_registers;
-}
-
-status_t qspi_flash_lock_security_register(QSPIFlash *dev, uint32_t address) {
-  return E_INVALID_OPERATION;
-}

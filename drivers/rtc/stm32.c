@@ -1,33 +1,26 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Brian Silvestri */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 //! STM32F4 RTC, clocked by the 32.768 kHz LSE.
 //!
-//! The calendar holds UTC with a two-digit year (20xx), and the timezone
-//! lives in backup registers, both as the stock firmware and PRF expect.
-//! Ticks come from the kernel tick (1024 Hz), extended to 64 bits.
+//! The calendar holds UTC with a two-digit year (20xx), and the timezone lives in backup
+//! registers, both as the stock firmware and PRF expect. The calendar is also the system clock
+//! source (drivers/timer/stm32_rtc.c), and its wakeup timer ends STOP mode.
 
-#include <stdio.h>
+#include <errno.h>
 
 #include <pbl/drivers/rtc.h>
-#include <pbl/kernel/irq.h>
-#include <pbl/kernel/sched.h>
-#include <pbl/logging/logging.h>
-#include <pbl/services/time.h>
-
+#include <pbl/drivers/rtc/stm32.h>
 #include <pbl/kernel/delay.h>
-#include <stm32f4xx.h>
-#include <pbl/kernel/assert.h>
-#include <pbl/kernel/fatal.h>
-#include <system/rtc_registers.h>
+#include <pbl/kernel/irq.h>
+#include <pbl/kernel/types.h>
+#include <pbl/services/time.h>
+#include <pbl/system/rtc_registers.h>
 
-PBL_LOG_MODULE_DEFINE(driver_rtc, CONFIG_DRIVER_RTC_LOG_LEVEL);
+#include <pbl/soc/stm32/regs.h>
 
-#define LSE_FREQUENCY_HZ 32768
-
-// LSE / (127 + 1) / (255 + 1) = 1 Hz calendar, 256 sub-second steps.
-#define RTC_CLOCK_ASYNC_PRESCALER 127
-#define RTC_CLOCK_SYNC_PRESCALER  255
+#define LSE_HZ 32768U
 
 //! How long to wait for the LSE to start. Empirically about 4 seconds.
 #define LSE_READY_TIMEOUT_MS 5000
@@ -35,12 +28,8 @@ PBL_LOG_MODULE_DEFINE(driver_rtc, CONFIG_DRIVER_RTC_LOG_LEVEL);
 // EXTI line the RTC wakeup timer is wired to.
 #define EXTI_LINE_RTC_WAKEUP (1U << 22)
 
-// Wakeup counter clock, RTCCLK / 2. Limits alarms to ~4 s, which is fine as
-// a regular timer fires every second.
-#define RTC_WAKEUP_HZ (LSE_FREQUENCY_HZ / 2)
-
-static bool s_rtc_wakeup_initialized;
-static uint64_t s_alarm_set_time_ms;
+// Wakeup counter clock, RTCCLK / 2: up to 4 s.
+#define WAKEUP_HZ (LSE_HZ / 2U)
 
 static void prv_lse_start(void) {
   // The LSE normally keeps running through standby to keep the RTC ticking;
@@ -49,77 +38,88 @@ static void prv_lse_start(void) {
     return;
   }
 
-  PBL_LOG_INFO("Starting LSE oscillator");
   // Silk feeds the LSE from an external 32 kHz clock.
   RCC_LSEConfig(RCC_LSE_Bypass);
   for (int i = 0; i < LSE_READY_TIMEOUT_MS; ++i) {
     if (RCC->BDCR & RCC_BDCR_LSERDY) {
-      PBL_LOG_INFO("LSE oscillator started after %d ms", i);
       return;
     }
     pbl_busy_wait_us(1000);
   }
-
-  PBL_LOG_ERR("LSE oscillator did not start");
 }
 
-void rtc_init(void) {
+static void prv_wakeup_init(void) {
+  RTC_ITConfig(RTC_IT_WUT, DISABLE);
+  RTC_WakeUpCmd(DISABLE);
+  RTC_WakeUpClockConfig(RTC_WakeUpClock_RTCCLK_Div2);
+
+  EXTI->RTSR |= EXTI_LINE_RTC_WAKEUP;
+  EXTI->FTSR &= ~EXTI_LINE_RTC_WAKEUP;
+  EXTI->IMR |= EXTI_LINE_RTC_WAKEUP;
+  pbl_irq_enable(PBL_IRQN(RTC_WKUP));
+}
+
+void stm32_rtc_start(void) {
+  static bool s_started;
+  const uint32_t prediv_a = (LSE_HZ / PBL_TICK_HZ) - 1U;
+  const uint32_t prediv_s = PBL_TICK_HZ - 1U;
+
+  if (s_started) {
+    return;
+  }
+  s_started = true;
+
   // Backup domain (RTC, backup registers) write access.
   RCC->APB1ENR |= RCC_APB1ENR_PWREN;
   PWR->CR |= PWR_CR_DBP;
 
   prv_lse_start();
 
-  // Only initialize the RTC if it isn't already running: it keeps time
-  // across resets and is shared with the bootloader and PRF.
-  if (!(RCC->BDCR & RCC_BDCR_RTCEN)) {
+  // The calendar keeps time across resets and is shared with the bootloader and PRF: only the
+  // prescalers change, and the calendar stays at 1 Hz.
+  const bool running = (RCC->BDCR & RCC_BDCR_RTCEN) != 0U;
+  if (!running) {
     RCC_RTCCLKConfig(RCC_RTCCLKSource_LSE);
     RCC_RTCCLKCmd(ENABLE);
-
-    RTC_InitTypeDef rtc_init_struct;
-    RTC_StructInit(&rtc_init_struct);
-    rtc_init_struct.RTC_AsynchPrediv = RTC_CLOCK_ASYNC_PRESCALER;
-    rtc_init_struct.RTC_SynchPrediv = RTC_CLOCK_SYNC_PRESCALER;
-    RTC_Init(&rtc_init_struct);
+  }
+  if (!running || STM32_RTC_REGS->PRER != ((prediv_a << 16) | prediv_s)) {
+    RTC_InitTypeDef init;
+    RTC_StructInit(&init);
+    init.RTC_AsynchPrediv = prediv_a;
+    init.RTC_SynchPrediv = prediv_s;
+    RTC_Init(&init);
   }
 
   RTC_WaitForSynchro();
+  prv_wakeup_init();
 }
 
-void rtc_calibrate_frequency(uint32_t frequency) {
-}
+// Calendar
+///////////////////////////////////////////////////////////////////////////////
 
-void rtc_init_timers(void) {
-}
-
-RtcTicks rtc_get_ticks(void) {
-  static pbl_tick_t s_last_ticks;
-  static RtcTicks s_wraps;
-
-  pbl_irq_lock();
-  const pbl_tick_t ticks = pbl_uptime_ticks();
-  if (ticks < s_last_ticks) {
-    s_wraps += (RtcTicks)1 << 32;
+static bool prv_sanitize(struct pbl_tm *t) {
+  // The hardware only stores a two-digit year, so only 2000-2037 work (the upper bound is
+  // time_t's 2038 limit). tm_year is years since 1900.
+  if (t->tm_year < 100) {
+    t->tm_year = 100;
+    return true;
+  } else if (t->tm_year > 137) {
+    t->tm_year = 137;
+    return true;
   }
-  s_last_ticks = ticks;
-  const RtcTicks ret = s_wraps + ticks;
-  pbl_irq_unlock();
-
-  return ret;
+  return false;
 }
 
-void rtc_set_time(time_t time) {
+static void prv_calendar_write(time_t time) {
   struct pbl_tm t;
   pbl_gmtime_r(&time, &t);
-
-  PBL_ASSERTN(!rtc_sanitize_struct_tm(&t));
+  (void)prv_sanitize(&t);
 
   RTC_TimeTypeDef rtc_time = {
     .RTC_Hours = t.tm_hour,
     .RTC_Minutes = t.tm_min,
     .RTC_Seconds = t.tm_sec,
   };
-
   RTC_DateTypeDef rtc_date = {
     .RTC_WeekDay = t.tm_wday == 0 ? RTC_Weekday_Sunday : t.tm_wday,
     .RTC_Month = t.tm_mon + 1,
@@ -127,37 +127,38 @@ void rtc_set_time(time_t time) {
     .RTC_Year = t.tm_year % 100,
   };
 
+  // The clock source counts the calendar: keep it continuous across the change.
+  pbl_irq_lock();
+  const uint32_t before = stm32_rtc_counter_raw();
   RTC_SetTime(RTC_Format_BIN, &rtc_time);
   RTC_SetDate(RTC_Format_BIN, &rtc_date);
+  RTC_WaitForSynchro();
+  stm32_rtc_counter_moved(before, stm32_rtc_counter_raw());
+  pbl_irq_unlock();
 }
 
-void rtc_set_time_tm(struct pbl_tm *time_tm) {
-  rtc_set_time(pbl_mktime(time_tm));
-}
-
-void rtc_get_time_ms(time_t *out_seconds, uint16_t *out_ms) {
-  uint32_t sub_seconds = 0;
+static int prv_get_time(const struct pbl_rtc *rtc, time_t *out) {
   RTC_DateTypeDef rtc_date;
   RTC_TimeTypeDef rtc_time;
-
-  // Read the time on both sides of the date and sub-seconds, and retry if a
-  // second (and so possibly the date) rolled over in between. The second date
-  // read also unlocks the shadow registers that reading TR/SSR locks.
+  RTC_TimeTypeDef rtc_time_before;
   int max_loops = 4;
+
+  // Read the time on both sides of the date, and retry if a second (and so possibly the date)
+  // rolled over in between.
   while (--max_loops) {
-    RTC_TimeTypeDef rtc_time_before;
     RTC_GetTime(RTC_Format_BIN, &rtc_time_before);
     RTC_GetDate(RTC_Format_BIN, &rtc_date);
-    sub_seconds = RTC_GetSubSecond();
     RTC_GetTime(RTC_Format_BIN, &rtc_time);
     RTC_GetDate(RTC_Format_BIN, &rtc_date);
     if (rtc_time.RTC_Seconds == rtc_time_before.RTC_Seconds) {
       break;
     }
   }
-  PBL_ASSERTN(max_loops > 0);
+  if (max_loops == 0) {
+    return -EIO;
+  }
 
-  struct pbl_tm current_time = {
+  struct pbl_tm t = {
     .tm_sec = rtc_time.RTC_Seconds,
     .tm_min = rtc_time.RTC_Minutes,
     .tm_hour = rtc_time.RTC_Hours,
@@ -166,29 +167,48 @@ void rtc_get_time_ms(time_t *out_seconds, uint16_t *out_ms) {
     .tm_year = rtc_date.RTC_Year + 100,
   };
 
-  // Guard against invalid values left behind by other firmware, which could
-  // otherwise cause a reboot loop.
-  const bool sanitized = rtc_sanitize_struct_tm(&current_time);
-
-  *out_seconds = pbl_mktime(&current_time);
-  *out_ms = (uint16_t)(((RTC_CLOCK_SYNC_PRESCALER - sub_seconds) * 1000) /
-                       (RTC_CLOCK_SYNC_PRESCALER + 1));
-
+  // Guard against invalid values left behind by other firmware.
+  const bool sanitized = prv_sanitize(&t);
+  *out = pbl_mktime(&t);
   if (sanitized) {
-    rtc_set_time(*out_seconds);
+    prv_calendar_write(*out);
   }
+
+  return 0;
 }
 
-// Wakeup alarm, to leave STOP mode
+static int prv_set_time(const struct pbl_rtc *rtc, time_t t) {
+  prv_calendar_write(t);
+  return 0;
+}
+
+static int prv_init(const struct pbl_device *dev) {
+  stm32_rtc_start();
+  return 0;
+}
+
+static const struct pbl_rtc_ops s_ops = {
+  .get_time = prv_get_time,
+  .set_time = prv_set_time,
+};
+
+PBL_DEVICE_STATE_DEFINE(pbl_rtc_stm32);
+const struct pbl_rtc pbl_rtc_stm32 = PBL_RTC_INIT(pbl_rtc_stm32, "rtc", prv_init, &s_ops);
+PBL_DEVICE_REGISTER(pbl_rtc_stm32, &pbl_rtc_stm32.dev);
+
+// Backup registers
 ///////////////////////////////////////////////////////////////////////////////
 
-static uint64_t prv_get_time_ms_since_epoch(void) {
-  time_t seconds;
-  uint16_t milliseconds;
-  rtc_get_time_ms(&seconds, &milliseconds);
-
-  return ((uint64_t)seconds * 1000) + milliseconds;
+void retained_write(uint8_t id, uint32_t value) {
+  RTC_WriteBackupRegister(id, value);
 }
+
+uint32_t retained_read(uint8_t id) {
+  return RTC_ReadBackupRegister(id);
+}
+
+// Wakeup timer, to leave STOP mode
+///////////////////////////////////////////////////////////////////////////////
 
 static void prv_rtc_wkup_irq_handler(void) {
   if (RTC_GetITStatus(RTC_IT_WUT) != RESET) {
@@ -200,47 +220,39 @@ static void prv_rtc_wkup_irq_handler(void) {
 
 PBL_IRQ_CONNECT(RTC_WKUP, 14, prv_rtc_wkup_irq_handler, , 0);
 
-void rtc_alarm_init(void) {
-  RTC_ITConfig(RTC_IT_WUT, DISABLE);
-  RTC_WakeUpCmd(DISABLE);
-  RTC_WakeUpClockConfig(RTC_WakeUpClock_RTCCLK_Div2);
-
-  EXTI->RTSR |= EXTI_LINE_RTC_WAKEUP;
-  EXTI->FTSR &= ~EXTI_LINE_RTC_WAKEUP;
-  EXTI->IMR |= EXTI_LINE_RTC_WAKEUP;
-  pbl_irq_enable(PBL_IRQN(RTC_WKUP));
-
-  s_rtc_wakeup_initialized = true;
+uint32_t stm32_rtc_wakeup_max_us(void) {
+  return (uint32_t)((65536ULL * 1000000U) / WAKEUP_HZ);
 }
 
-void rtc_alarm_set(RtcTicks num_ticks) {
-  PBL_ASSERTN(s_rtc_wakeup_initialized);
-
-  uint32_t wakeup_counter = num_ticks * RTC_WAKEUP_HZ / RTC_TICKS_HZ;
+void stm32_rtc_wakeup_set(uint32_t us) {
+  uint32_t counter = (uint32_t)(((uint64_t)us * WAKEUP_HZ) / 1000000U);
 
   // RM0402: the first WUTF comes (WUT + 1) wakeup clock cycles after WUTE.
-  wakeup_counter -= 1;
-  PBL_ASSERTN(wakeup_counter < 65536);
+  counter = (counter > 0U) ? counter - 1U : 0U;
+  if (counter > 0xffffU) {
+    counter = 0xffffU;
+  }
 
   RTC_ITConfig(RTC_IT_WUT, DISABLE);
   RTC_WakeUpCmd(DISABLE);
-  RTC_SetWakeUpCounter(wakeup_counter);
+  RTC_SetWakeUpCounter(counter);
   RTC_ClearFlag(RTC_FLAG_WUTF);
   EXTI->PR = EXTI_LINE_RTC_WAKEUP;
   RTC_ClearITPendingBit(RTC_IT_WUT);
   RTC_WakeUpCmd(ENABLE);
   RTC_ITConfig(RTC_IT_WUT, ENABLE);
-
-  s_alarm_set_time_ms = prv_get_time_ms_since_epoch();
 }
 
-RtcTicks rtc_alarm_get_elapsed_ticks(void) {
-  const uint64_t now = prv_get_time_ms_since_epoch();
-  PBL_ASSERTN(now >= s_alarm_set_time_ms);
-
-  return ((now - s_alarm_set_time_ms) * RTC_TICKS_HZ) / 1000;
+void stm32_rtc_wakeup_stop(void) {
+  RTC_ITConfig(RTC_IT_WUT, DISABLE);
+  RTC_WakeUpCmd(DISABLE);
+  RTC_ClearFlag(RTC_FLAG_WUTF);
+  EXTI->PR = EXTI_LINE_RTC_WAKEUP;
 }
 
-bool rtc_alarm_is_initialized(void) {
-  return s_rtc_wakeup_initialized;
+void stm32_rtc_resync(void) {
+  // STOP freezes the shadow registers: wait for them to follow the counters again.
+  STM32_RTC_REGS->ISR &= ~RTC_ISR_RSF;
+  while ((STM32_RTC_REGS->ISR & RTC_ISR_RSF) == 0U) {
+  }
 }

@@ -9,7 +9,7 @@
 #include <pbl/drivers/gpio.h>
 #include <pbl/drivers/pwm.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 /**
  * @defgroup drivers_pwm_stm32 STM32 timer PWM

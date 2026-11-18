@@ -1,7 +1,8 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Brian Silvestri */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-//! Macronix MX25U64 on silk.
+//! Macronix MX25U64 on silk, on the STM32F412 QUADSPI.
 //!
 //! Stock firmware may have switched this part to individual block protection
 //! (WPSEL, a one-time programmable bit). In that mode every block powers up
@@ -9,16 +10,16 @@
 //! must never write (PRF, stock shared PRF storage, MFG info): a hardware
 //! backstop for the flash guard. WPSEL itself is never set from here.
 
-#include <pbl/drivers/flash/flash_impl.h>
+#include <errno.h>
+
+#include <pbl/board/partitions.h>
+#include <pbl/drivers/flash/mx25u.h>
 #include <pbl/drivers/flash/qspi_flash.h>
 #include <pbl/drivers/flash/qspi_flash_part_definitions.h>
 #include <pbl/logging/logging.h>
 #include <pbl/util/math.h>
+#include <pbl/util/misc.h>
 
-#include <board/board.h>
-#include <flash_region/flash_region.h>
-#include <pbl/kernel/assert.h>
-#include <pbl/kernel/fatal.h>
 #include <system/status_codes.h>
 
 static QSPIFlashPart QSPI_FLASH_PART = {
@@ -81,32 +82,39 @@ static QSPIFlashPart QSPI_FLASH_PART = {
 //! Block locks are only available once WPSEL is set.
 static bool s_block_lock_mode;
 
-bool flash_check_whoami(void) {
-  return qspi_flash_check_whoami(QSPI_FLASH);
+static QSPIFlash *prv_qspi(const struct pbl_flash *flash) {
+  return container_of(flash, const struct pbl_flash_mx25u, flash)->qspi_flash;
 }
 
-FlashAddress flash_impl_get_sector_base_address(FlashAddress addr) {
-  return (addr & SECTOR_ADDR_MASK);
-}
-
-FlashAddress flash_impl_get_subsector_base_address(FlashAddress addr) {
-  return (addr & SUBSECTOR_ADDR_MASK);
+static int prv_errno(status_t sc) {
+  switch (sc) {
+    case E_BUSY:
+      return -EBUSY;
+    case E_AGAIN:
+      return -EAGAIN;
+    case E_INVALID_ARGUMENT:
+      return -EINVAL;
+    case E_INVALID_OPERATION:
+      return -EPERM;
+    default:
+      return FAILED(sc) ? -EIO : 0;
+  }
 }
 
 //! Lock [start, end) with the part's lock granularity: 4K in the first and
 //! last 64K blocks, 64K elsewhere.
-static status_t prv_lock_range(FlashAddress start, FlashAddress end) {
-  FlashAddress block_addr = start;
+static status_t prv_lock_range(QSPIFlash *qspi, uint32_t start, uint32_t end) {
+  uint32_t block_addr = start;
   while (block_addr < end) {
     uint32_t block_size;
     if (WITHIN(block_addr, SECTOR_SIZE_BYTES, BOARD_NOR_FLASH_SIZE - SECTOR_SIZE_BYTES - 1)) {
-      block_addr = flash_impl_get_sector_base_address(block_addr);
+      block_addr &= SECTOR_ADDR_MASK;
       block_size = SECTOR_SIZE_BYTES;
     } else {
-      block_addr = flash_impl_get_subsector_base_address(block_addr);
+      block_addr &= SUBSECTOR_ADDR_MASK;
       block_size = SUBSECTOR_SIZE_BYTES;
     }
-    const status_t sc = qspi_flash_lock_sector(QSPI_FLASH, block_addr);
+    const status_t sc = qspi_flash_lock_sector(qspi, block_addr);
     if (FAILED(sc)) {
       return sc;
     }
@@ -116,150 +124,99 @@ static status_t prv_lock_range(FlashAddress start, FlashAddress end) {
   return S_SUCCESS;
 }
 
-static void prv_lock_stock_regions(void) {
-  if (!s_block_lock_mode) {
-    return;
-  }
-
-  status_t sc = prv_lock_range(FLASH_REGION_SAFE_FIRMWARE_BEGIN, FLASH_REGION_SAFE_FIRMWARE_END);
-  sc |= prv_lock_range(FLASH_REGION_STOCK_SHARED_PRF_STORAGE_BEGIN, FLASH_REGION_MFG_INFO_END);
+static void prv_lock_stock_regions(QSPIFlash *qspi) {
+  status_t sc = prv_lock_range(qspi, PART_SAFE_FIRMWARE_OFFSET,
+                               PART_SAFE_FIRMWARE_OFFSET + PART_SAFE_FIRMWARE_SIZE);
+  sc |= prv_lock_range(qspi, PART_STOCK_SHARED_PRF_STORAGE_OFFSET,
+                       PART_MFG_INFO_OFFSET + PART_MFG_INFO_SIZE);
   if (FAILED(sc)) {
     PBL_LOG_ERR("Failed to lock PRF/MFG flash blocks");
   }
 }
 
-void flash_impl_enable_write_protection(void) {
-}
+static int prv_init(const struct pbl_flash *flash) {
+  QSPIFlash *qspi = prv_qspi(flash);
 
-status_t flash_impl_write_protect(FlashAddress start_sector, FlashAddress end_sector) {
-  if (!s_block_lock_mode) {
-    // The flash guard still covers it.
-    return S_SUCCESS;
-  }
+  qspi_flash_init(qspi, &QSPI_FLASH_PART, pbl_flash_in_coredump(flash));
 
-  return prv_lock_range(start_sector, end_sector + 1);
-}
-
-status_t flash_impl_unprotect(void) {
-  if (!s_block_lock_mode) {
-    return S_SUCCESS;
-  }
-
-  // Never leave the stock regions unlocked.
-  qspi_flash_unlock_all(QSPI_FLASH);
-  prv_lock_stock_regions();
-  return S_SUCCESS;
-}
-
-status_t flash_impl_init(bool coredump_mode) {
-  qspi_flash_init(QSPI_FLASH, &QSPI_FLASH_PART, coredump_mode);
-
-  s_block_lock_mode = qspi_flash_protection_is_enabled(QSPI_FLASH);
+  s_block_lock_mode = qspi_flash_protection_is_enabled(qspi);
   if (s_block_lock_mode) {
     // Every block powers up locked in this mode.
-    qspi_flash_unlock_all(QSPI_FLASH);
-    prv_lock_stock_regions();
+    qspi_flash_unlock_all(qspi);
+    prv_lock_stock_regions(qspi);
   }
 
-  return S_SUCCESS;
+  return 0;
 }
 
-status_t flash_impl_get_erase_status(void) {
-  return qspi_flash_is_erase_complete(QSPI_FLASH);
+static int prv_read(const struct pbl_flash *flash, uint32_t addr, void *buf, size_t len) {
+  if (len > 0U) {
+    qspi_flash_read_blocking(prv_qspi(flash), addr, buf, len);
+  }
+  return 0;
 }
 
-status_t flash_impl_erase_subsector_begin(FlashAddress subsector_addr) {
-  return qspi_flash_erase_begin(QSPI_FLASH, subsector_addr, true /* is_subsector */);
+static int prv_write(const struct pbl_flash *flash, uint32_t addr, const void *buf, size_t len) {
+  QSPIFlash *qspi = prv_qspi(flash);
+  const uint8_t *src = buf;
+
+  while (len > 0U) {
+    const int written = qspi_flash_write_page_begin(qspi, src, addr, len);
+    if (written < 0) {
+      return prv_errno(written);
+    }
+
+    status_t sc;
+    while ((sc = qspi_flash_get_write_status(qspi)) == E_BUSY) {
+    }
+    if (FAILED(sc)) {
+      return prv_errno(sc);
+    }
+
+    src += written;
+    addr += (uint32_t)written;
+    len -= (size_t)written;
+  }
+
+  return 0;
 }
 
-status_t flash_impl_erase_sector_begin(FlashAddress sector_addr) {
-  return qspi_flash_erase_begin(QSPI_FLASH, sector_addr, false /* !is_subsector */);
+static int prv_erase(const struct pbl_flash *flash, uint32_t addr, uint32_t size) {
+  if (size != SECTOR_SIZE_BYTES && size != SUBSECTOR_SIZE_BYTES) {
+    return -EINVAL;
+  }
+  return prv_errno(qspi_flash_erase_begin(prv_qspi(flash), addr, size == SUBSECTOR_SIZE_BYTES));
 }
 
-status_t flash_impl_erase_bulk_begin(void) {
-  // A chip erase would wipe the PRF and MFG info.
-  return E_INVALID_OPERATION;
+static int prv_erase_status(const struct pbl_flash *flash) {
+  return prv_errno(qspi_flash_is_erase_complete(prv_qspi(flash)));
 }
 
-status_t flash_impl_erase_suspend(FlashAddress sector_addr) {
-  return qspi_flash_erase_suspend(QSPI_FLASH, sector_addr);
+static int prv_erase_suspend(const struct pbl_flash *flash) {
+  const status_t sc = qspi_flash_erase_suspend(prv_qspi(flash), 0);
+  return (sc == S_NO_ACTION_REQUIRED) ? 1 : prv_errno(sc);
 }
 
-status_t flash_impl_erase_resume(FlashAddress sector_addr) {
-  qspi_flash_erase_resume(QSPI_FLASH, sector_addr);
-  return S_SUCCESS;
+static int prv_erase_resume(const struct pbl_flash *flash) {
+  qspi_flash_erase_resume(prv_qspi(flash), 0);
+  return 0;
 }
 
-status_t flash_impl_read_sync(void *buffer_ptr, FlashAddress start_addr, size_t buffer_size) {
-  PBL_ASSERT(buffer_size > 0, "flash_impl_read_sync() called with 0 bytes to read");
-  qspi_flash_read_blocking(QSPI_FLASH, start_addr, buffer_ptr, buffer_size);
-  return S_SUCCESS;
+static void prv_power_down(const struct pbl_flash *flash, pbl_flash_pm_fn_t fn, void *arg) {
+  QSPIFlash *qspi = prv_qspi(flash);
+
+  qspi_flash_set_lower_power_mode(qspi, true);
+  fn(arg);
+  qspi_flash_set_lower_power_mode(qspi, false);
 }
 
-int flash_impl_write_page_begin(const void *buffer, const FlashAddress start_addr, size_t len) {
-  return qspi_flash_write_page_begin(QSPI_FLASH, buffer, start_addr, len);
-}
-
-status_t flash_impl_get_write_status(void) {
-  return qspi_flash_get_write_status(QSPI_FLASH);
-}
-
-status_t flash_impl_enter_low_power_mode(void) {
-  qspi_flash_set_lower_power_mode(QSPI_FLASH, true);
-  return S_SUCCESS;
-}
-
-status_t flash_impl_exit_low_power_mode(void) {
-  qspi_flash_set_lower_power_mode(QSPI_FLASH, false);
-  return S_SUCCESS;
-}
-
-status_t flash_impl_set_burst_mode(bool burst_mode) {
-  return S_SUCCESS;
-}
-
-status_t flash_impl_blank_check_sector(FlashAddress addr) {
-  return qspi_flash_blank_check(QSPI_FLASH, addr, false /* !is_subsector */);
-}
-
-status_t flash_impl_blank_check_subsector(FlashAddress addr) {
-  return qspi_flash_blank_check(QSPI_FLASH, addr, true /* is_subsector */);
-}
-
-uint32_t flash_impl_get_typical_sector_erase_duration_ms(void) {
-  return 400;
-}
-
-uint32_t flash_impl_get_typical_subsector_erase_duration_ms(void) {
-  return 40;
-}
-
-size_t flash_impl_get_capacity(void) {
-  return BOARD_NOR_FLASH_SIZE;
-}
-
-status_t flash_impl_read_security_register(uint32_t addr, uint8_t *val) {
-  return qspi_flash_read_security_register(QSPI_FLASH, addr, val);
-}
-
-status_t flash_impl_security_register_is_locked(uint32_t address, bool *locked) {
-  return qspi_flash_security_register_is_locked(QSPI_FLASH, address, locked);
-}
-
-status_t flash_impl_erase_security_register(uint32_t addr) {
-  return qspi_flash_erase_security_register(QSPI_FLASH, addr);
-}
-
-status_t flash_impl_write_security_register(uint32_t addr, uint8_t val) {
-  return qspi_flash_write_security_register(QSPI_FLASH, addr, val);
-}
-
-const FlashSecurityRegisters *flash_impl_security_registers_info(void) {
-  return qspi_flash_security_registers_info(QSPI_FLASH);
-}
-
-#ifdef CONFIG_RECOVERY_FW
-status_t flash_impl_lock_security_register(uint32_t address) {
-  return qspi_flash_lock_security_register(QSPI_FLASH, address);
-}
-#endif
+const struct pbl_flash_ops pbl_flash_mx25u_ops = {
+  .init = prv_init,
+  .read = prv_read,
+  .write = prv_write,
+  .erase = prv_erase,
+  .erase_status = prv_erase_status,
+  .erase_suspend = prv_erase_suspend,
+  .erase_resume = prv_erase_resume,
+  .power_down = prv_power_down,
+};

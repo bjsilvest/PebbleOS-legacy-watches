@@ -11,10 +11,10 @@
 #include <pbl/drivers/pmic.h>
 #include <pbl/drivers/pmic/as3701b.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/new_timer/new_timer.h>
-#include <pbl/services/system_task.h>
+#include <pbl/kernel/work.h>
+#include <pbl/kernel/work.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 #include <kernel/events.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/fatal.h>
@@ -70,7 +70,6 @@ enum PmicInt1 {
   PmicInt1_LowBat = (1 << 7),  //!< BSUP dropped below ResVoltFall
 };
 
-static TimerID s_debounce_charger_timer = TIMER_INVALID_ID;
 
 //! GPIO output states, so single outputs change without a read-modify-write.
 static uint8_t s_pmic_gpio_output_state;
@@ -118,7 +117,7 @@ static bool prv_set_pmic_gpio_outputs(PmicGpio set_mask, PmicGpio clear_mask) {
   return false;
 }
 
-static void prv_handle_charge_state_change(void *null) {
+static void prv_handle_charge_state_change(struct pbl_work *work) {
   const bool is_charging = pmic_is_charging();
   const bool is_connected = pmic_is_usb_connected();
   PBL_LOG_INFO("AS3701b Interrupt: Charging? %s Plugged? %s", is_charging ? "YES" : "NO",
@@ -140,14 +139,16 @@ static void prv_clear_pending_interrupts(void) {
   prv_read_register(PmicRegisters_INT_STATUS_2, &throwaway);
 }
 
+static PBL_DELAYED_WORK_DEFINE(s_debounce_charger_work, prv_handle_charge_state_change);
+
 static void prv_pmic_state_change_cb(void *null) {
   prv_clear_pending_interrupts();
-  new_timer_start(s_debounce_charger_timer, CHARGER_DEBOUNCE_MS, prv_handle_charge_state_change,
-                  nullptr, 0);
+  pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_debounce_charger_work,
+                              PBL_MSEC(CHARGER_DEBOUNCE_MS));
 }
 
 static void prv_as3701b_interrupt_handler(void) {
-  system_task_add_callback_from_isr(prv_pmic_state_change_cb, nullptr);
+  pbl_sys_work_call_from_isr(prv_pmic_state_change_cb, nullptr);
 }
 
 static void prv_configure_interrupts(void) {
@@ -259,8 +260,6 @@ uint32_t pmic_get_last_reset_reason(void) {
 }
 
 int pbl_as3701b_init(const struct pbl_device *dev) {
-  s_debounce_charger_timer = new_timer_create();
-
   pbl_gpio_configure(&AS3701B->int_gpio, PBL_GPIO_INPUT | PBL_GPIO_PULL_UP);
 
   if (!prv_is_alive()) {

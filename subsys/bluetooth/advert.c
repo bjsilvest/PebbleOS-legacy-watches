@@ -15,6 +15,7 @@
 #include <pbl/bluetooth/pairing_confirm.h>
 #include <pbl/drivers/rng.h>
 #include <pbl/kernel/assert.h>
+#include <pbl/kernel/malloc.h>
 #include <pbl/logging/logging.h>
 #include <pbl/util/math.h>
 
@@ -29,12 +30,12 @@
 #include <host/ble_uuid.h>
 #include <nimble/nimble_port.h>
 #include <pbl/crc/crc.h>
-#include <pbl/services/new_timer/new_timer.h>
-#include <pbl/services/settings/settings_file.h>
+#include <pbl/kernel/work.h>
+#include <pbl/settings/settings.h>
 #include <pbl/services/shared_prf_storage/shared_prf_storage.h>
 #include <services/gatt/ble_svc_gatt.h>
 #endif
-#include <kernel/pbl_malloc.h>
+#include <pbl/kernel/malloc.h>
 #include <os/os_mbuf.h>
 
 PBL_LOG_MODULE_DECLARE(bt, CONFIG_BT_LOG_LEVEL);
@@ -189,7 +190,7 @@ static void prv_handle_connection_event(struct ble_gap_event *event) {
     // If the address is not resolved, pairing is gonna happen.
     // Trigger name read to have it ready for the pairing confirmation.
     memset(s_device_name, 0, sizeof(s_device_name));
-    uint16_t *conn_handle = kernel_malloc_check(sizeof(*conn_handle));
+    uint16_t *conn_handle = pbl_malloc_check(sizeof(*conn_handle));
     *conn_handle = event->connect.conn_handle;
     nimble_gattc_op_queue_push(prv_device_name_read_op_start, conn_handle);
   }
@@ -287,9 +288,11 @@ static void prv_svc_changed_reconnect_cb(struct ble_npl_event *ev) {
 }
 
 static void prv_svc_changed_schedule_reconnect(uint16_t conn_handle, uint32_t delay_ms) {
-  if (s_svc_changed_reconnect.handle == TIMER_INVALID_ID) {
+  static bool s_reconnect_initialized;
+  if (!s_reconnect_initialized) {
     ble_npl_callout_init(&s_svc_changed_reconnect, nimble_port_get_dflt_eventq(),
                          prv_svc_changed_reconnect_cb, nullptr);
+    s_reconnect_initialized = true;
   }
   s_svc_changed_conn = conn_handle;
   s_svc_changed_defers = 0;
@@ -301,7 +304,7 @@ static void prv_svc_changed_schedule_reconnect(uint16_t conn_handle, uint32_t de
 // just before rebooting into the update and taken at the first encrypted link
 // after the next boot, whatever its reason. Anything else (a factory reset, an
 // install from the stock recovery, another layout) indicates as before.
-#define SVC_LAYOUT_FILE      "bt_svc_layout"
+#define SVC_LAYOUT_FILE      "/bt_svc_layout"
 #define SVC_LAYOUT_FILE_SIZE 128
 static const uint8_t SVC_LAYOUT_KEY = 1;
 
@@ -349,12 +352,12 @@ static uint32_t prv_layout_hash(void) {
 
 void gatt_service_changed_note_update_layout(void) {
   const uint32_t hash = prv_layout_hash();
-  SettingsFile file;
-  if (settings_file_open(&file, SVC_LAYOUT_FILE, SVC_LAYOUT_FILE_SIZE) != S_SUCCESS) {
+  struct pbl_settings_file file = {};
+  if (pbl_settings_open(&file, SVC_LAYOUT_FILE, SVC_LAYOUT_FILE_SIZE) != 0) {
     return;
   }
-  (void)settings_file_set(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY), &hash, sizeof(hash));
-  settings_file_close(&file);
+  (void)pbl_settings_set(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY), &hash, sizeof(hash));
+  pbl_settings_close(&file);
 }
 
 //! True if the phone may hold another attribute layout than ours. Computed once per boot.
@@ -368,12 +371,12 @@ static bool prv_layout_may_have_changed(void) {
 
   uint32_t noted = 0;
   bool have_noted = false;
-  SettingsFile file;
-  if (settings_file_open(&file, SVC_LAYOUT_FILE, SVC_LAYOUT_FILE_SIZE) == S_SUCCESS) {
-    have_noted = settings_file_get(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY), &noted,
-                                   sizeof(noted)) == S_SUCCESS;
-    (void)settings_file_delete(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY));
-    settings_file_close(&file);
+  struct pbl_settings_file file = {};
+  if (pbl_settings_open(&file, SVC_LAYOUT_FILE, SVC_LAYOUT_FILE_SIZE) == 0) {
+    have_noted = pbl_settings_get(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY), &noted,
+                                  sizeof(noted)) == 0;
+    (void)pbl_settings_delete(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY));
+    pbl_settings_close(&file);
   }
 
   s_changed = gatt_service_changed_server_fw_updated() &&
@@ -673,13 +676,11 @@ static int prv_handle_pairing_request_event(struct ble_gap_event *event) {
 }
 
 static int prv_handle_repeat_pairing_event(struct ble_gap_event *event) {
-  // In recovery mode there is no UI that allows to manually delete a pairing,
-  // so we unconditionally enable repeat pairing. In main firmware, allow it if
-  // using secure connections and we support user confirmation; otherwise only
-  // while the user has made the watch pairable (Bluetooth settings open), so a
-  // phone whose keys no longer match (e.g. paired in the stock recovery) can
-  // pair again without forgetting the watch on both sides.
-#if !defined(CONFIG_RECOVERY_FW) && \
+  // With BT_REPEAT_PAIRING_ALWAYS (recovery mode, with no UI to delete a pairing) always, or with
+  // secure connections and user confirmation. Otherwise only while the user has made the watch
+  // pairable (Bluetooth settings open), so a phone whose keys no longer match (e.g. paired in the
+  // stock recovery) can pair again without forgetting the watch on both sides.
+#if !defined(CONFIG_BT_REPEAT_PAIRING_ALWAYS) && \
     !(MYNEWT_VAL(BLE_SM_SC_ONLY) && (MYNEWT_VAL(BLE_SM_IO_CAP) == BLE_HS_IO_DISPLAY_YESNO))
   if (!pairability_is_enabled()) {
     PBL_LOG_WRN("BLE_GAP_EVENT_REPEAT_PAIRING ignored");

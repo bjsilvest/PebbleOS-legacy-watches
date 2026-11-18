@@ -9,11 +9,18 @@
     .ccm_bss (NOLOAD) : ALIGN(8) {
         __ccm_bss_start = .;
 
-#ifdef CONFIG_BT_CONTROLLER_DA1468X
-        /* Its UART RX DMA buffer must stay in SRAM. */
-        EXCLUDE_FILE(*hci_uart.c.obj) *nimble.dir*(.bss .bss.* COMMON)
+        /* Thread stacks (PBL_THREAD_STACK_DEFINE), as the kernel stacks were. */
+        *(.bss.kstack.*)
+
+        /* NimBLE, but for buffer pools left in SRAM for a larger kernel heap here (the thread
+           stacks take much of CCM since 4.47), and, with the DA1468X, the UART RX DMA buffer,
+           which must stay in SRAM. */
+#if defined(CONFIG_BOARD_SPALDING)
+        EXCLUDE_FILE(*transport.c.obj *os_msys.c.obj) *nimble.dir*(.bss .bss.* COMMON)
+#elif defined(CONFIG_BT_CONTROLLER_DA1468X)
+        EXCLUDE_FILE(*hci_uart_legacy.c.obj) *nimble.dir*(.bss .bss.* COMMON)
 #else
-        *nimble.dir*(.bss .bss.* COMMON)
+        EXCLUDE_FILE(*transport.c.obj) *nimble.dir*(.bss .bss.* COMMON)
 #endif
         /* The app mic stream's state and encoded frame. */
         *services__mic_stream.dir*(.bss .bss.*)
@@ -84,29 +91,13 @@
 #endif
 
     .stack (NOLOAD) : {
-        . = ALIGN(__stack_guard_size__);
+        . = ALIGN(CONFIG_KERNEL_STACK_ALIGN);
         __isr_stack_start__ = .;
 
-        . = . + 1024;
+        . = . + CONFIG_KERNEL_STACK_GUARD_SIZE + CONFIG_KERNEL_ISR_STACK_SIZE;
 
         _estack = .;
     } >REGION_ISR_STACK
-
-    .kernel_main_stack (NOLOAD) : {
-        . = ALIGN(__stack_guard_size__);
-        __kernel_main_stack_start__ = .;
-
-        . = . + 4096;
-    } >REGION_KERNEL_STACKS
-    __kernel_main_stack_size__ = . - __kernel_main_stack_start__;
-
-    .kernel_bg_stack (NOLOAD) : {
-        . = ALIGN(__stack_guard_size__);
-        __kernel_bg_stack_start__ = .;
-
-        . = . + 4096;
-    } >REGION_KERNEL_STACKS
-    __kernel_bg_stack_size__ = . - __kernel_bg_stack_start__;
 
     /* The heap gets whatever is left. Keep the section empty so the memory
        usage report shows static usage only. */

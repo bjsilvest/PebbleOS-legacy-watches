@@ -10,8 +10,7 @@
 #include <pbl/drivers/rtc.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/kernel/mutex.h>
-#include <pbl/services/new_timer/new_timer.h>
-#include <pbl/services/regular_timer.h>
+#include <pbl/kernel/work.h>
 
 #include <kernel/util/interval_timer.h>
 
@@ -48,9 +47,10 @@ typedef enum {
 typedef struct HRMDeviceState {
   AS7000State state;
   struct pbl_mutex lock;
-  TimerID boot_timer;
-  RtcTicks power_on_ticks;
-  RtcTicks power_off_ticks;
+  const struct HRMDevice *dev;
+  struct pbl_delayed_work boot_work;
+  uint64_t power_on_ticks;
+  uint64_t power_off_ticks;
   uint32_t handshake_count;
   uint8_t boot_failures;
   uint8_t pres_detect_thrsh;
@@ -62,7 +62,7 @@ typedef struct HRMDeviceState {
   bool no_accel;
   volatile bool handshake_pending;
   volatile uint8_t missed_seconds;
-  RegularTimerInfo watchdog;
+  struct pbl_delayed_work watchdog;
   IntervalTimer handshake_interval;
   AS7000InfoRecord info;
 } HRMDeviceState;

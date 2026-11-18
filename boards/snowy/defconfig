@@ -6,27 +6,15 @@ CONFIG_HAL_STM32_STM32F439=y
 
 CONFIG_PLATFORM_BASALT=y
 
-CONFIG_SCREEN_COLOR_DEPTH_BITS_8=y
-
-CONFIG_FLASH=y
 CONFIG_FLASH_S29VS=y
 CONFIG_FLASH_LAYOUT_SNOWY=y
 
 CONFIG_GPIO=y
-CONFIG_RNG=y
-
-CONFIG_OTP=y
-
-CONFIG_RTC=y
 
 CONFIG_UART=y
 
 CONFIG_EXTI=y
 CONFIG_INPUT_STM32_KEYS=y
-
-CONFIG_DISPLAY=y
-
-CONFIG_TEMPERATURE=y
 
 CONFIG_WATCHDOG=y
 
@@ -35,34 +23,28 @@ CONFIG_I2C=y
 CONFIG_PMIC=y
 CONFIG_PMIC_MAX14690=y
 
-CONFIG_BATTERY=y
-
 CONFIG_PWM=y
 
-CONFIG_VIBE=y
 CONFIG_VIBE_PWM=y
 
-CONFIG_BACKLIGHT=y
 CONFIG_BACKLIGHT_PWM=y
 
-CONFIG_AMBIENT_LIGHT=y
-CONFIG_AMBIENT_LIGHT_STM32_ADC=y
-CONFIG_AMBIENT_LIGHT_THRESHOLD_LOCAL=y
+CONFIG_ALS_STM32_ADC=y
+CONFIG_ALS_THRESHOLD_LOCAL=y
 # Backlight brightness follows the light sensor (Settings > Display), with the
 # sensor's calibration table in board_snowy.h.
-CONFIG_AMBIENT_LIGHT_LUX_TABLE=y
+CONFIG_ALS_LUX_TABLE=y
 CONFIG_DYNAMIC_BACKLIGHT=y
 
-CONFIG_ACCEL=y
 CONFIG_ACCEL_BMI160=y
 
-CONFIG_MIC=y
-CONFIG_MIC_STM32_I2S_PDM=y
+CONFIG_AUDIO=y
+CONFIG_AUDIO_STM32_I2S_PDM=y
 
 # No LE Audio: drop the ISO buffer pool, kernel heap is scarce on the F439.
 CONFIG_NIMBLE_BLE_TRANSPORT_ISO_COUNT=0
 
-CONFIG_BT_HCI_UART=y
+CONFIG_BT_HCI_UART_STM32=y
 CONFIG_BT_CONTROLLER_CC2564=y
 # No Bluetooth bring-up rows under Information: the port is tested.
 CONFIG_BT_CONTROLLER_DIAGNOSTICS=n
@@ -94,7 +76,5 @@ CONFIG_ORIENTATION_MANAGER=y
 # vector animations (the incoming call one is 13.6K).
 CONFIG_MMAP_RESOURCES=y
 
-# No PULSE serial console: its port is only on internal test pads, and its
-# buffers (9K of SRAM) are better spent on the kernel. Logs and coredumps
-# still come over Bluetooth, and the serial port keeps plain text logs.
-CONFIG_PULSE_EVERYWHERE=n
+# The serial port is only on internal test pads: the stock rate.
+CONFIG_CONSOLE_BAUDRATE=115200

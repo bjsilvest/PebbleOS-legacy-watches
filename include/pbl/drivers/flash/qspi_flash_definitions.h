@@ -7,7 +7,7 @@
 
 #include <pbl/drivers/qspi_definitions.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 
 /**
  * @defgroup drivers_flash_qspi_flash_definitions QSPI flash device

@@ -4,7 +4,7 @@
 #include <pbl/drivers/rng.h>
 #include <pbl/kernel/mutex.h>
 
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/fatal.h>
 

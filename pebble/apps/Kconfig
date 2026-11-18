@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menu "Applications"
+
+config LAUNCHER_LEGACY
+    bool
+    default y if !SERVICE_APP_GLANCES
+    help
+      The plain app list of the original Pebble, used when there are no
+      app glances.
+
+config APP_SPORTS
+    bool "Sports app"
+    default y
+    help
+      The Sports app, which phone apps drive through the PebbleKit Sports
+      API to show time, distance and pace on the watch.
+
+rsource "demo/Kconfig"
+rsource "prf/Kconfig"
+rsource "watch/Kconfig"
+
+endmenu

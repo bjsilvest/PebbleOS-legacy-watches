@@ -6,7 +6,7 @@
 #include <pbl/kernel/mutex.h>
 
 #include <pbl/kernel/delay.h>
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/fatal.h>
 

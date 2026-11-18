@@ -16,16 +16,16 @@
 #include <pbl/services/regular_timer.h>
 #include <pbl/util/bitops.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 #include <pbl/kernel/delay.h>
-#include <stm32f4xx.h>
+#include <pbl/soc/stm32/regs.h>
 
 #define DISP_MODE_WRITE 0x01U
 #define DISP_MODE_CLEAR 0x04U
 
 #define DISP_SPI_CLOCK_HZ 2000000
 
-#define DISP_LINE_BYTES (PBL_DISPLAY_WIDTH / 8)
+#define DISP_LINE_BYTES (CONFIG_PLATFORM_DISPLAY_WIDTH / 8)
 
 // watch rotation
 static bool s_rotated_180 = false;
@@ -159,7 +159,7 @@ static int prv_update(const struct pbl_display *disp, const struct pbl_display_b
   for (uint16_t y = y0; y <= y1; y++) {
     const uint8_t *row = buf->data + (uint32_t)y * buf->pitch;
 
-    line[0] = rotated_180 ? (PBL_DISPLAY_HEIGHT - 1) - y + 1 : y + 1;
+    line[0] = rotated_180 ? (CONFIG_PLATFORM_DISPLAY_HEIGHT - 1) - y + 1 : y + 1;
     if (rotated_180) {
       for (int i = 0; i < DISP_LINE_BYTES; i++) {
         line[1 + i] = pbl_bitrev8(row[DISP_LINE_BYTES - 1 - i]);

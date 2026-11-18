@@ -4,14 +4,51 @@
 menu "Bluetooth"
 
 config BT
-    bool
-    default y
+    bool "Bluetooth"
+    select BTUTIL
     select MBEDTLS
+    select TASK_WDT
     help
       The Bluetooth subsystem: the NimBLE host and the PebbleOS glue
       around it.
 
 if BT
+
+config BT_VENDOR_ID
+    hex "Vendor ID"
+    default 0x0EEA
+    help
+      Company identifier in the manufacturer data of advertisements.
+
+config BT_VENDOR_NAME
+    string "Vendor name"
+    default "Core Devices LLC"
+    help
+      Manufacturer name in the Device Information Service.
+
+config BT_HOST_THREAD_STACK_SIZE
+    int "Host thread stack size in bytes"
+    default 5000
+
+config BT_HOST_THREAD_PRIO
+    int "Host thread priority"
+    default 3
+
+config BT_LL_THREAD_STACK_SIZE
+    int "Link layer thread stack size in bytes"
+    default 1384
+
+config BT_LL_THREAD_PRIO
+    int "Link layer thread priority"
+    default 4
+
+config BT_HCI_THREAD_STACK_SIZE
+    int "HCI transport thread stack size in bytes"
+    default 1024
+
+config BT_HCI_THREAD_PRIO
+    int "HCI transport thread priority"
+    default 3
 
 choice BT_HCI
     prompt "HCI transport"
@@ -32,21 +69,28 @@ config BT_HCI_NRF52
 config BT_HCI_SF32LB52
     bool "SiFli LCPU over IPC"
     depends on SOC_SF32LB52
-    select HAL_SIFLI_IPC_QUEUE
-    select HAL_SIFLI_LCPU
+    select REMOTEPROC
     help
-      Talk H4 HCI to the SiFli controller running on the LCPU through the
-      mailbox IPC queue.
+      Talk H4 HCI to the SiFli controller running on the LCPU, over the
+      byte rings its ROM shares with the HCPU.
 
 config BT_HCI_UART
     bool "H4 over UART"
-    depends on QEMU || SOC_POSIX || SOC_STM32F4
+    depends on QEMU || SOC_POSIX
     help
       Talk H4 HCI to an external controller over the board's BT_HCI_UART.
       Boards with separate RX and TX UARTs also define BT_HCI_UART_TX.
       On QEMU this is the fourth serial port, on native boards the -b
       option; either can be attached to a host controller such as an
       nRF52840 dongle running Zephyr's hci_uart.
+
+config BT_HCI_UART_STM32
+    bool "H4 over an STM32 USART"
+    depends on SOC_STM32F4
+    help
+      Talk H4 HCI to the board's CC2564 or DA1468X controller over the
+      STM32 USART the board names BT_HCI_USART, with the controller's own
+      boot, sleep and recovery.
 
 config BT_HCI_FAKE
     bool "Fake controller"
@@ -81,7 +125,7 @@ config BT_ID_ADDR_CONTROLLER
 
 config BT_ID_ADDR_SF32LB52_EFUSE
     bool "SF32LB52 eFUSE"
-    depends on SOC_SF32LB52
+    depends on NVMEM_SF32LB52
     select BT_ID_ADDR
     help
       Public address derived from the unique ID in the SoC's eFUSE.
@@ -121,6 +165,13 @@ config BT_ID_ADDR_PREFER_PUBLIC
 module = BT
 module-str = Bluetooth
 source "subsys/logging/Kconfig.template.log_level"
+
+config BT_REPEAT_PAIRING_ALWAYS
+    bool "Always accept repeat pairing"
+    help
+      Forget the keys of a bonded peer that pairs again and accept it, even
+      without secure connections and user confirmation. For firmware with
+      no other way to forget a pairing.
 
 config BT_HRM_SERVICE
     bool

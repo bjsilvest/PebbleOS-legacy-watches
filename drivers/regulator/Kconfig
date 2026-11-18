@@ -5,15 +5,7 @@ config REGULATOR
     bool
     help
       Power rail class (pbl/drivers/regulator.h), selected by the drivers
-      that provide regulators.
-
-config REGULATOR_NPM1300
-    bool "Nordic nPM1300 regulators"
-    default y
-    depends on MFD_NPM1300
-    select REGULATOR
-    help
-      Support for the BUCK and LDSW rails of the Nordic nPM1300 PMIC.
+      that use regulators.
 
 config REGULATOR_GPIO
     bool "GPIO switched regulators"
@@ -22,6 +14,21 @@ config REGULATOR_GPIO
       Support for rails switched by a single enable output.
 
 if REGULATOR
+
+config REGULATOR_NPM1300
+    bool "Nordic nPM1300 regulators"
+    default DT_HAS_NORDIC_NPM1300_ENABLED
+    select MFD
+    select MFD_NPM1300
+    help
+      Support for the BUCK and LDSW rails of the Nordic nPM1300 PMIC.
+
+config REGULATOR_FIXED
+    bool "Fixed regulators"
+    default DT_HAS_REGULATOR_FIXED_ENABLED
+    select GPIO
+    help
+      Support for rails switched by a GPIO.
 
 module = DRIVER_REGULATOR
 module-str = Regulator

@@ -37,3 +37,24 @@ config BATTERY_EXACT_PERCENT
 # Must match the controller image's DGTL UART (tools/silk_bt).
 config BT_DA1468X_HCI_BAUD
     default 1000000
+
+# As the lux-calibrated Core watches: the backlight stops coming on in light
+# brighter than a desk lamp.
+config SERVICE_LIGHT_DARK_THRESHOLD
+    default 800
+
+config SERVICE_LIGHT_DARK_THRESHOLD_DELTA
+    default 100
+
+config SERVICE_LIGHT_BACKLIGHT_ON_PERCENT
+    default 25
+
+config SERVICE_BATTERY_LOW_POWER_PERCENT
+    default 5
+
+config SERVICE_BATTERY_CAPACITY_HOURS
+    default 155
+
+# Two core dumps fit in the stock layout's core dump region.
+config COREDUMP_BACKEND_FLASH_IMAGES
+    default 2

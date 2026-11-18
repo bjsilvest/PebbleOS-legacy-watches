@@ -13,8 +13,6 @@
 
 define_property(GLOBAL PROPERTY PBL_TESTS
   BRIEF_DOCS "Registered clar tests, materialized by pbl_test_finalize()")
-define_property(GLOBAL PROPERTY PBL_TEST_OBJECTS
-  BRIEF_DOCS "Product objects already compiled, keyed by flags and source")
 
 set(PBL_TEST_PLATFORMS default emery gabbro flint)
 
@@ -47,7 +45,7 @@ set(PBL_TEST_INCLUDES_TAIL
   include
   kernel/arch/posix/include
   subsys
-  fw
+  pebble
   third_party/uzlib/uzlib/src
   third_party/upng
   third_party/upng/upng
@@ -58,7 +56,6 @@ set(PBL_TEST_INCLUDES_TAIL
 
 function(pbl_test_init)
   set_property(GLOBAL PROPERTY PBL_TESTS "")
-  set_property(GLOBAL PROPERTY PBL_TEST_OBJECTS "")
 
   set(PBL_TEST_OBJ_DIR ${CMAKE_BINARY_DIR}/objects CACHE INTERNAL "")
   set(PBL_TEST_IMAGE_DIR ${CMAKE_BINARY_DIR}/test_images CACHE INTERNAL "")
@@ -73,22 +70,32 @@ function(pbl_test_broken)
   set_property(GLOBAL APPEND PROPERTY PBL_TEST_BROKEN ${ARGN})
 endfunction()
 
-# A test platform is an SDK platform: its Kconfig symbol and colour
-# depth. Tests load no defconfig, so the symbols the firmware sources
-# expect are injected here. No board symbol is defined.
+# A test platform is an SDK platform: its Kconfig.platform symbols and
+# colour depth. Tests load no defconfig, so the symbols the firmware
+# sources expect are injected here. No board symbol is defined.
 function(_pbl_test_platform_defines platform out_defines out_bitdepth)
-  if(platform STREQUAL "flint")
-    set(bitdepth 1)
-  elseif(platform STREQUAL "emery" OR platform STREQUAL "gabbro")
-    set(bitdepth 8)
-  else()
-    message(FATAL_ERROR "Unknown test platform '${platform}'")
+  get_property(defines GLOBAL PROPERTY PBL_TEST_PLATFORM_${platform})
+  if(NOT defines)
+    execute_process(
+      COMMAND ${PYTHON_EXECUTABLE} ${PBL_BASE}/tools/cmake/platform_config.py ${platform}
+      RESULT_VARIABLE ret
+      OUTPUT_VARIABLE defines
+    )
+    if(NOT ret EQUAL 0)
+      message(FATAL_ERROR "Cannot evaluate test platform '${platform}'")
+    endif()
+    set_property(GLOBAL PROPERTY PBL_TEST_PLATFORM_${platform} "${defines}")
+    set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+      ${PBL_BASE}/Kconfig.platform ${PBL_BASE}/tools/cmake/platform_config.py
+      ${PBL_BASE}/tools/pebble_sdk_platform.py)
   endif()
-  string(TOUPPER ${platform} upper)
-  set(defines CONFIG_PLATFORM_${upper}=1)
-  # Kconfig default: album art and pictures on these platforms.
-  if(bitdepth EQUAL 8)
+
+  if("CONFIG_PLATFORM_COLOR=1" IN_LIST defines)
+    set(bitdepth 8)
+    # Kconfig default: album art and pictures on these platforms.
     list(APPEND defines CONFIG_SERVICE_IMAGING_PICTURES=1)
+  else()
+    set(bitdepth 1)
   endif()
 
   # app_manager.c sizes app segments from these; the values are the ones
@@ -217,11 +224,12 @@ function(_pbl_test_object out source key flags)
   set(object ${PBL_TEST_OBJ_DIR}/${key}/${flat}.o)
   set(${out} ${object} PARENT_SCOPE)
 
-  get_property(built GLOBAL PROPERTY PBL_TEST_OBJECTS)
-  if(object IN_LIST built)
+  # One property per object: a lookup in an ever-growing list is quadratic.
+  get_property(built GLOBAL PROPERTY PBL_TEST_OBJECT_${key}/${flat} SET)
+  if(built)
     return()
   endif()
-  set_property(GLOBAL APPEND PROPERTY PBL_TEST_OBJECTS ${object})
+  set_property(GLOBAL PROPERTY PBL_TEST_OBJECT_${key}/${flat} 1)
 
   add_custom_command(
     OUTPUT ${object}
@@ -327,10 +335,7 @@ function(_pbl_test_add id)
       "PBI2PNG_EXE=\"${PBL_BASE}/tools/pbi2png.py\"")
   endif()
 
-  # display.h and its per-platform sibling are force-included so that the
-  # firmware's #ifdefs resolve without a per-platform reconfigure.
-  set(options -Wno-unused-command-line-argument
-              -include${PBL_BASE}/fw/board/displays/display_qemu_${platform}.h)
+  set(options -Wno-unused-command-line-argument)
 
   # Everything that changes the generated code, and nothing that does
   # not: two tests agreeing on all of it share their objects.

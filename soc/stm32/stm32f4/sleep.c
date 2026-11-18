@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Brian Silvestri */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <pbl/kernel/time.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/soc/stm32/sleep.h>
 
@@ -25,7 +26,7 @@ static struct {
   uint32_t periods;
 } s_sites[NUM_SITES];
 static uint32_t s_holder;
-static RtcTicks s_period_start;
+static uint64_t s_period_start;
 
 static void prv_period_begin(uintptr_t addr) {
   uint32_t i = 0U;
@@ -37,11 +38,11 @@ static void prv_period_begin(uintptr_t addr) {
   }
   s_sites[i].periods++;
   s_holder = i;
-  s_period_start = rtc_get_ticks();
+  s_period_start = pbl_uptime_ticks();
 }
 
 static void prv_period_account(void) {
-  const RtcTicks now = rtc_get_ticks();
+  const uint64_t now = pbl_uptime_ticks();
   s_sites[s_holder].ticks += (uint32_t)(now - s_period_start);
   s_period_start = now;
 }

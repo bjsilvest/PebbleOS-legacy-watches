@@ -1,4 +1,5 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Brian Silvestri */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 //! Spansion S29VS on the STM32F439 FMC (snowy).
@@ -9,30 +10,29 @@
 //! for the flash guard, which also covers stock shared PRF storage and MFG
 //! info.
 
+#include <errno.h>
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
-#include <pbl/drivers/flash/flash_impl.h>
+#include <pbl/board/partitions.h>
+#include <pbl/drivers/flash/s29vs.h>
+#include <pbl/kernel/assert.h>
+#include <pbl/kernel/delay.h>
+#include <pbl/kernel/irq.h>
 #include <pbl/logging/logging.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
-#include <flash_region/flash_region.h>
-#include <pbl/kernel/delay.h>
-#include <stm32f4xx.h>
-#include <pbl/kernel/assert.h>
-#include <pbl/kernel/fatal.h>
-#include <system/status_codes.h>
+#include <pbl/soc/stm32/regs.h>
 
 #define MHZ_TO_HZ(mhz) ((mhz) * 1000000U)
 
+typedef uint32_t FlashAddress;
+
 //! This is the memory mapped region that's mapped to the parallel flash.
 static const uintptr_t FMC_BANK_1_BASE_ADDRESS = 0x60000000;
-
-//! This is the unit that we use for writing
-static const uint32_t PAGE_SIZE_BYTES = 64;
 
 //! Different commands we can send to the flash
 typedef enum S29VSCommand {
@@ -68,8 +68,6 @@ typedef enum S29VSStatusBit {
   S29VSStatusBit_EraseSuspended = (1 << 6),
   S29VSStatusBit_DeviceReady = (1 << 7),
 } S29VSStatusBit;
-static const uint16_t SPANSION_MANUFACTURER_ID = 0x01;
-static const uint16_t MACRONIX_MANUFACTURER_ID = 0xc2;
 static const GPIO_InitTypeDef s_default_at_flash_cfg = {
   .GPIO_Mode = GPIO_Mode_AF,
   .GPIO_Speed = GPIO_Speed_100MHz,
@@ -79,6 +77,7 @@ static const GPIO_InitTypeDef s_default_at_flash_cfg = {
 
 static void prv_issue_command_argument(FlashAddress sector_address, uint16_t cmd_arg);
 static void prv_issue_command(FlashAddress sector_address, S29VSCommand cmd);
+static void prv_set_burst_mode(bool burst_mode);
 
 // puts gpios into or out of analog to save power when idle/in use respectively
 static void prv_flash_idle_gpios(bool enable_gpios) {
@@ -115,7 +114,7 @@ static void prv_flash_idle_gpios(bool enable_gpios) {
 
 static uint32_t s_num_flash_uses = 0;
 
-void flash_impl_use(void) {
+void pbl_flash_s29vs_use(void) {
   if (s_num_flash_uses == 0) {
     RCC_AHB3PeriphClockCmd(RCC_AHB3Periph_FMC, ENABLE);
     prv_flash_idle_gpios(true);
@@ -123,7 +122,7 @@ void flash_impl_use(void) {
   s_num_flash_uses++;
 }
 
-void flash_impl_release_many(uint32_t num_locks) {
+void pbl_flash_s29vs_release_many(uint32_t num_locks) {
   PBL_ASSERTN(s_num_flash_uses >= num_locks);
   s_num_flash_uses -= num_locks;
   if (s_num_flash_uses == 0) {
@@ -131,24 +130,20 @@ void flash_impl_release_many(uint32_t num_locks) {
   }
 }
 
-void flash_impl_release(void) {
-  flash_impl_release_many(1);
+static void prv_release(void) {
+  pbl_flash_s29vs_release_many(1);
 }
 
 static uint16_t flash_s29vs_read_short(FlashAddress addr) {
   return *((__IO uint16_t *)(FMC_BANK_1_BASE_ADDRESS + addr));
 }
 
-FlashAddress flash_impl_get_sector_base_address(FlashAddress addr) {
+static FlashAddress prv_sector_base(FlashAddress addr) {
   if (addr < BOTTOM_BOOT_REGION_END) {
     return addr & ~(BOTTOM_BOOT_SECTOR_SIZE - 1);
   }
 
   return addr & ~(SECTOR_SIZE_BYTES - 1);
-}
-
-FlashAddress flash_impl_get_subsector_base_address(FlashAddress addr) {
-  return flash_impl_get_sector_base_address(addr);
 }
 
 static uint8_t prv_read_status_register(FlashAddress sector_base_addr) {
@@ -208,20 +203,6 @@ static void prv_allow_write_if_sector_is_not_protected(bool lock, uint32_t secto
       S29VSCommand_SectorLock;
 }
 
-static uint16_t prv_read_manufacturer_id(void) {
-  // Issue the DeviceIDEntry command to change to the ID-CFI Address Map. This means that reading
-  // from the bank will give us ID-CFI information instead of the normal flash contents. See
-  // Table 11.2 (ID/CFI Data) for all the content you can read here. Reset the state afterwards to
-  // return to the default address map.
-
-  flash_impl_use();
-  prv_issue_command(0, S29VSCommand_DeviceIDEntry);
-  uint16_t result = flash_s29vs_read_short(0x0);
-  prv_software_reset();
-  flash_impl_release();
-  return result;
-}
-
 static uint16_t prv_read_configuration_register(void) {
   prv_issue_command(0, S29VSCommand_ConfigureRegisterEntry);
   uint16_t result = flash_s29vs_read_short(0x0);
@@ -251,18 +232,18 @@ static void prv_write_configuration_register(uint16_t data) {
 static void prv_flash_protect_range(uint32_t start_sector, uint32_t end_sector) {
   PBL_ASSERTN(start_sector <= end_sector);
 
-  flash_impl_use();
+  pbl_flash_s29vs_use();
 
   prv_issue_command(0, S29VSCommand_SectorLock);
   prv_issue_command_argument(0, S29VSCommand_SectorLock);
 
-  start_sector = flash_impl_get_sector_base_address(start_sector);
-  end_sector = flash_impl_get_sector_base_address(end_sector);
+  start_sector = prv_sector_base(start_sector);
+  end_sector = prv_sector_base(end_sector);
 
   ((__IO uint16_t *)(FMC_BANK_1_BASE_ADDRESS + start_sector))[0] = S29VSCommand_SectorLockRangeArg;
   ((__IO uint16_t *)(FMC_BANK_1_BASE_ADDRESS + end_sector))[0] = S29VSCommand_SectorLockRangeArg;
 
-  flash_impl_release();
+  prv_release();
 }
 
 static void prv_hw_init(void) {
@@ -319,396 +300,23 @@ static void prv_hw_init(void) {
   GPIO_WriteBit(GPIOD, GPIO_Pin_2, Bit_SET);
   pbl_busy_wait_us(30); // need 200ns + 10us before CE can be pulled low
 
-  flash_impl_set_burst_mode(false);
+  prv_set_burst_mode(false);
 }
 
 static void prv_flash_reset(void) {
   s_num_flash_uses = 0;
-  flash_impl_use();
+  pbl_flash_s29vs_use();
 
   prv_hw_init();
 
-  flash_impl_release();
+  prv_release();
 }
 
 //! Reset the chip (dropping any lock range) and lock PRF again.
 static void prv_reset_and_lock_prf(void) {
   prv_flash_reset();
-  prv_flash_protect_range(FLASH_REGION_SAFE_FIRMWARE_BEGIN,
-                          FLASH_REGION_SAFE_FIRMWARE_END - SECTOR_SIZE_BYTES);
-}
-
-void flash_impl_enable_write_protection(void) {
-}
-
-status_t flash_impl_write_protect(FlashAddress start_sector, FlashAddress end_sector) {
-  // Only one range can be locked; it is always PRF.
-  if (start_sector != FLASH_REGION_SAFE_FIRMWARE_BEGIN ||
-      end_sector != FLASH_REGION_SAFE_FIRMWARE_END - SECTOR_SIZE_BYTES) {
-    PBL_LOG_WRN("Not locking 0x%" PRIx32 "-0x%" PRIx32 ", only PRF", start_sector, end_sector);
-  }
-  prv_reset_and_lock_prf();
-  return S_SUCCESS;
-}
-
-status_t flash_impl_unprotect(void) {
-  // Never leave PRF unlocked.
-  prv_reset_and_lock_prf();
-  return S_SUCCESS;
-}
-
-status_t flash_impl_init(bool coredump_mode) {
-  // Don't need to do anything to enable coredump mode.
-
-  prv_reset_and_lock_prf();
-  return S_SUCCESS;
-}
-
-status_t flash_impl_get_erase_status(void) {
-  flash_impl_use();
-  uint8_t status = prv_read_status_register(0);
-  flash_impl_release();
-
-  if ((status & S29VSStatusBit_DeviceReady) == 0)
-    return E_BUSY;
-  if ((status & S29VSStatusBit_EraseSuspended) != 0)
-    return E_AGAIN;
-  if ((status & S29VSStatusBit_EraseStatus) != 0)
-    return E_ERROR;
-  return S_SUCCESS;
-}
-
-status_t flash_impl_erase_subsector_begin(FlashAddress subsector_addr) {
-  return flash_impl_erase_sector_begin(subsector_addr);
-}
-
-status_t flash_impl_erase_sector_begin(FlashAddress sector_addr) {
-  status_t result = E_UNKNOWN;
-
-  // FIXME: We should just assert that the address is already aligned. If
-  // someone is depending on this behaviour without already knowing the range
-  // that's being erased they're going to have a bad time. This will probably
-  // cause some client fallout though, so tackle this later.
-  sector_addr = flash_impl_get_sector_base_address(sector_addr);
-
-  flash_impl_use();
-  prv_issue_command(sector_addr, S29VSCommand_ClearStatusRegister);
-
-  // Some sanity checks
-  {
-    status_t error = S_SUCCESS;
-    const uint8_t sr = prv_read_status_register(sector_addr);
-    if ((sr & S29VSStatusBit_DeviceReady) == 0) {
-      // Another operation is already in progress.
-      error = E_BUSY;
-    } else if (sr & S29VSStatusBit_EraseSuspended) {
-      // Cannot program while another program operation is suspended.
-      error = E_INVALID_OPERATION;
-    }
-    if (FAILED(error)) {
-      result = error;
-      goto done;
-    }
-  }
-
-  prv_allow_write_if_sector_is_not_protected(false, sector_addr);
-
-  prv_issue_command(sector_addr, S29VSCommand_EraseSetup);
-  prv_issue_command_argument(sector_addr, S29VSCommandEraseAguments_SectorErase);
-  prv_allow_write_if_sector_is_not_protected(true, sector_addr);
-
-  // Check the status register to make sure that the erase has started.
-  const uint8_t sr = prv_read_status_register(sector_addr);
-  if ((sr & S29VSStatusBit_DeviceReady) == 0) {
-    // Program or erase operation in progress. Is it in the current bank?
-    result = ((sr & S29VSStatusBit_BankStatus) == 0) ? S_SUCCESS : E_BUSY;
-  } else {
-    // Operation hasn't started. Something is wrong.
-    if (sr & S29VSStatusBit_SectorLockStatus) {
-      // Sector is write-protected.
-      result = E_INVALID_OPERATION;
-    } else if (sr & S29VSStatusBit_EraseStatus) {
-      // Erase failed for some reason.
-      result = E_ERROR;
-    } else {
-      // The erase has either completed in the time between starting the erase
-      // and polling the status register, or the erase was never started. The
-      // former case could be due to a context switch at the worst time and
-      // subsequent task starvation, or being run in QEMU. The latter could be
-      // due to a software bug or hardware failure. It would be possible to tell
-      // the two situations apart by performing a blank check, but that takes
-      // more time than a nonblocking erase should require. Let the upper layers
-      // verify that the erase succeeded if they care about it.
-      result = S_SUCCESS;
-    }
-  }
-
-done:
-  flash_impl_release();
-  return result;
-}
-
-status_t flash_impl_erase_suspend(FlashAddress sector_addr) {
-  status_t status = E_INTERNAL;
-  sector_addr = flash_impl_get_sector_base_address(sector_addr);
-  flash_impl_use();
-  const uint8_t sr = prv_read_status_register(sector_addr);
-  // Is an operation in progress?
-  if ((sr & S29VSStatusBit_DeviceReady) != 0) {
-    // No erase in progress to suspend. Maybe the erase completed before this
-    // call.
-    status = S_NO_ACTION_REQUIRED;
-  } else if ((sr & S29VSStatusBit_BankStatus) != 0) {
-    // Operation is in a different bank than the given address.
-    status = E_INVALID_ARGUMENT;
-  } else {
-    // All clear.
-    prv_issue_command(sector_addr, S29VSCommand_EraseSuspend);
-    if (prv_poll_for_ready(sector_addr) & S29VSStatusBit_EraseSuspended) {
-      status = S_SUCCESS;
-    } else {
-      // The erase must have completed between the status register read and
-      // the EraseSuspend command.
-      status = S_NO_ACTION_REQUIRED;
-    }
-  }
-  flash_impl_release();
-  return status;
-}
-
-status_t flash_impl_erase_resume(FlashAddress sector_addr) {
-  status_t status = E_INTERNAL;
-  sector_addr = flash_impl_get_sector_base_address(sector_addr);
-  flash_impl_use();
-  uint8_t sr = prv_read_status_register(sector_addr);
-  if ((sr & S29VSStatusBit_DeviceReady) != 0 && (sr & S29VSStatusBit_EraseSuspended) != 0) {
-    prv_issue_command(sector_addr, S29VSCommand_EraseResume);
-    status = S_SUCCESS;
-  } else {
-    // Device busy or no suspended erase to resume.
-    status = E_INVALID_OPERATION;
-  }
-  flash_impl_release();
-  return status;
-}
-
-// A chip erase would take PRF, MFG info and the boot FPGA bitstream with it.
-status_t flash_impl_erase_bulk_begin(void) {
-  return E_INVALID_OPERATION;
-}
-
-static void prv_read_words_pio(uint16_t *buffer, uint16_t *flash_data_region, uint32_t num_words) {
-  for (uint32_t words_read = 0; words_read < num_words; words_read++) {
-    buffer[words_read] = flash_data_region[words_read];
-  }
-}
-
-// Currently this implementation reads halfwords at a time (16-bits). Burst
-// length is currently 1 for synchronous reads. This can be optimized in future
-// to do larger burst sizes and/or unrolling larger transfer sizes into 32-bit
-// reads.
-status_t flash_impl_read_sync(void *buffer_ptr, FlashAddress start_addr, size_t buffer_size) {
-  uint8_t *buffer = buffer_ptr;
-  flash_impl_use();
-
-  uint32_t flash_data_addr = (FMC_BANK_1_BASE_ADDRESS + start_addr);
-  bool odd_start_addr = ((start_addr % 2) == 1);
-  uint32_t bytes_read = 0;
-
-  uint16_t *buff_ptr = (uint16_t *)&buffer[bytes_read];
-  if (odd_start_addr) {
-    // read first byte into a temporary buffer but read from source on aligned word boundary
-    uint16_t temp_buffer = *(__IO uint16_t *)(flash_data_addr - 1);
-    buffer[bytes_read++] = (uint8_t)((temp_buffer >> 8) & 0xFF);
-  }
-
-  // At this point, flash_data_addr is now halfword aligned
-  buff_ptr = (uint16_t *)&buffer[bytes_read];
-  bool odd_buff_addr = ((((uint32_t)buff_ptr) % 2) == 1);
-  if (buffer_size - bytes_read >= 2) {
-    // if at least one halfword to read
-    if (!odd_buff_addr) {
-      // Both flash_data_addr and buffer are aligned
-      uint32_t num_words = (buffer_size - bytes_read) / 2;
-      prv_read_words_pio(buff_ptr, (uint16_t *)(flash_data_addr + bytes_read), num_words);
-      bytes_read += num_words * 2;
-    } else {
-      // Not aligned - read into temporary buffer and copy over
-      __IO uint16_t *flash_data_region = (__IO uint16_t *)(flash_data_addr + bytes_read);
-      uint32_t num_words = (buffer_size - bytes_read) / 2;
-      for (uint32_t words_read = 0; words_read < num_words; words_read++) {
-        uint16_t temp_buffer = flash_data_region[words_read];
-        buffer[bytes_read++] = (uint8_t)(temp_buffer & 0xFF);
-        buffer[bytes_read++] = (uint8_t)((temp_buffer >> 8) & 0xFF);
-      }
-    }
-  }
-
-  buff_ptr = (uint16_t *)&buffer[bytes_read];
-  // See if there are any remaining bytes left - at this point - flash_data_addr is still halfword
-  // aligned
-  if (buffer_size - bytes_read == 1) {
-    uint16_t temp_buffer = *(__IO uint16_t *)(flash_data_addr + bytes_read);
-    buffer[bytes_read++] = (uint8_t)(temp_buffer & 0xFF);
-  } else if (buffer_size - bytes_read != 0) {
-    // Should not reach here
-    PBL_LOG_DBG("Invalid data length read");
-  }
-
-  flash_impl_release();
-
-  return S_SUCCESS;
-}
-
-int flash_impl_write_page_begin(const void *vp_buffer, const FlashAddress start_addr, size_t len) {
-  if (!len) {
-    return E_INVALID_ARGUMENT;
-  }
-  const uint8_t *buffer = vp_buffer;
-  // Flash write transactions can only write one page at a time, where each
-  // page is 64 bytes in size. Split up our transactions into pages and then
-  // write one page.
-  const uint32_t offset_in_page = start_addr % PAGE_SIZE_BYTES;
-  const uint32_t bytes_in_page = MIN(PAGE_SIZE_BYTES - offset_in_page, len);
-
-  // We're only allowed to write whole 16-bit words during a write operation.
-  // Therefore we'll need to pad out our write if it's not perfectly aligned at
-  // the start or the end.
-  int num_shorts = bytes_in_page / 2;
-
-  // 4 cases
-  // Perfectly aligned - No additional writes
-  // Unaligned start, even length - Need to pad both ends
-  // Unaligned start, odd length - Pad the start
-  // Aligned start, odd length - Pad the end
-  if (start_addr & 0x1 || bytes_in_page & 0x1) {
-    ++num_shorts;
-  }
-
-  const FlashAddress sector_addr = flash_impl_get_sector_base_address(start_addr);
-
-  flash_impl_use();
-  prv_issue_command(sector_addr, S29VSCommand_ClearStatusRegister);
-
-  // Some sanity checks
-  {
-    status_t error = S_SUCCESS;
-    const uint8_t sr = prv_read_status_register(sector_addr);
-    if ((sr & S29VSStatusBit_DeviceReady) == 0) {
-      // Another operation is already in progress.
-      error = E_BUSY;
-    } else if (sr & S29VSStatusBit_ProgramSuspended) {
-      // Cannot program while another program operation is suspended.
-      error = E_INVALID_OPERATION;
-    }
-    if (FAILED(error)) {
-      flash_impl_release();
-      return error;
-    }
-  }
-
-  prv_allow_write_if_sector_is_not_protected(false, sector_addr);
-  prv_issue_command(sector_addr, S29VSCommand_WriteBufferLoad);
-  prv_issue_command_argument(sector_addr, num_shorts - 1);
-
-  // We're now ready to write the words. Subsequent writes to the sector will
-  // actually write the data through to the write buffer.
-
-  __IO uint16_t *flash_write_dest =
-      (__IO uint16_t *)(FMC_BANK_1_BASE_ADDRESS + (start_addr & ~0x1));
-  uint32_t bytes_remaining = bytes_in_page;
-
-  // Handle leading byte
-  if (start_addr & 0x1) {
-    // Handle a buffer with an unaligned start. Write 0xff for the first byte
-    // since flash can only flip ones to zeros, and no data will be lost.
-    const uint16_t first_short_value = 0xFF | ((*buffer) << 8);
-    *flash_write_dest = first_short_value;
-
-    // Now for the rest of the function let's pretend this never happened.
-    ++flash_write_dest;
-    ++buffer;
-    --bytes_remaining;
-  }
-
-  // Handle body words
-  for (; bytes_remaining >= 2; bytes_remaining -= 2, buffer += 2) {
-    uint16_t buffer_word;
-    memcpy(&buffer_word, buffer, sizeof buffer_word);
-    *flash_write_dest++ = buffer_word;
-  }
-
-  // Handle trailing byte if present. This will be present if we started out
-  // aligned and we wrote an odd number of bytes or if we started out unaligned
-  // and wrote an even number of bytes.
-  if (bytes_remaining) {
-    // We need to write only a single byte, but we're only allowed to write
-    // words. If we write a single byte followed by 0xFFFF, we won't modify the
-    // second byte as bits are only allowed to be written from 1 -> 0. 1s will
-    // stay 1s, and 0s will stay 0s.
-    const uint16_t trailing_short_value = *buffer | 0xFF00;
-    *flash_write_dest = trailing_short_value;
-  }
-
-  // Buffer writing is complete, issue the buffer to flash command to actually
-  // commit the changes to memory.
-  prv_issue_command(sector_addr, S29VSCommand_BufferToFlash);
-
-  // Check the status register to make sure that the write has started.
-  status_t result = E_UNKNOWN;
-  const uint8_t sr = prv_read_status_register(sector_addr);
-  if ((sr & S29VSStatusBit_DeviceReady) == 0) {
-    // Program or erase operation in progress. Is it in the current bank?
-    result = ((sr & S29VSStatusBit_BankStatus) == 0) ? S_SUCCESS : E_BUSY;
-  } else {
-    // Operation hasn't started. Something is wrong.
-    if (sr & S29VSStatusBit_SectorLockStatus) {
-      // Sector is write-protected.
-      result = E_INVALID_OPERATION;
-    } else if (sr & S29VSStatusBit_ProgramStatus) {
-      // Programming failed for some reason.
-      result = E_ERROR;
-    } else {
-      // The flash never appeared to go busy and there is no error. Either the
-      // flash write completed between the write command and the status register
-      // read (inopportune context switch or running in QEMU), or the write
-      // never started. It's possible to tell them apart by validating that the
-      // data was actually written to flash, but that adds even more complexity
-      // to this function. Let the upper layers verify that the write succeeded
-      // if they are concerned about reliability.
-      result = S_SUCCESS;
-    }
-  }
-
-  prv_allow_write_if_sector_is_not_protected(true, sector_addr);
-  flash_impl_release();
-  return FAILED(result) ? result : (int)bytes_in_page;
-}
-
-status_t flash_impl_get_write_status(void) {
-  flash_impl_use();
-  const uint8_t status = prv_read_status_register(0);
-  flash_impl_release();
-
-  if ((status & S29VSStatusBit_DeviceReady) == 0)
-    return E_BUSY;
-  if ((status & S29VSStatusBit_ProgramSuspended) != 0)
-    return E_AGAIN;
-  if ((status & S29VSStatusBit_ProgramStatus) != 0)
-    return E_ERROR;
-  return S_SUCCESS;
-}
-
-status_t flash_impl_enter_low_power_mode(void) {
-  prv_flash_idle_gpios(false);
-  return S_SUCCESS;
-}
-
-status_t flash_impl_exit_low_power_mode(void) {
-  // it's ok to access s_num_flash_uses here directly, as only caller enter_stop_mode() is called
-  // only while interrupts are disabled
-  prv_flash_idle_gpios(s_num_flash_uses > 0);
-  return S_SUCCESS;
+  prv_flash_protect_range(PART_SAFE_FIRMWARE_OFFSET,
+                          PART_SAFE_FIRMWARE_OFFSET + PART_SAFE_FIRMWARE_SIZE - SECTOR_SIZE_BYTES);
 }
 
 static void prv_switch_flash_mode(FMC_NORSRAMInitTypeDef *nor_init) {
@@ -731,7 +339,7 @@ static uint16_t prv_get_num_wait_cycles(uint32_t flash_clock_freq) {
   return wait_state;
 }
 
-status_t flash_impl_set_burst_mode(bool burst_mode) {
+static void prv_set_burst_mode(bool burst_mode) {
   const uint32_t MAX_FREQ = MHZ_TO_HZ(108); // max frequency of the flash 108MHZ
   const uint32_t TAVDP_MIN = 60;            // min addr setup time in tenths of ns
   const uint32_t TADVO_MIN = 40;            // min addr hold time in tenths
@@ -740,7 +348,7 @@ status_t flash_impl_set_burst_mode(bool burst_mode) {
 
   const uint16_t WAIT_STATE_MASK = 0x7800; // mask for wait state binary for sync burst
 
-  flash_impl_use();
+  pbl_flash_s29vs_use();
 
   // get system clock tick speed
   RCC_ClocksTypeDef clocks;
@@ -850,82 +458,441 @@ status_t flash_impl_set_burst_mode(bool burst_mode) {
   prv_switch_flash_mode(&nor_init);
 
   prv_poll_for_ready(0);
-  flash_impl_release();
-
-  return S_SUCCESS;
+  prv_release();
 }
 
-status_t flash_impl_blank_check_sector(FlashAddress addr) {
-  // FIXME: Blank check operation is only allowed in asynchronous mode. Fall
-  // back to a software blank check in synchronous mode.
-  const FlashAddress base_addr = flash_impl_get_sector_base_address(addr);
-  status_t ret = E_INTERNAL;
+static void prv_read_words_pio(uint16_t *buffer, uint16_t *flash_data_region, uint32_t num_words) {
+  for (uint32_t words_read = 0; words_read < num_words; words_read++) {
+    buffer[words_read] = flash_data_region[words_read];
+  }
+}
 
-  flash_impl_use();
-  uint8_t status = prv_read_status_register(base_addr);
-  if ((status & S29VSStatusBit_DeviceReady) == 0 ||
-      (status & (S29VSStatusBit_EraseSuspended | S29VSStatusBit_ProgramSuspended)) != 0) {
-    ret = E_BUSY;
-    goto done;
+static void prv_read(void *buffer_ptr, FlashAddress start_addr, size_t buffer_size) {
+  uint8_t *buffer = buffer_ptr;
+  pbl_flash_s29vs_use();
+
+  uint32_t flash_data_addr = (FMC_BANK_1_BASE_ADDRESS + start_addr);
+  bool odd_start_addr = ((start_addr % 2) == 1);
+  uint32_t bytes_read = 0;
+
+  uint16_t *buff_ptr = (uint16_t *)&buffer[bytes_read];
+  if (odd_start_addr) {
+    // read first byte into a temporary buffer but read from source on aligned word boundary
+    uint16_t temp_buffer = *(__IO uint16_t *)(flash_data_addr - 1);
+    buffer[bytes_read++] = (uint8_t)((temp_buffer >> 8) & 0xFF);
   }
 
-  prv_issue_command(base_addr, S29VSCommand_SectorBlank);
-  status = prv_poll_for_ready(base_addr);
-  ret = ((status & S29VSStatusBit_EraseStatus) == 0) ? S_TRUE : S_FALSE;
+  // At this point, flash_data_addr is now halfword aligned
+  buff_ptr = (uint16_t *)&buffer[bytes_read];
+  bool odd_buff_addr = ((((uint32_t)buff_ptr) % 2) == 1);
+  if (buffer_size - bytes_read >= 2) {
+    // if at least one halfword to read
+    if (!odd_buff_addr) {
+      // Both flash_data_addr and buffer are aligned
+      uint32_t num_words = (buffer_size - bytes_read) / 2;
+      prv_read_words_pio(buff_ptr, (uint16_t *)(flash_data_addr + bytes_read), num_words);
+      bytes_read += num_words * 2;
+    } else {
+      // Not aligned - read into temporary buffer and copy over
+      __IO uint16_t *flash_data_region = (__IO uint16_t *)(flash_data_addr + bytes_read);
+      uint32_t num_words = (buffer_size - bytes_read) / 2;
+      for (uint32_t words_read = 0; words_read < num_words; words_read++) {
+        uint16_t temp_buffer = flash_data_region[words_read];
+        buffer[bytes_read++] = (uint8_t)(temp_buffer & 0xFF);
+        buffer[bytes_read++] = (uint8_t)((temp_buffer >> 8) & 0xFF);
+      }
+    }
+  }
+
+  buff_ptr = (uint16_t *)&buffer[bytes_read];
+  // See if there are any remaining bytes left - at this point - flash_data_addr is still halfword
+  // aligned
+  if (buffer_size - bytes_read == 1) {
+    uint16_t temp_buffer = *(__IO uint16_t *)(flash_data_addr + bytes_read);
+    buffer[bytes_read++] = (uint8_t)(temp_buffer & 0xFF);
+  } else if (buffer_size - bytes_read != 0) {
+    // Should not reach here
+    PBL_LOG_DBG("Invalid data length read");
+  }
+
+  prv_release();
+}
+
+static int prv_write_page_begin(const void *vp_buffer, const FlashAddress start_addr, size_t len) {
+  if (!len) {
+    return -EINVAL;
+  }
+  const uint8_t *buffer = vp_buffer;
+  // Flash write transactions can only write one page at a time, where each
+  // page is 64 bytes in size. Split up our transactions into pages and then
+  // write one page.
+  const uint32_t offset_in_page = start_addr % PAGE_SIZE_BYTES;
+  const uint32_t bytes_in_page = MIN(PAGE_SIZE_BYTES - offset_in_page, len);
+
+  // We're only allowed to write whole 16-bit words during a write operation.
+  // Therefore we'll need to pad out our write if it's not perfectly aligned at
+  // the start or the end.
+  int num_shorts = bytes_in_page / 2;
+
+  // 4 cases
+  // Perfectly aligned - No additional writes
+  // Unaligned start, even length - Need to pad both ends
+  // Unaligned start, odd length - Pad the start
+  // Aligned start, odd length - Pad the end
+  if (start_addr & 0x1 || bytes_in_page & 0x1) {
+    ++num_shorts;
+  }
+
+  const FlashAddress sector_addr = prv_sector_base(start_addr);
+
+  pbl_flash_s29vs_use();
+  prv_issue_command(sector_addr, S29VSCommand_ClearStatusRegister);
+
+  // Some sanity checks
+  {
+    int error = 0;
+    const uint8_t sr = prv_read_status_register(sector_addr);
+    if ((sr & S29VSStatusBit_DeviceReady) == 0) {
+      // Another operation is already in progress.
+      error = -EBUSY;
+    } else if (sr & S29VSStatusBit_ProgramSuspended) {
+      // Cannot program while another program operation is suspended.
+      error = -EPERM;
+    }
+    if (error < 0) {
+      prv_release();
+      return error;
+    }
+  }
+
+  prv_allow_write_if_sector_is_not_protected(false, sector_addr);
+  prv_issue_command(sector_addr, S29VSCommand_WriteBufferLoad);
+  prv_issue_command_argument(sector_addr, num_shorts - 1);
+
+  // We're now ready to write the words. Subsequent writes to the sector will
+  // actually write the data through to the write buffer.
+
+  __IO uint16_t *flash_write_dest =
+      (__IO uint16_t *)(FMC_BANK_1_BASE_ADDRESS + (start_addr & ~0x1));
+  uint32_t bytes_remaining = bytes_in_page;
+
+  // Handle leading byte
+  if (start_addr & 0x1) {
+    // Handle a buffer with an unaligned start. Write 0xff for the first byte
+    // since flash can only flip ones to zeros, and no data will be lost.
+    const uint16_t first_short_value = 0xFF | ((*buffer) << 8);
+    *flash_write_dest = first_short_value;
+
+    // Now for the rest of the function let's pretend this never happened.
+    ++flash_write_dest;
+    ++buffer;
+    --bytes_remaining;
+  }
+
+  // Handle body words
+  for (; bytes_remaining >= 2; bytes_remaining -= 2, buffer += 2) {
+    uint16_t buffer_word;
+    memcpy(&buffer_word, buffer, sizeof buffer_word);
+    *flash_write_dest++ = buffer_word;
+  }
+
+  // Handle trailing byte if present. This will be present if we started out
+  // aligned and we wrote an odd number of bytes or if we started out unaligned
+  // and wrote an even number of bytes.
+  if (bytes_remaining) {
+    // We need to write only a single byte, but we're only allowed to write
+    // words. If we write a single byte followed by 0xFFFF, we won't modify the
+    // second byte as bits are only allowed to be written from 1 -> 0. 1s will
+    // stay 1s, and 0s will stay 0s.
+    const uint16_t trailing_short_value = *buffer | 0xFF00;
+    *flash_write_dest = trailing_short_value;
+  }
+
+  // Buffer writing is complete, issue the buffer to flash command to actually
+  // commit the changes to memory.
+  prv_issue_command(sector_addr, S29VSCommand_BufferToFlash);
+
+  // Check the status register to make sure that the write has started.
+  int result = -EIO;
+  const uint8_t sr = prv_read_status_register(sector_addr);
+  if ((sr & S29VSStatusBit_DeviceReady) == 0) {
+    // Program or erase operation in progress. Is it in the current bank?
+    result = ((sr & S29VSStatusBit_BankStatus) == 0) ? 0 : -EBUSY;
+  } else {
+    // Operation hasn't started. Something is wrong.
+    if (sr & S29VSStatusBit_SectorLockStatus) {
+      // Sector is write-protected.
+      result = -EACCES;
+    } else if (sr & S29VSStatusBit_ProgramStatus) {
+      // Programming failed for some reason.
+      result = -EIO;
+    } else {
+      // The flash never appeared to go busy and there is no error. Either the
+      // flash write completed between the write command and the status register
+      // read (inopportune context switch or running in QEMU), or the write
+      // never started. It's possible to tell them apart by validating that the
+      // data was actually written to flash, but that adds even more complexity
+      // to this function. Let the upper layers verify that the write succeeded
+      // if they are concerned about reliability.
+      result = 0;
+    }
+  }
+
+  prv_allow_write_if_sector_is_not_protected(true, sector_addr);
+  prv_release();
+  return (result < 0) ? result : (int)bytes_in_page;
+}
+
+static int prv_erase_sector_begin(FlashAddress sector_addr) {
+  int result = -EIO;
+
+  // FIXME: We should just assert that the address is already aligned. If
+  // someone is depending on this behaviour without already knowing the range
+  // that's being erased they're going to have a bad time. This will probably
+  // cause some client fallout though, so tackle this later.
+  sector_addr = prv_sector_base(sector_addr);
+
+  pbl_flash_s29vs_use();
+  prv_issue_command(sector_addr, S29VSCommand_ClearStatusRegister);
+
+  // Some sanity checks
+  {
+    int error = 0;
+    const uint8_t sr = prv_read_status_register(sector_addr);
+    if ((sr & S29VSStatusBit_DeviceReady) == 0) {
+      // Another operation is already in progress.
+      error = -EBUSY;
+    } else if (sr & S29VSStatusBit_EraseSuspended) {
+      // Cannot program while another program operation is suspended.
+      error = -EPERM;
+    }
+    if (error < 0) {
+      result = error;
+      goto done;
+    }
+  }
+
+  prv_allow_write_if_sector_is_not_protected(false, sector_addr);
+
+  prv_issue_command(sector_addr, S29VSCommand_EraseSetup);
+  prv_issue_command_argument(sector_addr, S29VSCommandEraseAguments_SectorErase);
+  prv_allow_write_if_sector_is_not_protected(true, sector_addr);
+
+  // Check the status register to make sure that the erase has started.
+  const uint8_t sr = prv_read_status_register(sector_addr);
+  if ((sr & S29VSStatusBit_DeviceReady) == 0) {
+    // Program or erase operation in progress. Is it in the current bank?
+    result = ((sr & S29VSStatusBit_BankStatus) == 0) ? 0 : -EBUSY;
+  } else {
+    // Operation hasn't started. Something is wrong.
+    if (sr & S29VSStatusBit_SectorLockStatus) {
+      // Sector is write-protected.
+      result = -EACCES;
+    } else if (sr & S29VSStatusBit_EraseStatus) {
+      // Erase failed for some reason.
+      result = -EIO;
+    } else {
+      // The erase has either completed in the time between starting the erase
+      // and polling the status register, or the erase was never started. The
+      // former case could be due to a context switch at the worst time and
+      // subsequent task starvation, or being run in QEMU. The latter could be
+      // due to a software bug or hardware failure. It would be possible to tell
+      // the two situations apart by performing a blank check, but that takes
+      // more time than a nonblocking erase should require. Let the upper layers
+      // verify that the erase succeeded if they care about it.
+      result = 0;
+    }
+  }
 
 done:
-  flash_impl_release();
+  prv_release();
+  return result;
+}
+
+static int prv_status_to_errno(uint8_t status, uint8_t suspended_bit, uint8_t failed_bit) {
+  if ((status & S29VSStatusBit_DeviceReady) == 0) {
+    return -EBUSY;
+  }
+  if ((status & suspended_bit) != 0) {
+    return -EAGAIN;
+  }
+  if ((status & failed_bit) != 0) {
+    return -EIO;
+  }
+  return 0;
+}
+
+static int prv_wait_write_done(void) {
+  for (;;) {
+    pbl_flash_s29vs_use();
+    const uint8_t status = prv_read_status_register(0);
+    prv_release();
+
+    const int ret =
+        prv_status_to_errno(status, S29VSStatusBit_ProgramSuspended, S29VSStatusBit_ProgramStatus);
+    if (ret != -EBUSY) {
+      return ret;
+    }
+    pbl_busy_wait_us(10);
+  }
+}
+
+// Flash class operations
+///////////////////////////////////////////////////////////////////////////////
+
+static int prv_op_init(const struct pbl_flash *flash) {
+  (void)flash;
+  prv_reset_and_lock_prf();
+  return 0;
+}
+
+static int prv_op_read(const struct pbl_flash *flash, uint32_t addr, void *buf, size_t len) {
+  (void)flash;
+  prv_read(buf, addr, len);
+  return 0;
+}
+
+static int prv_op_write(const struct pbl_flash *flash, uint32_t addr, const void *buf,
+                        size_t len) {
+  (void)flash;
+  const uint8_t *src = buf;
+
+  while (len > 0U) {
+    const int written = prv_write_page_begin(src, addr, len);
+    if (written < 0) {
+      return written;
+    }
+    const int ret = prv_wait_write_done();
+    if (ret < 0) {
+      return ret;
+    }
+    src += written;
+    addr += (uint32_t)written;
+    len -= (size_t)written;
+  }
+
+  return 0;
+}
+
+static int prv_wait_erase_done(void) {
+  for (;;) {
+    pbl_flash_s29vs_use();
+    const uint8_t status = prv_read_status_register(0);
+    prv_release();
+
+    const int ret =
+        prv_status_to_errno(status, S29VSStatusBit_EraseSuspended, S29VSStatusBit_EraseStatus);
+    if (ret != -EBUSY) {
+      return ret;
+    }
+    pbl_busy_wait_us(100);
+  }
+}
+
+static int prv_op_erase(const struct pbl_flash *flash, uint32_t addr, uint32_t size) {
+  (void)flash;
+
+  if (addr < BOTTOM_BOOT_REGION_END) {
+    if ((addr % BOTTOM_BOOT_SECTOR_SIZE) != 0U || (size % BOTTOM_BOOT_SECTOR_SIZE) != 0U ||
+        (addr + size) > BOTTOM_BOOT_REGION_END) {
+      return -EINVAL;
+    }
+    if (size == BOTTOM_BOOT_SECTOR_SIZE) {
+      return prv_erase_sector_begin(addr);
+    }
+    // A whole 128 KiB "sector" down here is four bottom boot sectors
+    for (uint32_t a = addr; a < addr + size; a += BOTTOM_BOOT_SECTOR_SIZE) {
+      int ret = prv_erase_sector_begin(a);
+      if (ret == 0) {
+        ret = prv_wait_erase_done();
+      }
+      if (ret < 0) {
+        return ret;
+      }
+    }
+    return 1;
+  }
+
+  // Above the bottom boot sectors, the smallest erase is 128 KiB: refuse to erase more than asked
+  if ((addr % SECTOR_SIZE_BYTES) != 0U || size != SECTOR_SIZE_BYTES) {
+    return -EINVAL;
+  }
+
+  return prv_erase_sector_begin(addr);
+}
+
+static int prv_op_erase_status(const struct pbl_flash *flash) {
+  (void)flash;
+  pbl_flash_s29vs_use();
+  const uint8_t status = prv_read_status_register(0);
+  prv_release();
+
+  return prv_status_to_errno(status, S29VSStatusBit_EraseSuspended, S29VSStatusBit_EraseStatus);
+}
+
+static int prv_op_erase_suspend(const struct pbl_flash *flash) {
+  (void)flash;
+  int ret;
+
+  pbl_flash_s29vs_use();
+  const uint8_t sr = prv_read_status_register(0);
+  if ((sr & S29VSStatusBit_DeviceReady) != 0) {
+    // No erase in progress to suspend: it completed before this call.
+    ret = 1;
+  } else if ((sr & S29VSStatusBit_BankStatus) != 0) {
+    // The operation is in another bank.
+    ret = -EINVAL;
+  } else {
+    prv_issue_command(0, S29VSCommand_EraseSuspend);
+    // The erase may have completed between the status read and the command
+    ret = (prv_poll_for_ready(0) & S29VSStatusBit_EraseSuspended) ? 0 : 1;
+  }
+  prv_release();
+
   return ret;
 }
 
-status_t flash_impl_blank_check_subsector(FlashAddress addr) {
-  return flash_impl_blank_check_sector(addr);
+static int prv_op_erase_resume(const struct pbl_flash *flash) {
+  (void)flash;
+  int ret;
+
+  pbl_flash_s29vs_use();
+  const uint8_t sr = prv_read_status_register(0);
+  if ((sr & S29VSStatusBit_DeviceReady) != 0 && (sr & S29VSStatusBit_EraseSuspended) != 0) {
+    prv_issue_command(0, S29VSCommand_EraseResume);
+    ret = 0;
+  } else {
+    // Busy, or no suspended erase to resume
+    ret = -EPERM;
+  }
+  prv_release();
+
+  return ret;
 }
 
-bool flash_check_whoami(void) {
-  uint16_t manufacturer_id = prv_read_manufacturer_id();
-  PBL_LOG_DBG("Flash Manufacturer ID: 0x%" PRIx16, manufacturer_id);
+static void prv_op_power_down(const struct pbl_flash *flash, pbl_flash_pm_fn_t fn, void *arg) {
+  (void)flash;
 
-  return manufacturer_id == SPANSION_MANUFACTURER_ID || manufacturer_id == MACRONIX_MANUFACTURER_ID;
+  // Interrupts are disabled: the use count cannot change meanwhile
+  prv_flash_idle_gpios(false);
+  fn(arg);
+  prv_flash_idle_gpios(s_num_flash_uses > 0);
 }
 
-uint32_t flash_impl_get_typical_sector_erase_duration_ms(void) {
-  return 800;
+static void prv_op_stop(const struct pbl_flash *flash) {
+  (void)flash;
+  // The stock bootloader reads the flash asynchronously
+  prv_flash_reset();
 }
 
-uint32_t flash_impl_get_typical_subsector_erase_duration_ms(void) {
-  return 800;
-}
-
-size_t flash_impl_get_capacity(void) {
-  return BOARD_NOR_FLASH_SIZE;
-}
-
-// The part's secure silicon region is not used.
-static const FlashSecurityRegisters s_security_regs = {};
-
-const FlashSecurityRegisters *flash_impl_security_registers_info(void) {
-  return &s_security_regs;
-}
-
-status_t flash_impl_read_security_register(uint32_t addr, uint8_t *val) {
-  return E_INVALID_ARGUMENT;
-}
-
-status_t flash_impl_security_register_is_locked(uint32_t address, bool *locked) {
-  return E_INVALID_ARGUMENT;
-}
-
-status_t flash_impl_erase_security_register(uint32_t addr) {
-  return E_INVALID_ARGUMENT;
-}
-
-status_t flash_impl_write_security_register(uint32_t addr, uint8_t val) {
-  return E_INVALID_ARGUMENT;
-}
-
-#ifdef CONFIG_RECOVERY_FW
-status_t flash_impl_lock_security_register(uint32_t address) {
-  return E_INVALID_ARGUMENT;
-}
-#endif
+const struct pbl_flash_ops pbl_flash_s29vs_ops = {
+  .init = prv_op_init,
+  .read = prv_op_read,
+  .write = prv_op_write,
+  .erase = prv_op_erase,
+  .erase_status = prv_op_erase_status,
+  .erase_suspend = prv_op_erase_suspend,
+  .erase_resume = prv_op_erase_resume,
+  .power_down = prv_op_power_down,
+  .stop = prv_op_stop,
+};
