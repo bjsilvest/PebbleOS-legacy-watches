@@ -321,7 +321,7 @@ it, silk builds with the fake controller (no Bluetooth).
 ```shell
 make -C tools/silk_bt SDK=/path/to/DA1468x_DA15xxx_SDK_1.0.14.1081 \
     CROSS=$PEBBLEOS_SDK_ROOT/arm-none-eabi/bin/arm-none-eabi-
-pbl configure -b build-bt --board silk -DCONFIG_BT_HCI_UART=y \
+pbl configure -b build-bt --board silk -DCONFIG_BT_HCI_UART_STM32=y \
     -DCONFIG_BT_CONTROLLER_DA1468X=y \
     -DCONFIG_BT_DA1468X_STAGE2_IMAGE=$PWD/tools/silk_bt/build/silk_bt_stage2.bin \
     -DCONFIG_BT_DA1468X_CONTROLLER_IMAGE=$PWD/tools/silk_bt/build/silk_bt.bin

@@ -22,9 +22,9 @@
 
 #define DISP_SPI_CLOCK_HZ 2000000
 
-#define DISP_LINE_BYTES (PBL_DISPLAY_WIDTH / 8)
+#define DISP_LINE_BYTES (CONFIG_PLATFORM_DISPLAY_WIDTH / 8)
 
-static uint8_t s_buf[2 + ((DISP_LINE_BYTES + 2) * PBL_DISPLAY_HEIGHT)];
+static uint8_t s_buf[2 + ((DISP_LINE_BYTES + 2) * CONFIG_PLATFORM_DISPLAY_HEIGHT)];
 
 // watch rotation
 static bool s_rotated_180 = false;
@@ -127,7 +127,7 @@ static int prv_update(const struct pbl_display *disp, const struct pbl_display_b
     const uint8_t *row = buf->data + (uint32_t)y * buf->pitch;
 
     // row address, data and trailing dummy
-    *pbuf++ = s_rotated_180 ? (PBL_DISPLAY_HEIGHT - 1) - y + 1 : y + 1;
+    *pbuf++ = s_rotated_180 ? (CONFIG_PLATFORM_DISPLAY_HEIGHT - 1) - y + 1 : y + 1;
     if (s_rotated_180) {
       for (int i = DISP_LINE_BYTES - 1; i >= 0; --i) {
         *pbuf++ = pbl_bitrev8(row[i]);

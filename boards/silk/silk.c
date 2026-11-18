@@ -5,7 +5,7 @@
 #include <pbl/drivers/backlight/pwm.h>
 #include <pbl/drivers/display/sharp_ls013b7dh01_stm32.h>
 #include <pbl/drivers/dma/stm32.h>
-#include <pbl/drivers/flash/qspi_flash_definitions.h>
+#include <pbl/drivers/flash/mx25u.h>
 #include <pbl/drivers/i2c/stm32.h>
 #include <pbl/drivers/imu/bma255/bma255.h>
 #include <pbl/drivers/input/stm32_keys.h>
@@ -38,7 +38,6 @@ static UARTDevice DBG_UART_DEVICE = {
 };
 PBL_IRQ_CONNECT(USART1, 13, uart_irq_handler, &DBG_UART_DEVICE, 0);
 PBL_UART_STM32_DEFINE(s_dbg_uart, "usart1", 115200, &DBG_UART_DEVICE);
-const struct pbl_uart *const DBG_UART = &s_dbg_uart.uart;
 
 #ifdef CONFIG_BT_HCI_UART_STM32
 // Bluetooth HCI
@@ -99,9 +98,8 @@ PBL_STM32_KEYS_DEFINE(
 // Display: Sharp LS013B7DH01 on SPI2, see BOARD_CONFIG_DISPLAY
 ///////////////////////////////////////////////////////////////////////////////
 
-PBL_DISPLAY_SHARP_LS013B7DH01_STM32_DEFINE(s_display, "display", PBL_DISPLAY_WIDTH,
-                                           PBL_DISPLAY_HEIGHT);
-const struct pbl_display *const DISPLAY = &s_display.disp;
+PBL_DISPLAY_SHARP_LS013B7DH01_STM32_DEFINE(s_display, "display", CONFIG_PLATFORM_DISPLAY_WIDTH,
+                                           CONFIG_PLATFORM_DISPLAY_HEIGHT);
 
 // QSPI flash
 ///////////////////////////////////////////////////////////////////////////////
@@ -125,7 +123,6 @@ static QSPIPort QSPI_PORT = {
   .data_af = GPIO_AF9_QUADSPI,
   .flash_size = BOARD_NOR_FLASH_SIZE,
 };
-QSPIPort *const QSPI = &QSPI_PORT;
 
 static QSPIFlashState s_qspi_flash_state;
 static QSPIFlash QSPI_FLASH_DEVICE = {
@@ -133,7 +130,8 @@ static QSPIFlash QSPI_FLASH_DEVICE = {
   .qspi = &QSPI_PORT,
   .default_fast_read_ddr_enabled = false,
 };
-QSPIFlash *const QSPI_FLASH = &QSPI_FLASH_DEVICE;
+
+PBL_FLASH_MX25U_DEFINE(s_flash, "flash", &QSPI_FLASH_DEVICE);
 
 // I2C3: PMIC (and HRM on Pebble 2 HR)
 ///////////////////////////////////////////////////////////////////////////////
@@ -168,7 +166,6 @@ PBL_PWM_STM32_DEFINE(s_tim14, "tim14", TIM14, RCC_APB1Periph_TIM14, false, GPIO_
 
 PBL_VIBE_PWM_DEFINE(s_vibe, false, .pwm = PBL_PWM(&s_tim14.ctrl, 0, PBL_PWM_HZ(22000), 0),
                     .vsys_scale = 3300);
-const struct pbl_vibe *const VIBE = &s_vibe.vibe;
 
 // Ambient light: phototransistor on ADC1 channel 13
 ///////////////////////////////////////////////////////////////////////////////
@@ -194,15 +191,11 @@ static const struct pbl_als_scale s_als_scale = {
 PBL_ALS_STM32_ADC_DEFINE(s_als, &s_als_scale, .enable = PBL_GPIO(STM32_GPIOC, 0, 0),
                          .channel = ADC_Channel_13, .pin = PBL_GPIO(STM32_GPIOC, 3, 0),
                          .always_on = true);
-const struct pbl_als *const ALS = &s_als.als;
 
 // Accelerometer: BMA255 on SPI, see BOARD_CONFIG_ACCEL
 ///////////////////////////////////////////////////////////////////////////////
 
 PBL_BMA255_DEFINE(s_bma255);
-const struct pbl_accel *const ACCEL = &s_bma255.accel;
-
-const struct pbl_temp *const DIE_TEMP = STM32_TEMP;
 
 #ifdef CONFIG_HRM
 // HRM: AS7000 (Pebble 2 HR only, probed at boot)
@@ -248,24 +241,15 @@ static const struct pbl_dma_stm32_stream DFSDM_DMA = {
 };
 PBL_IRQ_CONNECT(DMA2_Stream6, 13, pbl_dma_stm32_irq_handler, &DFSDM_DMA, 0);
 
-static MicDeviceState s_mic_state;
-static MicDevice MIC_DEVICE = {
-  .state = &s_mic_state,
-  .filter = (DFSDM_TypeDef *)DFSDM1_Filter0_BASE,
-  .channel = DFSDM1_Channel2,
-  .regular_channel = DFSDM_RegularChannel2,
-  .pdm_frequency = 2000000,
-  .rcc_apb_periph = RCC_APB2Periph_DFSDM,
-  .dma = &DFSDM_DMA,
-  .ck_gpio = PBL_GPIO(STM32_GPIOC, 2, 0),
-  .sd_gpio = PBL_GPIO(STM32_GPIOB, 14, 0),
-  .gpio_af = GPIO_AF8_DFSDM1,
-  .power_on_delay_ms = 50,
-  .settling_delay_ms = 0,
-  .default_volume = 64,
-  .final_right_shift = 11,
-};
-MicDevice *const MIC = &MIC_DEVICE;
+PBL_AUDIO_STM32_DFSDM_DEFINE(s_dfsdm, "dfsdm1", .filter = (DFSDM_TypeDef *)DFSDM1_Filter0_BASE,
+                             .channel = DFSDM1_Channel2, .regular_channel = DFSDM_RegularChannel2,
+                             .pdm_frequency = 2000000, .rcc_apb_periph = RCC_APB2Periph_DFSDM,
+                             .dma = &DFSDM_DMA, .ck_gpio = PBL_GPIO(STM32_GPIOC, 2, 0),
+                             .sd_gpio = PBL_GPIO(STM32_GPIOB, 14, 0), .gpio_af = GPIO_AF8_DFSDM1,
+                             .power_on_delay_ms = 50, .settling_delay_ms = 0, .volume = 64,
+                             .final_right_shift = 11);
+
+PBL_AUDIO_CARD_DEFINE(s_mic, "mic", &s_dfsdm, nullptr, nullptr, 0, 0);
 
 void board_early_init(void) {
 }

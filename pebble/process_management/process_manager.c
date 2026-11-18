@@ -14,6 +14,7 @@
 #include <pbl/kernel/debug.h>
 #include <pbl/kernel/fatal.h>
 #include <pbl/kernel/heap.h>
+#include <pbl/task_wdt/task_wdt.h>
 #include <pbl/kernel/malloc.h>
 #include <pbl/kernel/syscall.h>
 #include <pbl/kernel/types.h>

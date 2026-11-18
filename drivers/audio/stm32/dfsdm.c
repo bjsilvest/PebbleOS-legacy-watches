@@ -1,49 +1,44 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Brian Silvestri */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 //! PDM microphone through the STM32F412 DFSDM, as the stock silk firmware
-//! did it: sinc filter, 10 Hz high-pass, volume, TPDF dither, 16 kHz output.
+//! did it: sinc filter, 10 Hz high-pass, volume, TPDF dither, 16 kHz mono.
 
-#include <inttypes.h>
+#include <errno.h>
 
-#include <pbl/drivers/gpio/stm32.h>
-#include <pbl/drivers/mic.h>
 #include <pbl/drivers/audio/stm32/dfsdm_definitions.h>
-#include <pbl/kernel/assert.h>
+#include <pbl/drivers/gpio/stm32.h>
 #include <pbl/kernel/delay.h>
-#include <pbl/kernel/fatal.h>
-#include <pbl/logging/logging.h>
-#include <pbl/kernel/work.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/math.h>
+#include <pbl/util/misc.h>
 
-
-PBL_LOG_MODULE_DEFINE(driver_mic, CONFIG_DRIVER_MIC_LOG_LEVEL);
-
-#define MAX_VOLUME (256)
-#define LFSR_SEED  (0x3AEF)
+#define LFSR_SEED (0x3AEF)
 
 #define DFSDM_DMA_PRIORITY DMA_Priority_VeryHigh
 
 static void prv_dma_handler(void *context, bool is_complete);
 
-static void prv_enable_gpio(MicDevice *this) {
+static const struct pbl_audio_stm32_dfsdm *prv_dev(const struct pbl_audio_dai *dai) {
+  return container_of(dai, const struct pbl_audio_stm32_dfsdm, dai);
+}
+
+static void prv_enable_gpio(const struct pbl_audio_stm32_dfsdm *this) {
   pbl_gpio_stm32_af(&this->ck_gpio, this->gpio_af, 0, GPIO_Medium_Speed);
   pbl_gpio_stm32_af(&this->sd_gpio, this->gpio_af, 0, GPIO_Medium_Speed);
 }
 
-static void prv_disable_gpio(MicDevice *this) {
+static void prv_disable_gpio(const struct pbl_audio_stm32_dfsdm *this) {
   // Clock held low, data floating in analog mode, for the lowest power.
   pbl_gpio_configure(&this->ck_gpio, PBL_GPIO_OUTPUT_LOW);
   pbl_gpio_stm32_analog(&this->sd_gpio);
 }
 
-static void prv_dfsdm_configure(MicDevice *this) {
+static void prv_dfsdm_configure(const struct pbl_audio_stm32_dfsdm *this) {
   const uint32_t k_max_sinc4_osr = 255;
 
-  PBL_ASSERTN(this->pdm_frequency > 0);
-  PBL_ASSERTN(this->pdm_frequency % MIC_SAMPLE_RATE == 0);
-  const uint32_t oversampling_ratio = this->pdm_frequency / MIC_SAMPLE_RATE;
+  const uint32_t oversampling_ratio = this->pdm_frequency / DFSDM_SAMPLE_RATE;
   const uint32_t sinc_order =
       (oversampling_ratio <= k_max_sinc4_osr) ? DFSDM_SincOrder_Sinc4 : DFSDM_SincOrder_Sinc3;
 
@@ -86,7 +81,44 @@ static void prv_dfsdm_configure(MicDevice *this) {
   DFSDM_FastModeCmd(this->filter, ENABLE);
 }
 
-static void prv_dfsdm_enable(MicDevice *this) {
+static int prv_init(const struct pbl_audio_dai *dai) {
+  prv_disable_gpio(prv_dev(dai));
+  return 0;
+}
+
+static void prv_get_caps(const struct pbl_audio_dai *dai, struct pbl_audio_caps *caps) {
+  caps->rates = PBL_AUDIO_RATE_16000;
+  caps->min_channels = 1U;
+  caps->max_channels = 1U;
+  // The volume is fixed at the stock value
+  caps->gain_min_mdb = 0;
+  caps->gain_max_mdb = 0;
+  caps->gain_step_mdb = 0;
+  caps->gain_default_mdb = 0;
+}
+
+static int prv_start(const struct pbl_audio_dai *dai, const struct pbl_audio_stream *stream,
+                     int32_t gain_mdb, bool mute) {
+  const struct pbl_audio_stm32_dfsdm *this = prv_dev(dai);
+  struct pbl_audio_stm32_dfsdm_state *state = this->state;
+
+  if (stream->rate != DFSDM_SAMPLE_RATE || stream->channels != 1U) {
+    return -EINVAL;
+  }
+
+  state->fill = 0U;
+  state->bytes_received = 0;
+  state->samples_to_discard = (DFSDM_SAMPLE_RATE * this->settling_delay_ms) / 1000;
+  state->hpf_y1 = 0;
+  state->prev_r = LFSR_SEED;
+
+  // The DFSDM and its DMA stop in STOP mode.
+  soc_stm32_stop_block();
+
+  prv_enable_gpio(this);
+  RCC_APB2PeriphClockCmd(this->rcc_apb_periph, ENABLE);
+  prv_dfsdm_configure(this);
+
   DFSDM_Command(ENABLE);
   DFSDM_ChannelCmd(this->channel, ENABLE);
   pbl_sleep_ms(this->power_on_delay_ms);
@@ -96,145 +128,24 @@ static void prv_dfsdm_enable(MicDevice *this) {
   DFSDM_RegularContinuousModeCmd(this->filter, ENABLE);
   DFSDM_StartSoftwareRegularConversion(this->filter);
 
-  pbl_dma_stm32_start_circular(this->dma, &this->filter->FLTRDATAR, this->state->in_buffer,
-                               sizeof(this->state->in_buffer), DFSDM_DMA_PRIORITY, prv_dma_handler,
+  pbl_dma_stm32_start_circular(this->dma, &this->filter->FLTRDATAR, state->in_buffer,
+                               sizeof(state->in_buffer), DFSDM_DMA_PRIORITY, prv_dma_handler,
                                (void *)this);
+
+  return 0;
 }
 
-static void prv_dfsdm_disable(MicDevice *this) {
+static int prv_stop(const struct pbl_audio_dai *dai) {
+  const struct pbl_audio_stm32_dfsdm *this = prv_dev(dai);
+
   pbl_dma_stm32_stop(this->dma);
   DFSDM_ChannelCmd(this->channel, DISABLE);
   DFSDM_Command(DISABLE);
   RCC_APB2PeriphClockCmd(this->rcc_apb_periph, DISABLE);
-}
-
-void mic_init(MicDevice *this) {
-  PBL_ASSERTN(!this->state->initialized);
-
-  this->state->bg_pending = false;
-  this->state->running = false;
-  this->state->subscriber = (struct MicSubscriber){0};
-  this->state->volume = this->default_volume;
-
   prv_disable_gpio(this);
-  pbl_mutex_init(&this->state->mic_mutex);
+  soc_stm32_stop_release();
 
-  this->state->initialized = true;
-}
-
-void mic_set_volume(MicDevice *this, uint16_t volume) {
-  this->state->volume = MIN(MAX_VOLUME, volume);
-}
-
-bool mic_start(MicDevice *this, MicDataHandlerCB data_handler, void *context, int16_t *audio_buffer,
-               size_t audio_buffer_len) {
-  PBL_ASSERTN(this->state->initialized);
-
-  pbl_mutex_lock(&this->state->mic_mutex, PBL_FOREVER);
-
-  bool success = false;
-  if (this->state->running) {
-    goto unlock;
-  }
-
-  circular_buffer_init(&this->state->circ_buffer, this->state->circ_buf_store,
-                       DFSDM_CIRC_BUFFER_SIZE);
-
-  this->state->subscriber = (struct MicSubscriber){
-    .callback = data_handler,
-    .buffer = audio_buffer,
-    .context = context,
-    .size = audio_buffer_len,
-    .idx = 0,
-  };
-  this->state->overflow_cnt = 0;
-  this->state->bytes_received = 0;
-  this->state->samples_to_discard = (MIC_SAMPLE_RATE * this->settling_delay_ms) / 1000;
-  this->state->hpf_y1 = 0;
-  this->state->prev_r = LFSR_SEED;
-
-  // The DFSDM and its DMA stop in STOP mode.
-  soc_stm32_stop_block();
-
-  prv_enable_gpio(this);
-  RCC_APB2PeriphClockCmd(this->rcc_apb_periph, ENABLE);
-  prv_dfsdm_configure(this);
-  prv_dfsdm_enable(this);
-
-  this->state->running = true;
-  success = true;
-
-unlock:
-  pbl_mutex_unlock(&this->state->mic_mutex);
-  return success;
-}
-
-bool mic_start_polling(MicDevice *this, MicDataHandlerCB data_handler, void *context,
-                       int16_t *audio_buffer, size_t audio_buffer_len, MicDataReadyCB ready) {
-  return false;
-}
-
-void mic_poll(MicDevice *this) {
-}
-
-bool mic_get_frame_time(MicDevice *this, uint32_t *sample_time) {
-  return false;
-}
-
-void mic_stop(MicDevice *this) {
-  pbl_mutex_lock(&this->state->mic_mutex, PBL_FOREVER);
-
-  if (this->state->running) {
-    prv_dfsdm_disable(this);
-    prv_disable_gpio(this);
-    soc_stm32_stop_release();
-    this->state->running = false;
-
-    PBL_LOG_DBG("Stopped microphone, dropped samples: %" PRIu32 " bytes received: %" PRIu32,
-                this->state->overflow_cnt, this->state->bytes_received);
-  }
-
-  pbl_mutex_unlock(&this->state->mic_mutex);
-}
-
-bool mic_is_running(MicDevice *this) {
-  return this->state->running;
-}
-
-uint32_t mic_get_channels(MicDevice *this) {
-  return 1;
-}
-
-static void prv_dispatch_samples(void *context_ptr) {
-  MicDevice *this = context_ptr;
-
-  pbl_mutex_lock(&this->state->mic_mutex, PBL_FOREVER);
-  while (this->state->running) {
-    uint16_t size = circular_buffer_copy(
-        &this->state->circ_buffer,
-        (uint8_t *)&this->state->subscriber.buffer[this->state->subscriber.idx],
-        ((this->state->subscriber.size - this->state->subscriber.idx) * sizeof(int16_t)));
-    if (size == 0) {
-      break;
-    }
-
-    this->state->subscriber.idx += (size / sizeof(int16_t));
-    if (this->state->subscriber.idx == this->state->subscriber.size) {
-      this->state->subscriber.callback(this->state->subscriber.buffer, this->state->subscriber.idx,
-                                       this->state->subscriber.context);
-      this->state->subscriber.idx = 0;
-    }
-
-    size -= size % sizeof(int16_t);
-    circular_buffer_consume(&this->state->circ_buffer, size);
-  }
-  pbl_mutex_unlock(&this->state->mic_mutex);
-}
-
-static void prv_dispatch_samples_bg(void *context_ptr) {
-  MicDevice *this = context_ptr;
-  this->state->bg_pending = false;
-  prv_dispatch_samples(context_ptr);
+  return 0;
 }
 
 //! Galois LFSR, for dither.
@@ -245,14 +156,17 @@ static int16_t prv_get_lfsr(int16_t prev) {
 }
 
 static void prv_dma_handler(void *context, bool is_complete) {
-  MicDevice *this = context;
-  const int32_t *dfsdm_buffer = this->state->in_buffer[is_complete ? 1 : 0];
+  const struct pbl_audio_stm32_dfsdm *this = context;
+  struct pbl_audio_stm32_dfsdm_state *state = this->state;
+  const struct pbl_audio *card = pbl_audio_dai_card(&this->dai);
+  const struct pbl_audio_stream *stream = &card->state->stream;
+  const int32_t *dfsdm_buffer = state->in_buffer[is_complete ? 1 : 0];
 
-  if (this->state->bytes_received == 0) {
+  if (state->bytes_received == 0) {
     // Seed the high-pass filter to avoid a startup transient.
-    this->state->hpf_y1 = dfsdm_buffer[0] >> 8;
+    state->hpf_y1 = dfsdm_buffer[0] >> 8;
   }
-  this->state->bytes_received += DFSDM_BUFFER_LENGTH * sizeof(*dfsdm_buffer);
+  state->bytes_received += DFSDM_BUFFER_LENGTH * sizeof(*dfsdm_buffer);
 
   for (int i = 0; i < DFSDM_BUFFER_LENGTH; i++) {
     // The 24-bit sample is in the top of the 32-bit register.
@@ -262,35 +176,39 @@ static void prv_dma_handler(void *context, bool is_complete) {
     // y[n] = a0 * x[n] + b1 * y[n-1], output x[n] - y[n].
     const int64_t b1 = 32639; // exp(-2 * PI * 10 / 16000), scaled by 2^15
     const int64_t a0 = 129;   // 1 - b1, scaled by 2^15
-    const int64_t y = a0 * (int64_t)sample + b1 * this->state->hpf_y1;
-    this->state->hpf_y1 = y >> 15;
-    sample -= this->state->hpf_y1;
+    const int64_t y = a0 * (int64_t)sample + b1 * state->hpf_y1;
+    state->hpf_y1 = y >> 15;
+    sample -= state->hpf_y1;
 
-    sample *= this->state->volume;
+    sample *= this->volume;
 
     // Triangular PDF dither, 2 LSBs relative to the output.
-    const int16_t r = prv_get_lfsr(this->state->prev_r);
-    int16_t tpdf = (r / 2) + (this->state->prev_r / 2);
-    this->state->prev_r = r;
+    const int16_t r = prv_get_lfsr(state->prev_r);
+    int16_t tpdf = (r / 2) + (state->prev_r / 2);
+    state->prev_r = r;
     tpdf >>= this->final_right_shift - 1;
     sample += tpdf;
 
     sample >>= this->final_right_shift;
     sample = __SSAT(sample, 16);
 
-    if (this->state->samples_to_discard > 0) {
-      this->state->samples_to_discard--;
-    } else if (!circular_buffer_write(&this->state->circ_buffer, (const uint8_t *)&sample,
-                                      sizeof(int16_t))) {
-      this->state->overflow_cnt++;
-      break;
+    if (state->samples_to_discard > 0) {
+      state->samples_to_discard--;
+      continue;
+    }
+
+    int16_t *period = pbl_audio_period(card, card->state->hw);
+    period[state->fill++] = (int16_t)sample;
+    if (state->fill == stream->period_frames) {
+      state->fill = 0U;
+      pbl_audio_period_elapsed(card);
     }
   }
-
-  // Encode on KernelBG, as the nRF5 and SF32LB52 mic drivers do, so that the
-  // Speex encoder does not take CPU time from the UI on KernelMain.
-  if (!this->state->bg_pending) {
-    this->state->bg_pending = true;
-    pbl_sys_work_call_from_isr(prv_dispatch_samples_bg,  (void *)this);
-  }
 }
+
+const struct pbl_audio_dai_ops pbl_audio_stm32_dfsdm_ops = {
+  .init = prv_init,
+  .get_caps = prv_get_caps,
+  .start = prv_start,
+  .stop = prv_stop,
+};

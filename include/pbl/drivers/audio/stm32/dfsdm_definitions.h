@@ -1,4 +1,5 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Brian Silvestri */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #pragma once
@@ -6,44 +7,30 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <pbl/drivers/audio.h>
 #include <pbl/drivers/dma/stm32.h>
 #include <pbl/drivers/gpio.h>
-#include <pbl/drivers/mic.h>
-#include <pbl/kernel/mutex.h>
-#include <pbl/util/circular_buffer.h>
 
 #include <pbl/soc/stm32/regs.h>
 
-#define DFSDM_BUFFER_LENGTH    (256) // Each half fills 64 times per second
-#define DFSDM_CIRC_BUFFER_SIZE (DFSDM_BUFFER_LENGTH * sizeof(uint16_t) * 2)
+#define DFSDM_SAMPLE_RATE   16000U
+#define DFSDM_BUFFER_LENGTH (256) // Each half fills 64 times per second
 
-typedef struct MicState {
-  int32_t in_buffer[2][DFSDM_BUFFER_LENGTH];      // 2k
-  uint8_t circ_buf_store[DFSDM_CIRC_BUFFER_SIZE]; // 1k
-  CircularBuffer circ_buffer;
-  bool initialized;
-  bool running;
-  bool bg_pending;
-  uint32_t overflow_cnt;
+struct pbl_audio_stm32_dfsdm_state {
+  int32_t in_buffer[2][DFSDM_BUFFER_LENGTH]; // 2k
+  //! Frames of the current period written so far.
+  size_t fill;
   uint32_t bytes_received;
   int samples_to_discard;
   int64_t hpf_y1; // Previous value of HPF output
   int16_t prev_r; // Previous random number generated for dithering
-  uint16_t volume;
-  // Keeps mic_stop() from freeing the subscriber's buffer while the dispatch
-  // routine is still using it.
-  struct pbl_mutex mic_mutex;
-  struct MicSubscriber {
-    MicDataHandlerCB callback;
-    int16_t *buffer;
-    void *context;
-    size_t size;
-    size_t idx;
-  } subscriber;
-} MicDeviceState;
+};
 
-typedef const struct MicDevice {
-  MicDeviceState *state;
+//! PDM microphone through the STM32F412 DFSDM.
+struct pbl_audio_stm32_dfsdm {
+  /** DAI. */
+  struct pbl_audio_dai dai;
+  struct pbl_audio_stm32_dfsdm_state *state;
   DFSDM_TypeDef *filter;
   DFSDM_Channel_TypeDef *channel;
   uint32_t regular_channel;
@@ -56,8 +43,20 @@ typedef const struct MicDevice {
   int power_on_delay_ms;
   int settling_delay_ms;
   //! Volume scalar (max 256)
-  uint16_t default_volume;
-  //! Final right shift after gain: a volume of 128 gives about half of full
-  //! scale for normal speech.
+  uint16_t volume;
+  //! Final right shift after gain: a volume of 128 gives about half of full scale for normal
+  //! speech.
   int final_right_shift;
-} MicDevice;
+};
+
+/** @cond INTERNAL_HIDDEN */
+extern const struct pbl_audio_dai_ops pbl_audio_stm32_dfsdm_ops;
+/** @endcond */
+
+#define PBL_AUDIO_STM32_DFSDM_DEFINE(sym, _name, ...)                                             \
+  PBL_AUDIO_DAI_STATE_DEFINE(sym);                                                                \
+  static struct pbl_audio_stm32_dfsdm_state sym##_dfsdm_state;                                    \
+  PBL_DEVICE_INSTANCE(sym, struct pbl_audio_stm32_dfsdm, struct pbl_audio_dai, dai) {             \
+    .dai = PBL_AUDIO_DAI_INIT(sym, _name, PBL_AUDIO_CAPTURE, &pbl_audio_stm32_dfsdm_ops, nullptr), \
+    .state = &sym##_dfsdm_state, __VA_ARGS__                                                      \
+  }

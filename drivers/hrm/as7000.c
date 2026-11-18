@@ -16,6 +16,8 @@
 #include <pbl/services/hrm/hrm_manager.h>
 #include <pbl/kernel/work.h>
 #include <pbl/util/math.h>
+#include <pbl/task_wdt/task_wdt.h>
+#include <pbl/util/misc.h>
 #include <pbl/util/size.h>
 
 #include <applib/app_logging.h>
@@ -202,21 +204,21 @@ static void prv_put_be16(uint8_t *buf, int16_t value) {
   buf[1] = (uint16_t)value & 0xff;
 }
 
-static HRMQuality prv_quality(uint8_t status, uint8_t sqi) {
+//! The sensor's signal quality index as a confidence, within the bands that
+//! protobuf_log_hr_quality() turns back into the grades the stock firmware reported.
+static uint8_t prv_confidence(uint8_t status, uint8_t sqi) {
   if (status & AS7000_STATUS_NO_ACCEL) {
-    return HRMQuality_Worst;
+    return 0;
   } else if (sqi <= SQI_EXCELLENT) {
-    return HRMQuality_Excellent;
+    return 95;
   } else if (sqi <= SQI_GOOD) {
-    return HRMQuality_Good;
+    return 85;
   } else if (sqi <= SQI_ACCEPTABLE) {
-    return HRMQuality_Acceptable;
+    return 70;
   } else if (sqi <= SQI_POOR) {
-    return HRMQuality_Poor;
-  } else if (sqi == SQI_OFF_WRIST) {
-    return HRMQuality_OffWrist;
+    return 50;
   }
-  return HRMQuality_Worst;
+  return 0;
 }
 
 // Pass every other 25 Hz sample on: the count first, then one burst per sample
@@ -293,12 +295,11 @@ static void prv_handle_handshake(void *context) {
     return;
   }
 
-  data.hrm_quality = prv_quality(regs.status, regs.sqi);
-  if (data.hrm_quality != HRMQuality_OffWrist) {
+  data.off_wrist = !(regs.status & AS7000_STATUS_NO_ACCEL) && regs.sqi == SQI_OFF_WRIST;
+  if (!data.off_wrist) {
     if (regs.bpm >= HR_MIN_PLAUSIBLE_BPM && regs.bpm <= HR_MAX_PLAUSIBLE_BPM) {
       data.hrm_bpm = regs.bpm;
-    } else {
-      data.hrm_quality = HRMQuality_Worst;
+      data.hrm_confidence = prv_confidence(regs.status, regs.sqi);
     }
   }
 
@@ -334,10 +335,10 @@ static void prv_power_off(HRMDevice *dev) {
   }
 
   if (state->state == AS7000State_On) {
-    regular_timer_remove_callback(&state->watchdog);
+    pbl_delayed_work_cancel(&state->watchdog);
     exti_disable(dev->int_exti);
   } else {
-    new_timer_stop(state->boot_timer);
+    pbl_delayed_work_cancel(&state->boot_work);
   }
   pbl_gpio_stm32_analog(&dev->int_gpio);
 
@@ -368,12 +369,16 @@ static void prv_watchdog_system_cb(void *context) {
   pbl_mutex_unlock(&dev->state->lock);
 }
 
-static void prv_watchdog_cb(void *context) {
-  HRMDevice *dev = context;
+// Every second while the sensor is on
+static void prv_watchdog_cb(struct pbl_work *work) {
+  HRMDeviceState *state = container_of(work, HRMDeviceState, watchdog.work);
 
-  if (++dev->state->missed_seconds == WATCHDOG_TIMEOUT_S) {
-    pbl_sys_work_call(prv_watchdog_system_cb, context);
+  if (++state->missed_seconds == WATCHDOG_TIMEOUT_S) {
+    // Restarts the sensor, which starts the watchdog again
+    prv_watchdog_system_cb((void *)state->dev);
+    return;
   }
+  pbl_delayed_work_schedule_next(&state->watchdog, pbl_ms_to_ticks(1000));
 }
 
 // Wait up to timeout_ms for the handshake line to reach level
@@ -480,14 +485,16 @@ static void prv_boot_system_cb(void *context) {
   exti_enable(dev->int_exti);
 
   state->missed_seconds = 0;
-  regular_timer_add_seconds_callback(&state->watchdog);
+  pbl_delayed_work_schedule(&pbl_sys_workq, &state->watchdog, PBL_MSEC(1000));
 
   PBL_LOG_DBG("AS7000 on");
   pbl_mutex_unlock(&state->lock);
 }
 
-static void prv_boot_timer_cb(void *context) {
-  pbl_sys_work_call(prv_boot_system_cb, context);
+static void prv_boot_timer_cb(struct pbl_work *work) {
+  HRMDeviceState *state = container_of(work, HRMDeviceState, boot_work.work);
+
+  prv_boot_system_cb((void *)state->dev);
 }
 
 // Caller holds the lock
@@ -511,7 +518,7 @@ static void prv_power_on(HRMDevice *dev) {
   state->handshake_count = 0;
   state->no_accel = false;
   state->state = AS7000State_Booting;
-  new_timer_start(state->boot_timer, BOOT_DELAY_MS, prv_boot_timer_cb, (void *)dev, 0);
+  pbl_delayed_work_reschedule(&pbl_sys_workq, &state->boot_work, PBL_MSEC(BOOT_DELAY_MS));
 }
 
 static uint8_t prv_pres_detect_thrsh(void) {
@@ -555,11 +562,9 @@ void hrm_init(HRMDevice *dev) {
   AS7000InfoRecord info;
 
   pbl_mutex_init(&state->lock);
-  state->boot_timer = new_timer_create();
-  state->watchdog = (RegularTimerInfo){
-    .cb = prv_watchdog_cb,
-    .cb_data = (void *)dev,
-  };
+  state->dev = dev;
+  pbl_delayed_work_init(&state->boot_work, prv_boot_timer_cb);
+  pbl_delayed_work_init(&state->watchdog, prv_watchdog_cb);
   state->pres_detect_thrsh = prv_pres_detect_thrsh();
 
   pbl_gpio_stm32_analog(&dev->int_gpio);

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "../board_stm32.h"
+
 #include <pbl/drivers/regulator/gpio.h>
 #ifdef CONFIG_HRM
 #include <pbl/drivers/hrm/as7000.h>
@@ -11,20 +13,6 @@
 
 #define BT_VENDOR_ID   0x0154
 #define BT_VENDOR_NAME "Pebble Technology"
-
-static const BoardConfig BOARD_CONFIG = {
-  // As the lux-calibrated Core watches: the backlight stops coming on in
-  // light brighter than a desk lamp.
-  .ambient_light_dark_threshold = 800,
-  .ambient_k_delta_threshold = 100,
-  .backlight_on_percent = 25,
-};
-
-static const BoardConfigPower BOARD_CONFIG_POWER = {
-  .low_power_threshold = 5,
-  // Stock estimate: 125 mAh / ~0.8 mA average
-  .battery_capacity_hours = 155,
-};
 
 static const BoardConfigAccel BOARD_CONFIG_ACCEL = {
   .accel_config =
@@ -58,7 +46,6 @@ static const BoardConfigSharpDisplay BOARD_CONFIG_DISPLAY = {
   .on_ctrl = PBL_GPIO(STM32_GPIOA, 0, 0),
 };
 
-extern const struct pbl_uart *const DBG_UART;
 
 #ifdef CONFIG_BT_HCI_UART_STM32
 // DA14681 HCI: the bootrom UART pins, RX on USART6 and TX on USART2.
@@ -87,6 +74,3 @@ static const struct pbl_gpio BOARD_BT_WAKE = PBL_GPIO(STM32_GPIOA, 10, PBL_GPIO_
 #ifdef CONFIG_HRM
 extern HRMDevice *const HRM;
 #endif
-extern QSPIPort *const QSPI;
-extern QSPIFlash *const QSPI_FLASH;
-extern MicDevice *const MIC;

@@ -14,7 +14,7 @@
 #include <pbl/kernel/mutex.h>
 #include <pbl/logging/logging.h>
 #ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK
-#include <pbl/services/filesystem/pfs.h>
+#include <pbl/fs/fs.h>
 #endif
 #include <pbl/services/shared_prf_storage/shared_prf_storage.h>
 #include <pbl/services/shared_prf_storage/v3_sprf/shared_prf_storage_private.h>
@@ -295,21 +295,21 @@ static bool prv_key_is_nil(const struct pbl_bt_sm_key *key) {
 }
 
 static bool prv_file_exists(const char *name) {
-  const int fd = pfs_open(name, OP_FLAG_READ, FILE_TYPE_STATIC, 0);
-  if (fd < 0) {
+  struct pbl_fs_file file;
+  if (pbl_fs_open(&file, name, PBL_FS_O_READ) < 0) {
     return false;
   }
-  pfs_close(fd);
+  pbl_fs_close(&file);
   return true;
 }
 
 static bool prv_get_stock_seen_crc(uint32_t *crc_out) {
-  const int fd = pfs_open(STOCK_SPRF_SEEN_FILE, OP_FLAG_READ, FILE_TYPE_STATIC, 0);
-  if (fd < 0) {
+  struct pbl_fs_file file;
+  if (pbl_fs_open(&file, STOCK_SPRF_SEEN_FILE, PBL_FS_O_READ) < 0) {
     return false;
   }
-  const bool rv = pfs_read(fd, crc_out, sizeof(*crc_out)) == (int)sizeof(*crc_out);
-  pfs_close(fd);
+  const bool rv = pbl_fs_read(&file, crc_out, sizeof(*crc_out)) == (ssize_t)sizeof(*crc_out);
+  pbl_fs_close(&file);
   return rv;
 }
 
@@ -319,17 +319,18 @@ static void prv_set_stock_seen_crc(uint32_t crc) {
     if (seen_crc == crc) {
       return;
     }
-    pfs_remove(STOCK_SPRF_SEEN_FILE);
+    pbl_fs_unlink(STOCK_SPRF_SEEN_FILE);
   }
-  const int fd = pfs_open(STOCK_SPRF_SEEN_FILE, OP_FLAG_WRITE, FILE_TYPE_STATIC, sizeof(crc));
-  if (fd < 0) {
-    PBL_LOG_ERR("Could not open %s: %d", STOCK_SPRF_SEEN_FILE, fd);
+  struct pbl_fs_file file;
+  const int ret = pbl_fs_open(&file, STOCK_SPRF_SEEN_FILE, PBL_FS_O_WRITE | PBL_FS_O_CREATE);
+  if (ret < 0) {
+    PBL_LOG_ERR("Could not open %s: %d", STOCK_SPRF_SEEN_FILE, ret);
     return;
   }
-  if (pfs_write(fd, &crc, sizeof(crc)) != (int)sizeof(crc)) {
+  if (pbl_fs_write(&file, &crc, sizeof(crc)) != (ssize_t)sizeof(crc)) {
     PBL_LOG_ERR("Could not write %s", STOCK_SPRF_SEEN_FILE);
   }
-  pfs_close(fd);
+  pbl_fs_close(&file);
 }
 
 //! Whether the stock entry should replace ours although both use the same identity root key:
