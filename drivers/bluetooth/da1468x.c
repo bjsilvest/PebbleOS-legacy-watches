@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <pbl/kernel/time.h>
 #include <pbl/crc/crc.h>
 #include <pbl/drivers/bluetooth/da1468x.h>
 #include <pbl/drivers/exti.h>
@@ -29,7 +30,7 @@
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/math.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 #include <pbl/kernel/delay.h>
 
 PBL_LOG_MODULE_DEFINE(driver_bt_da1468x, CONFIG_BT_LOG_LEVEL);
@@ -103,14 +104,14 @@ static void prv_rx_irq_handler(UARTDevice *dev, uint8_t data, const UARTRXErrorF
 }
 
 static bool prv_getc(uint8_t *c, uint32_t timeout_ms) {
-  const RtcTicks end = rtc_get_ticks() + (timeout_ms * RTC_TICKS_HZ) / 1000U + 1U;
+  const uint64_t end = pbl_uptime_ticks() + (timeout_ms * PBL_TICK_HZ) / 1000U + 1U;
 
   while (s_rx_tail == s_rx_head) {
-    const RtcTicks now = rtc_get_ticks();
+    const uint64_t now = pbl_uptime_ticks();
     if (now >= end) {
       return false;
     }
-    const uint32_t left_ms = (uint32_t)(((end - now) * 1000U) / RTC_TICKS_HZ) + 1U;
+    const uint32_t left_ms = (uint32_t)(((end - now) * 1000U) / PBL_TICK_HZ) + 1U;
     (void)pbl_sem_take(&s_rx_ready, PBL_MSEC(left_ms));
   }
 
@@ -121,14 +122,14 @@ static bool prv_getc(uint8_t *c, uint32_t timeout_ms) {
 
 static void prv_write(const uint8_t *data, size_t len) {
   for (size_t i = 0; i < len; i++) {
-    uart_write_byte(BT_HCI_UART_TX, data[i]);
+    uart_write_byte(BT_HCI_USART_TX, data[i]);
   }
 }
 
 static void prv_set_baud(uint32_t baud) {
-  uart_wait_for_tx_complete(BT_HCI_UART_TX);
-  uart_set_baud_rate(BT_HCI_UART_TX, baud);
-  uart_set_baud_rate(BT_HCI_UART, baud);
+  uart_wait_for_tx_complete(BT_HCI_USART_TX);
+  uart_set_baud_rate(BT_HCI_USART_TX, baud);
+  uart_set_baud_rate(BT_HCI_USART, baud);
 }
 
 static void prv_flush_rx(void) {
@@ -328,19 +329,19 @@ static bool prv_boot_once(void) {
   pbl_gpio_configure(&BOARD_BT_RTS, PBL_GPIO_INPUT);
 #endif
 
-  uart_init_rx_only(BT_HCI_UART);
-  uart_init_tx_only(BT_HCI_UART_TX);
+  uart_init_rx_only(BT_HCI_USART);
+  uart_init_tx_only(BT_HCI_USART_TX);
   prv_set_baud(BOOTROM_BAUD);
   prv_flush_rx();
-  uart_set_rx_interrupt_handler(BT_HCI_UART, prv_rx_irq_handler);
-  uart_set_rx_interrupt_enabled(BT_HCI_UART, true);
+  uart_set_rx_interrupt_handler(BT_HCI_USART, prv_rx_irq_handler);
+  uart_set_rx_interrupt_enabled(BT_HCI_USART, true);
 
   pbl_gpio_set(&BOARD_BT_RESET, false);
 
   if (!prv_wait_bootrom_start() || !prv_bootrom_load_stage2() || !prv_stage2_load_controller()) {
-    uart_set_rx_interrupt_enabled(BT_HCI_UART, false);
-    uart_deinit(BT_HCI_UART);
-    uart_deinit(BT_HCI_UART_TX);
+    uart_set_rx_interrupt_enabled(BT_HCI_USART, false);
+    uart_deinit(BT_HCI_USART);
+    uart_deinit(BT_HCI_USART_TX);
     prv_hold_in_reset();
     return false;
   }
@@ -352,14 +353,14 @@ static bool prv_boot_once(void) {
   prv_set_baud(CONFIG_BT_DA1468X_HCI_BAUD);
   prv_collect_markers();
   if (!prv_hci_probe()) {
-    uart_set_rx_interrupt_enabled(BT_HCI_UART, false);
-    uart_deinit(BT_HCI_UART);
-    uart_deinit(BT_HCI_UART_TX);
+    uart_set_rx_interrupt_enabled(BT_HCI_USART, false);
+    uart_deinit(BT_HCI_USART);
+    uart_deinit(BT_HCI_USART_TX);
     prv_hold_in_reset();
     return false;
   }
 
-  uart_set_rx_interrupt_enabled(BT_HCI_UART, false);
+  uart_set_rx_interrupt_enabled(BT_HCI_USART, false);
   prv_flush_rx();
   return true;
 }

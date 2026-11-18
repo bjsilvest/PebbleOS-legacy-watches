@@ -20,7 +20,7 @@
 #include <pbl/task_wdt/task_wdt.h>
 #include <pbl/util/math.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 #ifdef CONFIG_BT_CONTROLLER_DA1468X
 #include <pbl/drivers/bluetooth/da1468x.h>
 #include <pbl/drivers/rtc.h>
@@ -63,16 +63,16 @@ PBL_LOG_MODULE_DECLARE(nimble, CONFIG_NIMBLE_LOG_LEVEL);
 #define HCI_UART_PINNED_RPA 1
 #endif
 
-// Boards with split RX/TX UARTs define BT_HCI_UART_TX; BT_HCI_UART receives.
-#ifndef BT_HCI_UART_TX
-#define BT_HCI_UART_TX BT_HCI_UART
+// Boards with split RX/TX UARTs define BT_HCI_USART_TX; BT_HCI_USART receives.
+#ifndef BT_HCI_USART_TX
+#define BT_HCI_USART_TX BT_HCI_USART
 #endif
 
 #define RX_RING_SIZE     1024U
 #define EVT_POOL_POLL_MS 5U
 
-static struct pbl_thread *s_hci_task_handle;
-PBL_THREAD_STACK_DEFINE(s_hci_task_stack, CONFIG_BT_HCI_UART_STACK_SIZE);
+static struct pbl_thread s_hci_thread;
+PBL_THREAD_STACK_DEFINE(s_hci_task_stack, CONFIG_BT_HCI_THREAD_STACK_SIZE);
 static PBL_SEM_DEFINE(s_rx_ready, 0, 1);
 static PBL_SEM_DEFINE(s_acl_pool_avail, 0, 1);
 static PBL_MUTEX_DEFINE(s_tx_mutex);
@@ -674,21 +674,21 @@ static uint8_t s_rx_dma_buf[1024];
 static void prv_uart_start(void) {
   // A controller driver that boots the controller has set the UART up already.
 #if !defined(CONFIG_BT_CONTROLLER_DA1468X) && !defined(CONFIG_BT_CONTROLLER_CC2564)
-  if (BT_HCI_UART_TX != BT_HCI_UART) {
-    uart_init_rx_only(BT_HCI_UART);
-    uart_init_tx_only(BT_HCI_UART_TX);
+  if (BT_HCI_USART_TX != BT_HCI_USART) {
+    uart_init_rx_only(BT_HCI_USART);
+    uart_init_tx_only(BT_HCI_USART_TX);
   } else {
-    uart_init(BT_HCI_UART);
+    uart_init(BT_HCI_USART);
   }
 #endif
-  uart_set_rx_interrupt_handler(BT_HCI_UART, prv_rx_irq_handler);
-  uart_set_rx_interrupt_enabled(BT_HCI_UART, true);
+  uart_set_rx_interrupt_handler(BT_HCI_USART, prv_rx_irq_handler);
+  uart_set_rx_interrupt_enabled(BT_HCI_USART, true);
 #ifdef CONFIG_BT_CONTROLLER_DA1468X
-  uart_set_tx_interrupt_handler(BT_HCI_UART_TX, prv_tx_irq_handler);
+  uart_set_tx_interrupt_handler(BT_HCI_USART_TX, prv_tx_irq_handler);
   // Without flow control, a byte must be read before the next arrives (87 us),
   // which interrupts locked for longer (e.g. flash writes after pairing) broke:
   // receive by DMA where the board has it.
-  uart_start_rx_dma(BT_HCI_UART, s_rx_dma_buf, sizeof(s_rx_dma_buf));
+  uart_start_rx_dma(BT_HCI_USART, s_rx_dma_buf, sizeof(s_rx_dma_buf));
   s_flow_control = da1468x_has_flow_control();
 #endif
   s_controller_state = ControllerStateReady;
@@ -821,13 +821,13 @@ static void prv_frame_byte(uint8_t c) {
 
 static bool s_power_save;
 static volatile bool s_awake = true;
-static volatile RtcTicks s_last_activity;
+static volatile uint64_t s_last_activity;
 static volatile uint32_t s_tx_busy;
 static volatile uint32_t s_sleeps;
 
 // With interrupts locked.
 static void prv_wake_locked(void) {
-  s_last_activity = rtc_get_ticks();
+  s_last_activity = pbl_uptime_ticks();
   if (!s_awake) {
     s_awake = true;
     soc_stm32_stop_block();
@@ -850,7 +850,7 @@ static void prv_wake_irq_handler(void) {
 static bool prv_idle_locked(void) {
   return s_awake && s_tx_busy == 0U && !s_rx_paused && s_rx_tail == s_rx_head &&
          s_frame.len == 0U && !da1468x_wake_pending() &&
-         (rtc_get_ticks() - s_last_activity) >= (BT_IDLE_MS * RTC_TICKS_HZ) / 1000U;
+         (pbl_uptime_ticks() - s_last_activity) >= (BT_IDLE_MS * PBL_TICK_HZ) / 1000U;
 }
 
 static void prv_try_sleep(void) {
@@ -889,7 +889,7 @@ static void prv_try_sleep(void) {
 
 static volatile bool s_reboot_requested;
 static uint32_t s_reboots;
-static RtcTicks s_rebooted_at;
+static uint64_t s_rebooted_at;
 
 // Runs on the HCI thread. Writers see the state change and drop their bytes
 // until the controller runs again; the host then resyncs with an HCI Reset.
@@ -899,7 +899,7 @@ static void prv_controller_reboot(void) {
     return;
   }
   if (s_reboots > 0U &&
-      (rtc_get_ticks() - s_rebooted_at) < (CONTROLLER_REBOOT_GRACE_MS * RTC_TICKS_HZ) / 1000U) {
+      (pbl_uptime_ticks() - s_rebooted_at) < (CONTROLLER_REBOOT_GRACE_MS * PBL_TICK_HZ) / 1000U) {
     PBL_LOG_WRN("Controller just rebooted: let the host resync");
     return;
   }
@@ -911,9 +911,9 @@ static void prv_controller_reboot(void) {
   s_controller_state = ControllerStatePending;
   pbl_mutex_unlock(&s_tx_mutex);
 
-  uart_set_tx_interrupt_enabled(BT_HCI_UART_TX, false);
-  uart_set_rx_interrupt_enabled(BT_HCI_UART, false);
-  uart_stop_rx_dma(BT_HCI_UART);
+  uart_set_tx_interrupt_enabled(BT_HCI_USART_TX, false);
+  uart_set_rx_interrupt_enabled(BT_HCI_USART, false);
+  uart_stop_rx_dma(BT_HCI_USART);
 
   // Awake holds a STOP block and da1468x_boot() takes its own: hand it over.
   pbl_irq_lock();
@@ -937,7 +937,7 @@ static void prv_controller_reboot(void) {
 
   if (booted) {
     prv_uart_start();
-    s_last_activity = rtc_get_ticks();
+    s_last_activity = pbl_uptime_ticks();
     s_rebooted_at = s_last_activity;
     s_power_save = s_power_save && s_flow_control;
   } else {
@@ -976,17 +976,17 @@ static volatile uint32_t s_hcill_ctrl_wakes;
 static volatile uint32_t s_hcill_host_wakes;
 static volatile uint32_t s_hcill_wake_retries;
 static volatile uint32_t s_hcill_false_wakes;
-static volatile RtcTicks s_hcill_ctrl_wake_ticks;
+static volatile uint64_t s_hcill_ctrl_wake_ticks;
 // Last eHCILL messages each way and when the last one passed, for stalls.
 static volatile uint8_t s_hcill_last_rx;
 static volatile uint8_t s_hcill_last_tx;
-static volatile RtcTicks s_hcill_msg_ticks;
+static volatile uint64_t s_hcill_msg_ticks;
 
 //! With s_tx_mutex held.
 static void prv_hcill_send(uint8_t msg) {
   cc2564_send_hcill(msg);
   s_hcill_last_tx = msg;
-  s_hcill_msg_ticks = rtc_get_ticks();
+  s_hcill_msg_ticks = pbl_uptime_ticks();
 }
 
 static void prv_hcill_cts_wake_isr(void) {
@@ -996,7 +996,7 @@ static void prv_hcill_cts_wake_isr(void) {
   cc2564_cts_wake_disable();
   soc_stm32_stop_block();
   s_hcill = HcillCtrlWaking;
-  s_hcill_ctrl_wake_ticks = rtc_get_ticks();
+  s_hcill_ctrl_wake_ticks = pbl_uptime_ticks();
   s_hcill_ctrl_wakes++;
   // Let the controller send its WAKE_UP_IND.
   cc2564_hold_rts(false);
@@ -1011,7 +1011,7 @@ static void prv_hcill_set_awake(void) {
 //! In the HCI task, for an eHCILL message where a packet type would be.
 static void prv_hcill_rx(uint8_t msg) {
   s_hcill_last_rx = msg;
-  s_hcill_msg_ticks = rtc_get_ticks();
+  s_hcill_msg_ticks = pbl_uptime_ticks();
   switch (msg) {
     case HCILL_GO_TO_SLEEP_IND:
       if (s_hcill != HcillAwake) {
@@ -1061,8 +1061,8 @@ static void prv_hcill_rx(uint8_t msg) {
 //! controller waking us (e.g. its RTS settling as it went to sleep). Go back
 //! to sleep.
 static void prv_hcill_check_false_wake(void) {
-  if (s_hcill != HcillCtrlWaking || (rtc_get_ticks() - s_hcill_ctrl_wake_ticks) <
-                                        (HCILL_CTRL_WAKE_TIMEOUT_MS * RTC_TICKS_HZ) / 1000U) {
+  if (s_hcill != HcillCtrlWaking || (pbl_uptime_ticks() - s_hcill_ctrl_wake_ticks) <
+                                        (HCILL_CTRL_WAKE_TIMEOUT_MS * PBL_TICK_HZ) / 1000U) {
     return;
   }
   pbl_mutex_lock(&s_tx_mutex, PBL_FOREVER);
@@ -1151,7 +1151,7 @@ static bool prv_hcill_lock_awake(void) {
 #endif
 
 #ifdef CONFIG_BT_CONTROLLER_CC2564
-static volatile RtcTicks s_last_rx_ticks;
+static volatile uint64_t s_last_rx_ticks;
 static volatile bool s_cc2564_restart_requested;
 static uint32_t s_cc2564_restarts;
 
@@ -1189,7 +1189,7 @@ static void prv_cc2564_restart(void) {
 
   // A writer may be between bytes: wait for it to finish.
   pbl_mutex_lock(&s_tx_mutex, PBL_FOREVER);
-  uart_set_rx_interrupt_enabled(BT_HCI_UART, false);
+  uart_set_rx_interrupt_enabled(BT_HCI_USART, false);
 #ifdef CONFIG_BT_CC2564_SLEEP
   cc2564_cts_wake_disable();
   // Not asleep holds a STOP block and cc2564_boot() takes its own: hand it over.
@@ -1234,7 +1234,7 @@ static void prv_hci_task_main(void *unused) {
   // crashing, since a crash loop would end in the bootloader starting PRF.
   if (da1468x_boot()) {
     prv_uart_start();
-    s_last_activity = rtc_get_ticks();
+    s_last_activity = pbl_uptime_ticks();
     s_power_save = s_flow_control && da1468x_has_wake();
     if (s_power_save) {
       da1468x_wake_irq_init(prv_wake_irq_handler);
@@ -1330,12 +1330,12 @@ static void prv_hci_task_main(void *unused) {
 #endif
       s_rx_tail = (tail + consumed) % RX_RING_SIZE;
 #ifdef CONFIG_BT_CONTROLLER_CC2564
-      s_last_rx_ticks = rtc_get_ticks();
+      s_last_rx_ticks = pbl_uptime_ticks();
 #endif
 
       if (s_rx_paused) {
         s_rx_paused = false;
-        uart_set_rx_interrupt_enabled(BT_HCI_UART, true);
+        uart_set_rx_interrupt_enabled(BT_HCI_USART, true);
 #ifdef CONFIG_BT_CONTROLLER_DA1468X
         da1468x_set_cts(true);
 #endif
@@ -1409,13 +1409,13 @@ static void prv_tx_irq_handler(UARTDevice *dev) {
 
 static void prv_tx_poll_rest(void) {
   pbl_irq_lock();
-  uart_set_tx_interrupt_enabled(BT_HCI_UART_TX, false);
+  uart_set_tx_interrupt_enabled(BT_HCI_USART_TX, false);
   const uint8_t *ptr = s_tx_ptr;
   size_t left = s_tx_left;
   s_tx_left = 0U;
   pbl_irq_unlock();
   while (left-- > 0U) {
-    uart_write_byte(BT_HCI_UART_TX, *ptr++);
+    uart_write_byte(BT_HCI_USART_TX, *ptr++);
   }
   (void)pbl_sem_take(&s_tx_done, PBL_NO_WAIT);
 }
@@ -1427,7 +1427,7 @@ static void prv_write_irq(const uint8_t *data, size_t len) {
   s_tx_ptr = data;
   s_tx_left = len;
   while (s_tx_left > 0U) {
-    uart_set_tx_interrupt_enabled(BT_HCI_UART_TX, true);
+    uart_set_tx_interrupt_enabled(BT_HCI_USART_TX, true);
     if (pbl_sem_take(&s_tx_done, PBL_MSEC(TX_BURST_TIMEOUT_MS)) != 0) {
       // Should not happen; finish by polling rather than lose the bytes.
       prv_tx_poll_rest();
@@ -1473,16 +1473,16 @@ static void prv_write_irq(const uint8_t *data, size_t len) {
 static bool prv_write_byte_bounded(uint8_t byte) {
   const uint32_t spin_start = pbl_cycle_get_32();
   const uint32_t spin_cycles = TX_SPIN_US * (pbl_cycles_per_sec() / 1000000U);
-  while (!uart_is_tx_ready(BT_HCI_UART_TX) && (pbl_cycle_get_32() - spin_start) < spin_cycles) {
+  while (!uart_is_tx_ready(BT_HCI_USART_TX) && (pbl_cycle_get_32() - spin_start) < spin_cycles) {
   }
   // Still busy: the controller holds CTS off, e.g. while it wakes up.
-  for (uint32_t waited_ms = 0U; !uart_is_tx_ready(BT_HCI_UART_TX); waited_ms++) {
+  for (uint32_t waited_ms = 0U; !uart_is_tx_ready(BT_HCI_USART_TX); waited_ms++) {
     if (waited_ms >= TX_STALL_TIMEOUT_MS) {
       return false;
     }
     pbl_thread_sleep(PBL_MSEC(1));
   }
-  uart_write_byte(BT_HCI_UART_TX, byte);
+  uart_write_byte(BT_HCI_USART_TX, byte);
   return true;
 }
 
@@ -1493,8 +1493,8 @@ static void prv_tx_stalled(void) {
   }
   s_controller_state = ControllerStatePending;
   cc2564_report_stall(s_rx_paused, s_evt_waiting);
-  const RtcTicks now = rtc_get_ticks();
-#define MS_SINCE(t) ((unsigned long)(((now - (t)) * 1000U) / RTC_TICKS_HZ))
+  const uint64_t now = pbl_uptime_ticks();
+#define MS_SINCE(t) ((unsigned long)(((now - (t)) * 1000U) / PBL_TICK_HZ))
 #ifdef CONFIG_BT_CC2564_SLEEP
   PBL_LOG_ERR("Stall: hcill %d rx %02x tx %02x %lu ms, rx %lu ms, acl %lu, cmd %04x", (int)s_hcill,
               s_hcill_last_rx, s_hcill_last_tx, MS_SINCE(s_hcill_msg_ticks),
@@ -1509,7 +1509,7 @@ static void prv_tx_stalled(void) {
 }
 
 #ifdef CONFIG_BT_CC2564_SLEEP
-static RtcTicks s_cts_off_ticks;
+static uint64_t s_cts_off_ticks;
 
 //! In the HCI task while awake. An awake controller sends GO_TO_SLEEP_IND
 //! before it holds CTS off for long, so CTS off with nothing received is a
@@ -1520,12 +1520,12 @@ static void prv_check_cts_held(void) {
     s_cts_off_ticks = 0U;
     return;
   }
-  const RtcTicks now = rtc_get_ticks();
+  const uint64_t now = pbl_uptime_ticks();
   if (s_cts_off_ticks == 0U) {
     s_cts_off_ticks = now;
     return;
   }
-  const RtcTicks timeout = (CTS_HELD_TIMEOUT_MS * RTC_TICKS_HZ) / 1000U;
+  const uint64_t timeout = (CTS_HELD_TIMEOUT_MS * PBL_TICK_HZ) / 1000U;
   if ((now - s_cts_off_ticks) < timeout || (now - s_last_rx_ticks) < timeout) {
     return;
   }
@@ -1557,7 +1557,7 @@ static void prv_write(const uint8_t *data, size_t len) {
   }
   pbl_irq_lock();
   s_tx_busy--;
-  s_last_activity = rtc_get_ticks();
+  s_last_activity = pbl_uptime_ticks();
   pbl_irq_unlock();
 #elifdef CONFIG_BT_CONTROLLER_CC2564
   for (size_t i = 0U; i < len; i++) {
@@ -1568,7 +1568,7 @@ static void prv_write(const uint8_t *data, size_t len) {
   }
 #else
   for (size_t i = 0U; i < len; i++) {
-    uart_write_byte(BT_HCI_UART_TX, data[i]);
+    uart_write_byte(BT_HCI_USART_TX, data[i]);
   }
 #endif
 }
@@ -1607,7 +1607,7 @@ void ble_transport_ll_init(void) {
   struct pbl_thread_attr attr = {
     .name = "NimbleHCI",
     .entry = prv_hci_task_main,
-    .prio = PBL_PRIO_IDLE + 3,
+    .prio = CONFIG_BT_HCI_THREAD_PRIO,
     .privileged = true,
     .stack = s_hci_task_stack,
     .stack_size = sizeof(s_hci_task_stack),
@@ -1617,8 +1617,8 @@ void ble_transport_ll_init(void) {
   prv_uart_start();
 #endif
 
-  s_hci_task_handle = pebble_task_create(PebbleTask_BTHCI, &attr);
-  PBL_ASSERTN(s_hci_task_handle);
+  PBL_ASSERTN(pbl_thread_create(&s_hci_thread, &attr) == 0);
+  pebble_task_register(PebbleTask_BTHCI, &s_hci_thread);
 }
 
 bool pbl_bt_hci_uart_wait_ready(uint32_t timeout_ms) {

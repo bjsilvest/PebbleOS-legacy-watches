@@ -78,7 +78,7 @@ elseif(CONFIG_BT_HCI_SF32LB52)
   if(CONFIG_NIMBLE_HCI_SF32LB52_TRACE_LOG)
     pbl_compile_definitions(NIMBLE_HCI_SF32LB52_TRACE NIMBLE_HCI_SF32LB52_TRACE_LOG)
   endif()
-elseif(CONFIG_BT_HCI_UART AND (CONFIG_BT_CONTROLLER_CC2564 OR CONFIG_BT_CONTROLLER_DA1468X))
+elseif(CONFIG_BT_HCI_UART_STM32)
   # The STM32 boards' controllers, on the STM32 USART driver.
   list(APPEND sources transport/hci_uart_legacy.c)
 elseif(CONFIG_BT_HCI_UART)

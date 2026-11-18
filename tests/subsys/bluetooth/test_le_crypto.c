@@ -9,7 +9,7 @@
 #include <clar.h>
 
 // mbedtls's Pebble configuration frees through the kernel heap.
-void kernel_free(void *ptr) {
+void pbl_free(void *ptr) {
   free(ptr);
 }
 

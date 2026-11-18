@@ -33,8 +33,8 @@
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/math.h>
 
-#include <board/board.h>
-#include <stm32f4xx.h>
+#include <pbl/board.h>
+#include <pbl/soc/stm32/regs.h>
 
 // Start failures and stalls belong in the flash log; NimBLE's own logging is too noisy.
 PBL_LOG_MODULE_DECLARE(bt, CONFIG_BT_LOG_LEVEL);
@@ -151,9 +151,9 @@ static bool prv_send(const uint8_t *pkt, size_t len) {
     if (!prv_wait_cts(CTS_TIMEOUT_MS)) {
       return false;
     }
-    uart_write_byte(BT_HCI_UART, pkt[i]);
+    uart_write_byte(BT_HCI_USART, pkt[i]);
   }
-  uart_wait_for_tx_complete(BT_HCI_UART);
+  uart_wait_for_tx_complete(BT_HCI_USART);
   return true;
 }
 
@@ -207,15 +207,15 @@ static void prv_power_cycle(int attempt) {
 }
 
 static void prv_uart_init(void) {
-  uart_init(BT_HCI_UART);
-  uart_set_baud_rate(BT_HCI_UART, BOOT_BAUD);
+  uart_init(BT_HCI_USART);
+  uart_set_baud_rate(BT_HCI_USART, BOOT_BAUD);
   s_evt_len = 0U;
   s_sleep_ind_pending = false;
   s_rx_head = 0U;
   s_rx_tail = 0U;
   (void)pbl_sem_take(&s_rx_sem, PBL_NO_WAIT);
-  uart_set_rx_interrupt_handler(BT_HCI_UART, prv_boot_rx_irq_handler);
-  uart_set_rx_interrupt_enabled(BT_HCI_UART, true);
+  uart_set_rx_interrupt_handler(BT_HCI_USART, prv_boot_rx_irq_handler);
+  uart_set_rx_interrupt_enabled(BT_HCI_USART, true);
 }
 
 static void prv_slow_clock_enable(void) {
@@ -301,7 +301,7 @@ static bool prv_run_bts(void) {
 
     if (opcode == OP_VS_UPDATE_BAUDRATE) {
       // The reply came at the old rate; both sides switch now.
-      uart_set_baud_rate(BT_HCI_UART, CONFIG_BT_CC2564_HCI_BAUD);
+      uart_set_baud_rate(BT_HCI_USART, CONFIG_BT_CC2564_HCI_BAUD);
       pbl_thread_sleep(PBL_MSEC(5));
     }
   }
@@ -369,7 +369,7 @@ bool cc2564_boot(void) {
       continue;
     }
 
-    uart_set_rx_interrupt_enabled(BT_HCI_UART, false);
+    uart_set_rx_interrupt_enabled(BT_HCI_USART, false);
 #ifdef CONFIG_BT_CC2564_SLEEP_NO_STOP
     // Never released: STOP stays off however the transport's eHCILL blocks
     // and releases it.
@@ -380,7 +380,7 @@ bool cc2564_boot(void) {
   }
 
   // Leave the chip off.
-  uart_set_rx_interrupt_enabled(BT_HCI_UART, false);
+  uart_set_rx_interrupt_enabled(BT_HCI_USART, false);
   soc_stm32_stop_release();
   pbl_gpio_set(&BOARD_BT_SHUTDOWN, true);
   PBL_LOG_ERR("CC2564 failed to start: %s", s_status);
@@ -417,8 +417,8 @@ void cc2564_send_hcill(uint8_t msg) {
   if (!cts_ok) {
     usart->CR3 &= ~USART_CR3_CTSE;
   }
-  uart_write_byte(BT_HCI_UART, msg);
-  uart_wait_for_tx_complete(BT_HCI_UART);
+  uart_write_byte(BT_HCI_USART, msg);
+  uart_wait_for_tx_complete(BT_HCI_USART);
   if (!cts_ok) {
     usart->CR3 |= USART_CR3_CTSE;
   }

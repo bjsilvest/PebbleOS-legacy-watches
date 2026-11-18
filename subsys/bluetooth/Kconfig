@@ -76,13 +76,21 @@ config BT_HCI_SF32LB52
 
 config BT_HCI_UART
     bool "H4 over UART"
-    depends on QEMU || SOC_POSIX || SOC_STM32F4
+    depends on QEMU || SOC_POSIX
     help
       Talk H4 HCI to an external controller over the board's BT_HCI_UART.
       Boards with separate RX and TX UARTs also define BT_HCI_UART_TX.
       On QEMU this is the fourth serial port, on native boards the -b
       option; either can be attached to a host controller such as an
       nRF52840 dongle running Zephyr's hci_uart.
+
+config BT_HCI_UART_STM32
+    bool "H4 over an STM32 USART"
+    depends on SOC_STM32F4
+    help
+      Talk H4 HCI to the board's CC2564 or DA1468X controller over the
+      STM32 USART the board names BT_HCI_USART, with the controller's own
+      boot, sleep and recovery.
 
 config BT_HCI_FAKE
     bool "Fake controller"

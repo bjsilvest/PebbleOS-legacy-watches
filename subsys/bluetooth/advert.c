@@ -352,12 +352,12 @@ static uint32_t prv_layout_hash(void) {
 
 void gatt_service_changed_note_update_layout(void) {
   const uint32_t hash = prv_layout_hash();
-  SettingsFile file;
-  if (settings_file_open(&file, SVC_LAYOUT_FILE, SVC_LAYOUT_FILE_SIZE) != S_SUCCESS) {
+  struct pbl_settings_file file = {};
+  if (pbl_settings_open(&file, SVC_LAYOUT_FILE, SVC_LAYOUT_FILE_SIZE) != 0) {
     return;
   }
-  (void)settings_file_set(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY), &hash, sizeof(hash));
-  settings_file_close(&file);
+  (void)pbl_settings_set(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY), &hash, sizeof(hash));
+  pbl_settings_close(&file);
 }
 
 //! True if the phone may hold another attribute layout than ours. Computed once per boot.
@@ -371,12 +371,12 @@ static bool prv_layout_may_have_changed(void) {
 
   uint32_t noted = 0;
   bool have_noted = false;
-  SettingsFile file;
-  if (settings_file_open(&file, SVC_LAYOUT_FILE, SVC_LAYOUT_FILE_SIZE) == S_SUCCESS) {
-    have_noted = settings_file_get(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY), &noted,
-                                   sizeof(noted)) == S_SUCCESS;
-    (void)settings_file_delete(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY));
-    settings_file_close(&file);
+  struct pbl_settings_file file = {};
+  if (pbl_settings_open(&file, SVC_LAYOUT_FILE, SVC_LAYOUT_FILE_SIZE) == 0) {
+    have_noted = pbl_settings_get(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY), &noted,
+                                  sizeof(noted)) == 0;
+    (void)pbl_settings_delete(&file, &SVC_LAYOUT_KEY, sizeof(SVC_LAYOUT_KEY));
+    pbl_settings_close(&file);
   }
 
   s_changed = gatt_service_changed_server_fw_updated() &&

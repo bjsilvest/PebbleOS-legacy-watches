@@ -8,7 +8,7 @@
 #include <pbl/logging/logging.h>
 #include <pbl/services/bluetooth/bluetooth_persistent_storage.h>
 #include <pbl/services/bluetooth/local_addr.h>
-#include <pbl/services/system_task.h>
+#include <pbl/kernel/work.h>
 
 #include <comm/ble/gap_le_connection.h>
 #include <comm/ble/gap_le_device_name.h>
@@ -39,9 +39,9 @@ static void prv_finalize_create_bonding(pbl_bt_bonding_id_t bonding_id,
     // it could not be stored; a re-read of the same name is not stored again,
     // so store it now.
     if (connection->device_name) {
-      struct pbl_bt_addr *name_addr = kernel_zalloc_check(sizeof(*name_addr));
+      struct pbl_bt_addr *name_addr = pbl_zalloc_check(sizeof(*name_addr));
       *name_addr = connection->device.address;
-      system_task_add_callback(pbl_bt_store_device_name_kernelbg_cb, name_addr);
+      pbl_sys_work_call(pbl_bt_store_device_name_kernelbg_cb, name_addr);
     }
 
     gap_le_device_name_request(&connection->device);

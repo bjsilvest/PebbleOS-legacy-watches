@@ -28,7 +28,7 @@ PBL_LOG_MODULE_DEFINE(bt, CONFIG_BT_LOG_LEVEL);
 
 static const uint32_t s_bt_stack_start_stop_timeout_ms = 10000;
 
-#ifdef CONFIG_BT_HCI_UART
+#ifdef CONFIG_BT_HCI_UART_STM32
 // Long enough for the transport to retry booting its controller; the wait
 // feeds the caller's task watchdog.
 #ifdef CONFIG_BT_CONTROLLER_CC2564
@@ -221,7 +221,7 @@ bool pbl_bt_start(struct pbl_bt_config *config) {
     return false;
   }
 
-#ifdef CONFIG_BT_HCI_UART
+#ifdef CONFIG_BT_HCI_UART_STM32
   // A controller that never came up would time the host start out below,
   // which crashes; report the failure instead.
   if (!pbl_bt_hci_uart_wait_ready(BT_HCI_UART_READY_TIMEOUT_MS)) {
