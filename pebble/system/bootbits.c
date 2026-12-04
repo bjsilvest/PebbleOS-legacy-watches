@@ -3,6 +3,7 @@
 
 #include <pbl/board/partitions.h>
 #include <pbl/crc/crc.h>
+#include <pbl/kernel/reboot.h>
 #include <pbl/logging/logging.h>
 #include <pbl/system/rtc_registers.h>
 
@@ -161,5 +162,16 @@ uint32_t boot_bits_get(void) {
 uint32_t boot_version_read(void) {
   return RTC_ReadBackupRegister(BOOTLOADER_VERSION_REGISTER);
 }
+
+#if defined(CONFIG_SOC_STM32F4) && !defined(CONFIG_PMIC)
+// Without a PMIC to cut power, the stock bootloader puts the MCU in standby
+// when it finds this bit after the reset that follows.
+static void prv_power_off(enum pbl_sys_off_mode mode, void *user_data) {
+  boot_bit_set(BOOT_BIT_STANDBY_MODE_REQUESTED);
+}
+
+PBL_SYS_OFF_HANDLER_DEFINE(bootbits_power_off, PBL_SYS_OFF_POWER_OFF, PBL_SYS_OFF_PRIO_DEFAULT,
+                           prv_power_off, nullptr);
+#endif
 
 #endif
