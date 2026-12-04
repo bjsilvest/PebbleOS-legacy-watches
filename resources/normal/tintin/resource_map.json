@@ -24,16 +24,6 @@
     },
     {
       "type": "pdc",
-      "name": "VOICE_MICROPHONE_LARGE",
-      "file": "normal/snowy/images/Pebble_80x80_Microphone.svg",
-      "_comment": [
-        "Built into firmware to ensure that voice API memory contract is not violated",
-        "Ensure that if this is moved to resources, images are allocated up front when",
-        "a dictation session is started"
-      ]
-    },
-    {
-      "type": "pdc",
       "name": "NO_EVENTS_LARGE",
       "file": "normal/base/images/Pebble_80x80_No_events.svg"
     },
@@ -86,11 +76,6 @@
       "type": "pdc",
       "name": "RESULT_UNMUTE_LARGE",
       "file": "normal/tintin/images/Pebble_80x80_Unmute.svg"
-    },
-    {
-      "type": "png",
-      "name": "BATTERY_CHARGING_ICON",
-      "file": "normal/snowy/images/battery_charging_icon.png"
     },
     {
       "type": "pbi",
@@ -446,16 +431,112 @@
       "type": "font",
       "name": "GOTHIC_28_EMOJI",
       "glyphSubset": "normal/silk/emoji_subset.json"
+    },
+    {
+      "name": "END_OF_TIMELINE",
+      "config": "CONFIG_SERVICE_WEATHER",
+      "_comment": "Only the weather app shows it"
+    },
+    {
+      "name": "WEATHER_REPORT_PAPER",
+      "config": "CONFIG_SERVICE_WEATHER",
+      "_comment": "Only the weather app shows it"
+    },
+    {
+      "name": "WORKOUT_APP_END",
+      "omit": true,
+      "_comment": "Nothing shows these on tintin: no code uses them and the timeline icon table does not list them"
+    },
+    {
+      "name": "WORKOUT_APP_MEASURING_HR",
+      "omit": true
+    },
+    {
+      "name": "WORKOUT_APP_HEART",
+      "omit": true
+    },
+    {
+      "name": "OUTGOING_CALL_LARGE",
+      "omit": true
+    },
+    {
+      "name": "RESULT_SHREDDED_SMALL",
+      "omit": true
+    },
+    {
+      "name": "RESULT_SHREDDED_TINY",
+      "omit": true
+    },
+    {
+      "name": "MOON_TINY",
+      "omit": true
+    },
+    {
+      "name": "BATTERY_ICON_CHARGING_LARGE_INVERTED",
+      "omit": true
+    },
+    {
+      "name": "BATTERY_ICON_FULL_LARGE_INVERTED",
+      "omit": true
+    },
+    {
+      "name": "BLACKBERRY_MESSENGER_NOTIFICATION_SMALL",
+      "omit": true
+    },
+    {
+      "name": "ACTION_BAR_ICON_START",
+      "omit": true
+    },
+    {
+      "name": "ACTION_BAR_ICON_PAUSE",
+      "omit": true
+    },
+    {
+      "name": "ACTION_BAR_ICON_TOGGLE",
+      "omit": true
+    },
+    {
+      "name": "ACTION_BAR_ICON_STOP",
+      "omit": true
+    },
+    {
+      "name": "ACTION_BAR_ICON_MORE",
+      "omit": true
     }
   ],
   "files": [
     {
-      "comments": "Kept deflated in the system resources to fit the 256 KiB bank and inflated into this file at boot: what the firmware itself does not need to show its UI (the Gothic text fonts, images and the Bluetooth init script stay in the bank).",
+      "comments": "Kept deflated in the system resources to fit the 256 KiB bank and inflated into this file at boot: what the firmware itself does not need to show its UI (the Gothic text fonts, images and the Bluetooth init script stay in the bank). APP_OVERLAY_* hold the code of the system apps that run from app RAM (CONFIG_APP_OVERLAYS), followed by the resources only those apps use.",
       "name": "sysres",
       "unpack": true,
       "resources": [
         "TIMEZONE_DATABASE",
         "STORED_APP_GOLF",
+        { "name": "APP_OVERLAY_MUSIC", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "APP_OVERLAY_ALARMS", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "APP_OVERLAY_SEND_TEXT", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "APP_OVERLAY_APP_FETCH", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "APP_OVERLAY_WATCHFACES", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "APP_OVERLAY_NOTIFICATIONS", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_IMAGE_NO_MUSIC", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_LARGE_VOLUME_UP", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_LARGE_VOLUME_DOWN", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_LARGE_CASSETTE", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_LARGE_PAUSED", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_ICON_SKIP_FORWARD", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_ICON_SKIP_BACKWARD", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_ICON_REWIND", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_ICON_PLAY", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_ICON_PAUSE", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_ICON_FAST_FORWARD", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_ICON_VOLUME_UP", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_ICON_VOLUME_DOWN", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_ICON_PLAY_PAUSE", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MUSIC_ICON_ELLIPSIS", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "VIBE_SCORE_HAPTIC_FEEDBACK", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "SMART_ALARM_ICON_BLACK", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "MENU_LAYER_GENERIC_WATCHFACE_ICON", "config": "CONFIG_APP_OVERLAYS" },
+        { "name": "APP_OVERLAY_TIMELINE", "config": "CONFIG_APP_OVERLAYS" },
         "GOTHIC_09",
         "GOTHIC_14_EMOJI",
         "GOTHIC_18_EMOJI",
