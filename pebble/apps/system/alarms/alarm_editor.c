@@ -150,8 +150,8 @@ static void prv_time_picker_window_unload(Window *window) {
     if (data->alarm_id == ALARM_INVALID_ID) {
       prv_call_complete_cancelled_if_no_alarm(data);
       time_selection_window_deinit(&data->time_picker_window);
-      i18n_free_all(data);
-      task_free(data);
+      pbl_i18n_free_all(data);
+      app_free(data);
     }
 #endif
     return;

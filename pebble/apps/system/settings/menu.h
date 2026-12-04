@@ -24,7 +24,9 @@ typedef enum {
 #ifdef CONFIG_SERVICE_ACTIVITY
   SettingsMenuItemHealth,
 #endif
+#if defined(CONFIG_DARK_MODE) || defined(CONFIG_PLATFORM_COLOR)
   SettingsMenuItemThemes,
+#endif
   SettingsMenuItemActivity,
   SettingsMenuItemSystem,
   SettingsMenuItem_Count,

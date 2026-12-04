@@ -6,13 +6,15 @@
 #include "resource.h"
 #include "resource_storage_impl.h"
 
+#include <errno.h>
 #include <stdint.h>
 #include <string.h>
 
 #include <pbl/logging/logging.h>
-#include <pbl/services/filesystem/pfs.h>
+#include <pbl/fs/fs.h>
+#include <pbl/fs/pfs.h>
 
-#include <kernel/pbl_malloc.h>
+#include <pbl/kernel/malloc.h>
 #include <uzlib.h>
 
 #define UNPACK_MAGIC       "PBLZ"
@@ -56,20 +58,20 @@ static int prv_read_cb(struct uzlib_uncomp *d) {
 
 //! Whether the file already holds the pack with this content CRC.
 static bool prv_file_is_current(const char *name, const UnpackHeader *hdr) {
-  const int fd = pfs_open(name, OP_FLAG_READ, FILE_TYPE_STATIC, 0);
-  if (fd < 0) {
+  struct pbl_fs_file file;
+  if (pbl_fs_open(&file, name, PBL_FS_O_READ) < 0) {
     return false;
   }
   ResourceManifest manifest = {};
-  const bool current = (pfs_get_file_size(fd) == hdr->pack_length) &&
-                       (pfs_read(fd, &manifest, sizeof(manifest)) == sizeof(manifest)) &&
+  const bool current = (pbl_fs_size(&file) == (off_t)hdr->pack_length) &&
+                       (pbl_fs_read(&file, &manifest, sizeof(manifest)) == sizeof(manifest)) &&
                        (manifest.version.crc == hdr->pack_crc);
-  pfs_close(fd);
+  pbl_fs_close(&file);
   return current;
 }
 
-static bool prv_inflate_into(int fd, uint32_t resource_id, uint32_t length, uint32_t pack_length) {
-  Inflater *inf = kernel_malloc(sizeof(Inflater));
+static bool prv_inflate_into(struct pbl_fs_file *file, uint32_t resource_id, uint32_t length, uint32_t pack_length) {
+  Inflater *inf = pbl_malloc(sizeof(Inflater));
   if (!inf) {
     return false;
   }
@@ -89,14 +91,14 @@ static bool prv_inflate_into(int fd, uint32_t resource_id, uint32_t length, uint
     inf->d.dest_limit = &inf->out[sizeof(inf->out)];
     res = uzlib_uncompress(&inf->d);
     const int n = inf->d.dest - inf->out;
-    if ((res < 0) || (written + n > pack_length) || (pfs_write(fd, inf->out, n) != n)) {
+    if ((res < 0) || (written + n > pack_length) || (pbl_fs_write(file, inf->out, n) != n)) {
       res = -1;
       break;
     }
     written += n;
   } while (res != TINF_DONE);
 
-  kernel_free(inf);
+  pbl_free(inf);
   return (res == TINF_DONE) && (written == pack_length);
 }
 
@@ -119,19 +121,23 @@ static void prv_unpack(const UnpackedResourceFile *file) {
 
   PBL_LOG_INFO("Unpacking resource file %s", name);
   // Overwrite keeps the old version readable until the new one is complete.
-  int fd = pfs_open(name, OP_FLAG_WRITE | OP_FLAG_OVERWRITE, FILE_TYPE_STATIC, hdr.pack_length);
-  if (fd == E_DOES_NOT_EXIST) {
-    fd = pfs_open(name, OP_FLAG_WRITE, FILE_TYPE_STATIC, hdr.pack_length);
+  struct pbl_fs_file out;
+  int ret = pbl_fs_open(&out, name, PBL_FS_O_REPLACE | PBL_FS_O_CREATE);
+  if (ret == 0) {
+    ret = pbl_fs_truncate(&out, hdr.pack_length);
+    if (ret < 0) {
+      pbl_fs_close(&out);
+    }
   }
-  if (fd < 0) {
-    PBL_LOG_ERR("Could not create resource file %s: %d", name, fd);
+  if (ret < 0) {
+    PBL_LOG_ERR("Could not create resource file %s: %d", name, ret);
     return;
   }
-  if (prv_inflate_into(fd, id, length, hdr.pack_length)) {
-    pfs_close(fd);
-  } else {
+  const bool ok = prv_inflate_into(&out, id, length, hdr.pack_length);
+  pbl_fs_close(&out);
+  if (!ok) {
     PBL_LOG_ERR("Unpacking resource file %s failed", name);
-    pfs_close_and_remove(fd);
+    pbl_fs_unlink(name);
   }
 }
 

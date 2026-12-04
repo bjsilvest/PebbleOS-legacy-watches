@@ -11,7 +11,7 @@
 #include <pbl/services/blob_db/pin_db.h>
 #include <pbl/services/clock.h>
 #include <pbl/services/evented_timer.h>
-#include <pbl/services/i18n/i18n.h>
+#include <pbl/i18n/i18n.h>
 #include <pbl/services/time.h>
 #include <pbl/services/timeline/timeline_layout.h>
 #include <pbl/services/timeline/timeline_resources.h>
@@ -23,7 +23,9 @@
 #include <applib/ui/app_window_stack.h>
 #include <applib/ui/menu_cell_layer.h>
 #include <applib/ui/ui.h>
-#include <kernel/pbl_malloc.h>
+#include <applib/app_malloc.h>
+#include <pbl/kernel/malloc.h>
+#include <pbl/kernel/time.h>
 #include <process_management/app_install_manager.h>
 #include <process_management/process_manager.h>
 #include <resource/resource_ids.auto.h>
@@ -97,7 +99,7 @@ static void prv_load_entries(TimelineLiteData *data) {
   Iterator iter;
   TimelineIterState state = {};
   timeline_init(&timeline);
-  const status_t rv = timeline_iter_init(&iter, &state, &timeline, data->direction, rtc_get_time());
+  const status_t rv = timeline_iter_init(&iter, &state, &timeline, data->direction, pbl_realtime());
   if (rv == S_SUCCESS) {
     do {
       prv_fill_entry(&data->entries[data->num_entries++], &state);
@@ -170,7 +172,7 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
                          void *context) {
   TimelineLiteData *data = context;
   if (data->num_entries == 0) {
-    menu_cell_basic_draw(ctx, cell_layer, i18n_get("No events", data), nullptr, nullptr);
+    menu_cell_basic_draw(ctx, cell_layer, pbl_i18n_get("No events", data), nullptr, nullptr);
     return;
   }
 
@@ -192,13 +194,13 @@ static void prv_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
   // "Tomorrow 9:00 AM", or the day alone for all-day pins
   char subtitle[TIME_STRING_REQUIRED_LENGTH * 2];
   size_t len = 0;
-  if (entry->current_day != time_util_get_midnight_of(rtc_get_time())) {
+  if (entry->current_day != time_util_get_midnight_of(pbl_realtime())) {
     clock_get_friendly_date(subtitle, sizeof(subtitle), entry->current_day);
     len = strlen(subtitle);
   }
   if (entry->all_day) {
     if (len == 0) {
-      i18n_get_with_buffer("All day", subtitle, sizeof(subtitle));
+      pbl_i18n_get_with_buffer("All day", subtitle, sizeof(subtitle));
     }
   } else {
     if (len > 0) {
@@ -325,7 +327,7 @@ static void prv_init(void) {
     TimelineItem pin;
     if (pin_db_get(&args->pin_id, &pin) == S_SUCCESS) {
       if (!args->stay_in_list_view) {
-        data->direction = timeline_direction_for_item(&pin, nullptr, rtc_get_time());
+        data->direction = timeline_direction_for_item(&pin, nullptr, pbl_realtime());
         push_card = true;
       }
       timeline_item_free_allocated_buffer(&pin);
@@ -361,7 +363,7 @@ static void prv_init(void) {
         prv_push_card(data, &args->pin_id, data->entries[idx].current_day, false /* animated */);
       }
     } else if (push_card) {
-      prv_push_card(data, &args->pin_id, time_util_get_midnight_of(rtc_get_time()),
+      prv_push_card(data, &args->pin_id, time_util_get_midnight_of(pbl_realtime()),
                     false /* animated */);
     }
   }
@@ -371,7 +373,7 @@ static void prv_deinit(void) {
   evented_timer_cancel(s_data->inactive_timer_id);
   event_service_client_unsubscribe(&s_data->blobdb_event_info);
   timeline_item_free_allocated_buffer(&s_data->card_item);
-  i18n_free_all(s_data);
+  pbl_i18n_free_all(s_data);
   app_free(s_data);
 }
 
@@ -390,7 +392,7 @@ const PebbleProcessMd *timeline_get_app_info() {
           .uuid = TIMELINE_UUID_INIT,
           .visibility = ProcessVisibilityQuickLaunch,
         },
-    .name = i18n_noop("Timeline Future"),
+    .name = pbl_i18n_noop("Timeline Future"),
   };
   return &s_app_md.common;
 }
@@ -405,7 +407,7 @@ const PebbleProcessMd *timeline_past_get_app_info() {
         },
     /// The title of Timeline Past in Quick Launch. If the translation is too long, cut out
     /// Timeline and only translate "Past".
-    .name = i18n_noop("Timeline Past"),
+    .name = pbl_i18n_noop("Timeline Past"),
   };
   return &s_app_md.common;
 }
@@ -418,7 +420,7 @@ const PebbleProcessMd *timeline_full_get_app_info() {
           .uuid = TIMELINE_FULL_UUID_INIT,
           .visibility = ProcessVisibilityShown,
         },
-    .name = i18n_noop("Timeline"),
+    .name = pbl_i18n_noop("Timeline"),
     .icon_resource_id = RESOURCE_ID_DAY_SEPARATOR_TINY,
   };
   return &s_app_md.common;

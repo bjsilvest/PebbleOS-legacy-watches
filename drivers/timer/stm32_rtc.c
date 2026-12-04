@@ -27,6 +27,9 @@ static_assert(LSE_HZ % PBL_TICK_HZ == 0U, "the tick rate must divide the LSE");
 
 static uint32_t s_offset;
 
+#ifndef CONFIG_RTC_STM32F2
+// The F2 has no sub-second register: its fast-mode calendar counts ticks (rtc/stm32f2.c).
+
 static uint32_t prv_bcd(uint32_t v) {
   return ((v >> 4) * 10U) + (v & 0xfU);
 }
@@ -64,6 +67,8 @@ uint32_t stm32_rtc_counter_raw(void) {
 
   return (uint32_t)(seconds * PBL_TICK_HZ) + sub;
 }
+
+#endif
 
 void stm32_rtc_counter_moved(uint32_t before, uint32_t after) {
   s_offset += before - after;

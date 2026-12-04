@@ -10,6 +10,8 @@
 #include <process_state/app_state/app_state.h>
 #include <syscall/syscall.h>
 
+#ifdef CONFIG_DARK_MODE
+
 static void prv_handle_dark_mode_change(PebbleEvent *e, void *context) {
   DarkModeServiceState *state = app_state_get_dark_mode_service_state();
   if (state->handler) {
@@ -47,3 +49,19 @@ void dark_mode_service_state_init(DarkModeServiceState *state) {
     },
   };
 }
+
+#else
+
+// No dark mode: apps only ever see light mode.
+
+void dark_mode_service_subscribe(DarkModeHandler handler) {
+}
+
+void dark_mode_service_unsubscribe(void) {
+}
+
+bool dark_mode_service_peek(void) {
+  return false;
+}
+
+#endif

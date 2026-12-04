@@ -218,7 +218,7 @@ PBL_SYSCALL(bool, sys_font_get_language_font, (VAL, uint32_t, base_resource_id),
   pbl_mutex_lock(&s_language_fonts_mutex, PBL_FOREVER);
   const bool current = s_language_pack_changes[slot] == changes && s_language_fonts[slot];
   if (current && font.loaded && !prv_find_language_font(s_language_fonts[slot], index)) {
-    LanguageFonts *grown = kernel_realloc(
+    LanguageFonts *grown = pbl_realloc(
         s_language_fonts[slot],
         sizeof(LanguageFonts) + (s_language_fonts[slot]->count + 1) * sizeof(LanguageFont));
     // Out of memory: hand the font out uncached and look it up again next time

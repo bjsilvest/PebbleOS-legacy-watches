@@ -19,7 +19,7 @@
 #include <applib/ui/ui.h>
 #include <apps/system/launcher/launcher.h>
 #include <kernel/events.h>
-#include <kernel/pbl_malloc.h>
+#include <pbl/kernel/malloc.h>
 #include <process_management/app_manager.h>
 #include <process_management/app_menu_data_source.h>
 #include <process_state/app_state/app_state.h>
@@ -46,7 +46,7 @@ typedef struct LauncherMenuPersistedData {
   int scroll_offset_y;
   int menu_index_row;
   bool valid;
-  RtcTicks leave_time;
+  uint64_t leave_time;
 } LauncherMenuPersistedData;
 
 static LauncherMenuPersistedData s_launcher_menu_persisted_data;
@@ -239,7 +239,7 @@ static void prv_window_unload(Window *window) {
     .valid = true,
     .scroll_offset_y = scroll_layer_get_content_offset(&data->menu_layer.scroll_layer).y,
     .menu_index_row = menu_layer_get_selected_index(&data->menu_layer).row,
-    .leave_time = rtc_get_ticks(),
+    .leave_time = pbl_uptime_ticks(),
   };
 
   menu_layer_deinit(&data->menu_layer);
@@ -266,7 +266,7 @@ static void prv_push_window(void) {
 static void prv_main(void) {
   const LauncherMenuArgs *args = app_manager_get_task_context()->args;
   if (args && args->reset_scroll &&
-      (s_launcher_menu_persisted_data.leave_time + RETURN_TIMEOUT_TICKS) <= rtc_get_ticks()) {
+      (s_launcher_menu_persisted_data.leave_time + RETURN_TIMEOUT_TICKS) <= pbl_uptime_ticks()) {
     s_launcher_menu_persisted_data.valid = false;
   }
 

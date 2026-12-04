@@ -13,7 +13,7 @@
 
 #include <pbl/drivers/display/sharp_ls013b7dh01_stm32.h>
 #include <pbl/drivers/gpio/stm32.h>
-#include <pbl/services/regular_timer.h>
+#include <pbl/kernel/work.h>
 #include <pbl/util/bitops.h>
 
 #include <pbl/board.h>
@@ -76,11 +76,16 @@ static void prv_spi_write(const uint8_t *buf, size_t len) {
 }
 
 // The panel needs its VCOM inverted regularly, or a DC bias builds up.
-static void prv_pulse_vcom(void *data) {
+static void prv_pulse_vcom(struct pbl_work *work);
+static PBL_DELAYED_WORK_DEFINE(s_vcom_work, prv_pulse_vcom);
+
+// EXTCOMIN: one pulse a second
+static void prv_pulse_vcom(struct pbl_work *work) {
   pbl_gpio_set(&BOARD_CONFIG_DISPLAY.extcomin, true);
   // At least 1 us high
   pbl_busy_wait_us(2);
   pbl_gpio_set(&BOARD_CONFIG_DISPLAY.extcomin, false);
+  pbl_delayed_work_schedule_next(&s_vcom_work, pbl_ms_to_ticks(1000));
 }
 
 static int prv_init(const struct pbl_display *disp) {
@@ -110,8 +115,7 @@ static int prv_init(const struct pbl_display *disp) {
 
   if (pbl_gpio_is_connected(&BOARD_CONFIG_DISPLAY.extcomin)) {
     pbl_gpio_configure(&BOARD_CONFIG_DISPLAY.extcomin, PBL_GPIO_OUTPUT_INACTIVE);
-    static RegularTimerInfo s_vcom_timer = {.cb = prv_pulse_vcom};
-    regular_timer_add_seconds_callback(&s_vcom_timer);
+    pbl_delayed_work_schedule(&pbl_sys_workq_high, &s_vcom_work, PBL_MSEC(1000));
   }
 
   return 0;

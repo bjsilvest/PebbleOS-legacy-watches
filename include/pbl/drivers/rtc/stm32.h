@@ -7,7 +7,7 @@
 
 #include <pbl/drivers/rtc.h>
 
-/** @brief The STM32F4 calendar RTC. */
+/** @brief The STM32F4 calendar RTC, or the STM32F2 one in fast mode. */
 extern const struct pbl_rtc pbl_rtc_stm32;
 
 #define STM32_RTC (&pbl_rtc_stm32)
@@ -23,6 +23,9 @@ uint32_t stm32_rtc_counter_raw(void);
 
 //! The calendar was set: keep the clock source where it was.
 void stm32_rtc_counter_moved(uint32_t before, uint32_t after);
+
+//! Route the wakeup timer to its EXTI line and interrupt.
+void stm32_rtc_wakeup_init(void);
 /** @endcond */
 
 /** @brief Longest wakeup delay, in microseconds. */

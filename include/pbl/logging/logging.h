@@ -597,7 +597,17 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
  * @param fmt printf-style format, a string literal.
  * @param ... Format arguments.
  */
+#ifdef CONFIG_LOG_BACKEND_UART
 #define PBL_LOG_FAULT(fmt, ...) pbl_log_fault(__FILE_NAME__, __LINE__, fmt, ##__VA_ARGS__)
+#else
+// Only the UART backend prints fault messages: without it they go nowhere.
+#define PBL_LOG_FAULT(fmt, ...)                                    \
+  do {                                                             \
+    if (0) {                                                       \
+      pbl_log_fault(__FILE_NAME__, __LINE__, fmt, ##__VA_ARGS__); \
+    }                                                              \
+  } while (0)
+#endif
 
 // Level-named sync macros
 /**

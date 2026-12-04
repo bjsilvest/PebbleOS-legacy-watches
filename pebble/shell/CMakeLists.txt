@@ -33,6 +33,9 @@ add_dependencies(pbl_generated_headers pbl_app_registry)
 
 file(GLOB sources CONFIGURE_DEPENDS *.c)
 file(GLOB_RECURSE shell_sources CONFIGURE_DEPENDS ${shell}/*.c)
+if(NOT CONFIG_DARK_MODE)
+  list(FILTER shell_sources EXCLUDE REGEX "/dark_mode_updater\\.c$")
+endif()
 
 pbl_library()
 pbl_library_sources(${sources} ${shell_sources})

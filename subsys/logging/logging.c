@@ -271,6 +271,7 @@ void kernel_pbl_log_app(LogBinaryMessage *log_message, const uint8_t *app_uuid) 
 
 void kernel_pbl_log_from_fault_handler(const char *src_filename, uint16_t src_line_number,
                                        const char *message) {
+#ifdef CONFIG_LOG_BACKEND_UART
   const struct pbl_log_msg msg = {
     .file = src_filename,
     .text = message,
@@ -281,6 +282,7 @@ void kernel_pbl_log_from_fault_handler(const char *src_filename, uint16_t src_li
   };
 
   prv_dispatch(&msg, true);
+#endif
 }
 
 void pbl_log_fault(const char *src_filename, int src_line_number, const char *fmt, ...) {

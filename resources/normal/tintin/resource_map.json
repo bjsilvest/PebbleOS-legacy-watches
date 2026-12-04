@@ -43,9 +43,9 @@
       "file": "normal/base/images/Pebble_80x80_Alarm_clock_static.svg"
     },
     {
-      "type": "raw",
+      "type": "pdc",
       "name": "BATTERY_ICON_CHARGING_LARGE",
-      "file": "normal/snowy/images/animated_pdcs/Pebble_80x80_Battery_currently_charging.pdc"
+      "file": "normal/snowy/images/Pebble_80x80_Battery_currently_charging.svg"
     },
     {
       "type": "pdc",

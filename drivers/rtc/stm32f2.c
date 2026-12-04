@@ -10,45 +10,34 @@
 //! (84 s). The wall clock is a time and counter value saved in backup
 //! registers, which the bootloader and PRF read and write the same way.
 //!
-//! Kernel ticks still come from the kernel tick; the fast calendar measures
-//! STOP mode and the wakeup timer, which runs off RTCCLK and not the
-//! calendar, wakes the MCU from it.
+//! The counter, with its wraps added up, is also the system clock source
+//! (drivers/timer/stm32_rtc.c), which reads it far more often than every
+//! 84 s: STOP mode lasts 3.5 s at most. The wakeup timer, backup registers
+//! and STOP resync are the F4 driver's (stm32.c).
 
-#include <inttypes.h>
-#include <stdio.h>
+#include <errno.h>
 
 #include <pbl/drivers/rtc.h>
+#include <pbl/drivers/rtc/stm32.h>
 #include <pbl/kernel/irq.h>
-#include <pbl/kernel/sched.h>
-#include <pbl/kernel/time.h>
-#include <pbl/logging/logging.h>
-#include <pbl/services/regular_timer.h>
+#include <pbl/kernel/types.h>
 #include <pbl/services/time.h>
+#include <pbl/system/rtc_registers.h>
 
-#include <stm32f4xx.h>
-#include <pbl/kernel/assert.h>
-#include <pbl/kernel/fatal.h>
-#include <system/rtc_registers.h>
-
-PBL_LOG_MODULE_DEFINE(driver_rtc, CONFIG_DRIVER_RTC_LOG_LEVEL);
+#include <pbl/soc/stm32/regs.h>
 
 #define RTC_ASYNC_PRESCALER 7
 #define RTC_SYNC_PRESCALER  3
 //! Calendar "seconds" per real second in fast mode
-#define HW_TICKS_HZ 1024u
+#define HW_TICKS_HZ 1024U
 static_assert(32768 / ((RTC_ASYNC_PRESCALER + 1) * (RTC_SYNC_PRESCALER + 1)) == HW_TICKS_HZ,
               "fast mode prescalers");
+static_assert(HW_TICKS_HZ == PBL_TICK_HZ, "the clock source counts fast mode ticks");
 
 //! The time of day counter wraps after a "day" of fast seconds.
 #define TICKS_IN_AN_INTERVAL (60 * 60 * 24)
 //! How often the wall clock is saved to the backup registers.
 #define SAVE_TIME_FREQUENCY (30 * HW_TICKS_HZ)
-
-// EXTI line the RTC wakeup timer is wired to.
-#define EXTI_LINE_RTC_WAKEUP (1U << 22)
-
-// Wakeup counter clock, RTCCLK / 2: up to 4 s, longer than any STOP.
-#define RTC_WAKEUP_HZ (32768 / 2)
 
 typedef uint32_t RtcIntervalTicks;
 
@@ -60,15 +49,12 @@ static int64_t s_time_tick_base;
 static RtcIntervalTicks s_last_ticks;
 static uint64_t s_coarse_ticks = 1;
 
-static uint64_t s_alarm_set_ticks;
-static bool s_alarm_initialized;
-
-static uint8_t prv_bcd_to_byte(uint8_t value) {
+static uint8_t prv_bcd_to_byte(uint32_t value) {
   return (uint8_t)(((value >> 4) * 10) + (value & 0x0f));
 }
 
 static RtcIntervalTicks prv_get_interval_ticks(void) {
-  const uint32_t tr = RTC->TR;
+  const uint32_t tr = STM32_RTC_REGS->TR;
   const uint8_t hours = prv_bcd_to_byte((tr & (RTC_TR_HT | RTC_TR_HU)) >> 16);
   const uint8_t minutes = prv_bcd_to_byte((tr & (RTC_TR_MNT | RTC_TR_MNU)) >> 8);
   const uint8_t seconds = prv_bcd_to_byte(tr & (RTC_TR_ST | RTC_TR_SU));
@@ -123,16 +109,22 @@ static uint64_t prv_hw_ticks(void) {
   return ticks;
 }
 
-void rtc_init(void) {
+void stm32_rtc_start(void) {
+  static bool s_started;
+
+  if (s_started) {
+    return;
+  }
+  s_started = true;
+
   RCC->APB1ENR |= RCC_APB1ENR_PWREN;
   PWR->CR |= PWR_CR_DBP;
 
   // The stock bootloader starts the LSE and puts the RTC in fast mode on
   // every boot; only do it here if it did not.
-  const uint32_t prer = RTC->PRER;
+  const uint32_t prer = STM32_RTC_REGS->PRER;
   if (!(RCC->BDCR & RCC_BDCR_RTCEN) || ((prer >> 16) & 0x7f) != RTC_ASYNC_PRESCALER ||
       (prer & 0x7fff) != RTC_SYNC_PRESCALER) {
-    PBL_LOG_WRN("RTC not in fast mode, setting it up");
     RCC_LSEConfig(RCC_LSE_ON);
     while (!(RCC->BDCR & RCC_BDCR_LSERDY)) {
     }
@@ -161,109 +153,44 @@ void rtc_init(void) {
   s_last_ticks = 0;
   prv_save_exact(TICKS_IN_AN_INTERVAL - (HW_TICKS_HZ - (before % HW_TICKS_HZ)),
                  prv_ticks_to_time(s_coarse_ticks));
+
+  stm32_rtc_wakeup_init();
 }
 
-void rtc_calibrate_frequency(uint32_t frequency) {
-  // The factory RTC calibration lives in the factory registry, not read yet.
+uint32_t stm32_rtc_counter_raw(void) {
+  return (uint32_t)prv_hw_ticks();
 }
 
-static void prv_resync_timer_callback(void *data) {
-  // The counter wraps every 84 s; read it well within that to see every wrap.
-  prv_hw_ticks();
-}
-
-void rtc_init_timers(void) {
-  static RegularTimerInfo s_resync_timer = {.cb = prv_resync_timer_callback};
-  regular_timer_add_multisecond_callback(&s_resync_timer, 30);
-}
-
-RtcTicks rtc_get_ticks(void) {
-  static pbl_tick_t s_last_kernel_ticks;
-  static RtcTicks s_wraps;
-
+static int prv_get_time(const struct pbl_rtc *rtc, time_t *out) {
+  (void)rtc;
   pbl_irq_lock();
-  const pbl_tick_t ticks = pbl_uptime_ticks();
-  if (ticks < s_last_kernel_ticks) {
-    s_wraps += (RtcTicks)1 << 32;
-  }
-  s_last_kernel_ticks = ticks;
-  const RtcTicks ret = s_wraps + ticks;
+  *out = prv_ticks_to_time(prv_get_hw_ticks());
   pbl_irq_unlock();
-
-  return ret;
+  return 0;
 }
 
-void rtc_set_time(time_t time) {
+static int prv_set_time(const struct pbl_rtc *rtc, time_t time) {
+  (void)rtc;
+  // The calendar is not touched: the clock source keeps counting.
   pbl_irq_lock();
   s_time_base = time;
   s_time_tick_base = (int64_t)prv_get_hw_ticks();
   prv_save((RtcIntervalTicks)((uint64_t)s_time_tick_base - s_coarse_ticks));
   pbl_irq_unlock();
+  return 0;
 }
 
-void rtc_set_time_tm(struct pbl_tm *time_tm) {
-  rtc_set_time(pbl_mktime(time_tm));
+static int prv_init(const struct pbl_device *dev) {
+  (void)dev;
+  stm32_rtc_start();
+  return 0;
 }
 
-void rtc_get_time_ms(time_t *out_seconds, uint16_t *out_ms) {
-  pbl_irq_lock();
-  const int64_t since_base = (int64_t)prv_get_hw_ticks() - s_time_tick_base;
-  const time_t base = s_time_base;
-  pbl_irq_unlock();
+static const struct pbl_rtc_ops s_ops = {
+  .get_time = prv_get_time,
+  .set_time = prv_set_time,
+};
 
-  *out_seconds = base + (time_t)(since_base / HW_TICKS_HZ);
-  *out_ms = (uint16_t)(((since_base % HW_TICKS_HZ) * 1000) / HW_TICKS_HZ);
-}
-
-// Wakeup alarm, to leave STOP mode
-///////////////////////////////////////////////////////////////////////////////
-
-static void prv_rtc_wkup_irq_handler(void) {
-  if (RTC_GetITStatus(RTC_IT_WUT) != RESET) {
-    RTC_WakeUpCmd(DISABLE);
-    RTC_ClearITPendingBit(RTC_IT_WUT);
-  }
-  EXTI->PR = EXTI_LINE_RTC_WAKEUP;
-}
-
-PBL_IRQ_CONNECT(RTC_WKUP, 14, prv_rtc_wkup_irq_handler, , 0);
-
-void rtc_alarm_init(void) {
-  RTC_ITConfig(RTC_IT_WUT, DISABLE);
-  RTC_WakeUpCmd(DISABLE);
-  RTC_WakeUpClockConfig(RTC_WakeUpClock_RTCCLK_Div2);
-
-  EXTI->RTSR |= EXTI_LINE_RTC_WAKEUP;
-  EXTI->FTSR &= ~EXTI_LINE_RTC_WAKEUP;
-  EXTI->IMR |= EXTI_LINE_RTC_WAKEUP;
-  pbl_irq_enable(PBL_IRQN(RTC_WKUP));
-
-  s_alarm_initialized = true;
-}
-
-void rtc_alarm_set(RtcTicks num_ticks) {
-  PBL_ASSERTN(s_alarm_initialized);
-
-  // The first WUTF comes (WUT + 1) wakeup clock cycles after WUTE.
-  uint32_t wakeup_counter = (uint32_t)((num_ticks * RTC_WAKEUP_HZ) / RTC_TICKS_HZ) - 1;
-  PBL_ASSERTN(wakeup_counter < 65536);
-
-  RTC_ITConfig(RTC_IT_WUT, DISABLE);
-  RTC_WakeUpCmd(DISABLE);
-  RTC_SetWakeUpCounter(wakeup_counter);
-  RTC_ClearFlag(RTC_FLAG_WUTF);
-  EXTI->PR = EXTI_LINE_RTC_WAKEUP;
-  RTC_ClearITPendingBit(RTC_IT_WUT);
-  s_alarm_set_ticks = prv_hw_ticks();
-  RTC_WakeUpCmd(ENABLE);
-  RTC_ITConfig(RTC_IT_WUT, ENABLE);
-}
-
-RtcTicks rtc_alarm_get_elapsed_ticks(void) {
-  const uint64_t elapsed = prv_hw_ticks() - s_alarm_set_ticks;
-  return (elapsed * RTC_TICKS_HZ) / HW_TICKS_HZ;
-}
-
-bool rtc_alarm_is_initialized(void) {
-  return s_alarm_initialized;
-}
+PBL_DEVICE_STATE_DEFINE(pbl_rtc_stm32);
+const struct pbl_rtc pbl_rtc_stm32 = PBL_RTC_INIT(pbl_rtc_stm32, "rtc", prv_init, &s_ops);
+PBL_DEVICE_REGISTER(pbl_rtc_stm32, &pbl_rtc_stm32.dev);

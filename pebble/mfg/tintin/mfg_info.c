@@ -12,7 +12,7 @@
 #include <pbl/kernel/compiler.h>
 #include <pbl/logging/logging.h>
 
-#include <flash_region/flash_region.h>
+#include <pbl/board/partitions.h>
 #include <mfg/mfg_info.h>
 
 // The stock registry: copies of 10 records start on 4 KiB boundaries, the
@@ -40,17 +40,17 @@ static uint32_t prv_get_uint32(const char *key) {
   const size_t key_len = strlen(key);
   const uint32_t size = sizeof(REGISTRY_ACTIVE_HEADER) + REGISTRY_NUM_RECORDS *
                         sizeof(RegistryRecord);
-  for (uint32_t addr = FLASH_REGION_MFG_INFO_BEGIN; addr + size <= FLASH_REGION_MFG_INFO_END;
+  for (uint32_t addr = PART_MFG_INFO_OFFSET; addr + size <= (PART_MFG_INFO_OFFSET + PART_MFG_INFO_SIZE);
        addr += REGISTRY_STRIDE) {
     uint8_t header[sizeof(REGISTRY_ACTIVE_HEADER)];
-    flash_read_bytes(header, addr, sizeof(header));
+    pbl_flash_read(FLASH, addr, header, sizeof(header));
     if (memcmp(header, REGISTRY_ACTIVE_HEADER, sizeof(header)) != 0) {
       continue;
     }
     for (int i = 0; i < REGISTRY_NUM_RECORDS; i++) {
       RegistryRecord rec;
-      flash_read_bytes((uint8_t *)&rec,
-                       addr + sizeof(header) + (uint32_t)i * sizeof(RegistryRecord), sizeof(rec));
+      pbl_flash_read(FLASH, addr + sizeof(header) + (uint32_t)i * sizeof(RegistryRecord), &rec,
+                     sizeof(rec));
       static const uint8_t system_uuid[5] = {};
       if (rec.active == 1 && rec.key_length == key_len && rec.value_length == 4 &&
           memcmp(rec.key, key, key_len) == 0 &&

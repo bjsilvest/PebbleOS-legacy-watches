@@ -277,7 +277,7 @@ static void prv_notify_os(uint16_t conn_handle, GATTServiceDiscoveryContext *con
                                prv_on_svc_chgd_subscribe, ctx);
     if (ret != 0) {
       PBL_LOG_ERR("Failed to subscribe to service changed: %d", ret);
-      kernel_free(ctx);
+      pbl_free(ctx);
     }
   }
 

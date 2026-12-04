@@ -14,39 +14,16 @@
 #include <pbl/drivers/i2c.h>
 #include <pbl/services/imu/units.h>
 
+#include "../board_stm32.h"
+
 #define BT_VENDOR_ID   0x0154
 #define BT_VENDOR_NAME "Pebble Technology"
-
-static const BoardConfig BOARD_CONFIG = {
-#if defined(CONFIG_BOARD_TINTIN_BB2)
-  .ambient_light_dark_threshold = 3000,
-#elif defined(CONFIG_BOARD_TINTIN_V1_5)
-  .ambient_light_dark_threshold = 3120,
-#elif defined(CONFIG_BOARD_TINTIN_V2_0)
-  .ambient_light_dark_threshold = 3200,
-#else
-  .ambient_light_dark_threshold = 3180,
-#endif
-  .ambient_k_delta_threshold = 96,
-#ifdef CONFIG_BOARD_TINTIN_V2_0
-  .backlight_on_percent = 100,
-#else
-  .backlight_on_percent = 25,
-#endif
-};
 
 // Pressed buttons pull their line to the common line (PA0), which the board
 // drives low; the lines have external pull-ups.
 static const struct pbl_gpio BOARD_BUTTON_COM = PBL_GPIO(STM32_GPIOA, 0, 0);
 
 static const BoardConfigPower BOARD_CONFIG_POWER = {
-#if defined(CONFIG_BOARD_TINTIN_BB2)
-  .low_power_threshold = 5,
-#elif defined(CONFIG_BOARD_TINTIN_V2_0)
-  .low_power_threshold = 6,
-#else
-  .low_power_threshold = 3,
-#endif
 #ifndef CONFIG_BOARD_TINTIN_EV2_4
   .vusb_stat = PBL_GPIO(STM32_GPIOC, 13, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_PULL_UP),
   .chg_fast = PBL_GPIO(STM32_GPIOB, 6, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_OPEN_DRAIN),
@@ -54,7 +31,6 @@ static const BoardConfigPower BOARD_CONFIG_POWER = {
 #else
   .vusb_stat = PBL_GPIO(STM32_GPIOC, 12, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_PULL_UP),
 #endif
-  .battery_capacity_hours = 144,
   .chg_stat = PBL_GPIO(STM32_GPIOH, 1, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_PULL_UP),
   // 750k over 470k, with the stock driver's allowance for leakage
   .vbat_adc_channel = ADC_Channel_10,
@@ -108,14 +84,12 @@ static const BoardConfigNorSpi BOARD_CONFIG_NOR_SPI = {
 // MCO1 on PA8 outputs the LSE, the CC2564's 32 kHz slow clock.
 static const struct pbl_gpio BOARD_MCO1 = PBL_GPIO(STM32_GPIOA, 8, 0);
 
-extern const struct pbl_uart *const DBG_UART;
-
 // LIS3DH on I2C1 (PB8 SCL, PB7 SDA)
 extern const struct pbl_i2c_dev *const I2C_LIS3DH;
 
-#ifdef CONFIG_BT_HCI_UART
+#ifdef CONFIG_BT_HCI_UART_STM32
 // CC2564A HCI: USART1 with hardware flow control.
-extern UARTDevice *const BT_HCI_UART;
+extern UARTDevice *const BT_HCI_USART;
 #define BOARD_BT_HCI_USART USART1
 
 // nSHUTDOWN: active (low) keeps the controller off.

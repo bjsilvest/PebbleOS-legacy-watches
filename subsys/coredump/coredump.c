@@ -93,6 +93,10 @@ void pbl_coredump__log(const char *msg) {
 }
 
 void pbl_coredump__log_int(const char *msg, uint32_t value, int base) {
+#ifndef CONFIG_LOG_BACKEND_UART
+  // Fault messages only go to the UART backend.
+  return;
+#endif
   char buffer[64];
 
   strncpy(buffer, msg, sizeof(buffer) - 12);

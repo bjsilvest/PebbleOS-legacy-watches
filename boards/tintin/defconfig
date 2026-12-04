@@ -6,53 +6,31 @@ CONFIG_SOC_STM32F205=y
 
 CONFIG_PLATFORM_APLITE=y
 
-CONFIG_SCREEN_COLOR_DEPTH_BITS_1=y
-
 # 496 KiB for the whole firmware
 CONFIG_LTO=y
 
-CONFIG_FLASH=y
 CONFIG_FLASH_N25Q=y
 CONFIG_FLASH_LAYOUT_TINTIN=y
 
 CONFIG_GPIO=y
-CONFIG_RNG=y
-
-CONFIG_OTP=y
-
-CONFIG_RTC=y
 
 CONFIG_UART=y
 
 CONFIG_EXTI=y
 CONFIG_INPUT_STM32_KEYS=y
 
-CONFIG_DISPLAY=y
-
-CONFIG_TEMPERATURE=y
-
 CONFIG_WATCHDOG=y
 
-CONFIG_BATTERY=y
 CONFIG_BATTERY_GPIO_ADC=y
 
-CONFIG_PWM=y
-
-CONFIG_VIBE=y
 CONFIG_VIBE_GPIO=y
 
-CONFIG_BACKLIGHT=y
-CONFIG_BACKLIGHT_PWM=y
+CONFIG_ALS_STM32_ADC=y
+CONFIG_ALS_THRESHOLD_LOCAL=y
 
-CONFIG_AMBIENT_LIGHT=y
-CONFIG_AMBIENT_LIGHT_STM32_ADC=y
-CONFIG_AMBIENT_LIGHT_THRESHOLD_LOCAL=y
-
-# What the original Pebble never had, or has no room for: Health, weather,
-# timeline Quick View, the debug shell, the Sports app, and the Bluetooth
-# bring-up rows under Information.
-CONFIG_SERVICE_ACTIVITY=n
-CONFIG_SERVICE_WEATHER=n
+# No room for timeline Quick View, the debug shell, the Sports app or the
+# Bluetooth bring-up rows under Information (Health and weather: see
+# pebble/boards/tintin_normal.conf).
 CONFIG_TIMELINE_PEEK=n
 
 # The animated timeline does not fit; a plain list opens the same pin cards.
@@ -60,12 +38,11 @@ CONFIG_TIMELINE_LITE=y
 CONFIG_APP_SPORTS=n
 CONFIG_SHELL=n
 CONFIG_DEBUGGER_AWARE=n
-CONFIG_PULSE_EVERYWHERE=n
 CONFIG_BT_CONTROLLER_DIAGNOSTICS=n
 
 # TI CC2564A on USART1. Its 24 KB init script stays unmodified in the
 # system resources (third_party/ti_bt_sp/bluetooth_init_cc2564_2.14.bts).
-CONFIG_BT_HCI_UART=y
+CONFIG_BT_HCI_UART_STM32=y
 CONFIG_BT_CONTROLLER_CC2564=y
 CONFIG_BT_CC2564_BTS_RESOURCE=y
 CONFIG_NIMBLE_BLE_TRANSPORT_ISO_COUNT=0
@@ -103,7 +80,6 @@ CONFIG_NIMBLE_BLE_SM_LVL=0
 CONFIG_I2C=y
 CONFIG_REGULATOR_GPIO=y
 
-CONFIG_ACCEL=y
 CONFIG_ACCEL_LIS3DH=y
 
 CONFIG_MAG=y
@@ -115,22 +91,18 @@ CONFIG_RESOURCES_LARGE_FONTS=n
 # Same glyphs in less space.
 CONFIG_RESOURCES_COMPACT_FONTS=y
 
-# 24 task timers are in use once booted and a Pebble Steel peaked at 33 in
-# an hour of use (192 on the bigger watches); give the rest back to the
-# kernel heap.
-CONFIG_TASK_TIMER_POOL_SIZE=64
-
 # Thread stacks sized for the bigger watches, measured on a Pebble Steel
-# (deepest use: HCI 752 B including controller boot, new_timer 488 B,
-# watchdog 304 B). The kernel heap gets the difference.
-CONFIG_BT_HCI_UART_STACK_SIZE=1536
-CONFIG_SERVICE_NEW_TIMER_STACK_SIZE=1024
+# (deepest use: HCI 752 B including controller boot, watchdog 304 B). The
+# kernel heap gets the difference.
+CONFIG_BT_HCI_THREAD_STACK_SIZE=1536
 CONFIG_TASK_WDT_THREAD_STACK_SIZE=1024
 
 # Room for the GATT client (ANCS, AMS, device names) and core dumps in 496 KiB:
 # errors only in the log, and whole-program LTO.
 CONFIG_DEFAULT_LOG_LEVEL_ERROR=y
-CONFIG_CORE_DUMP=y
+CONFIG_COREDUMP=y
+# No serial console (also drops UART logs, serial screenshots and PP over serial).
+CONFIG_CONSOLE=n
 CONFIG_LTO_WHOLE_PROGRAM=y
 CONFIG_MERGE_ALL_CONSTANTS=y
 CONFIG_SIZE_INLINING=y
@@ -143,7 +115,7 @@ CONFIG_COMPRESSED_DATA=y
 CONFIG_LOG_FROM_FAULT_HANDLER=n
 
 # RAM is the scarce resource here: smaller buffers than the larger boards.
-CONFIG_ADVANCED_LOGGING_BUFFER_SIZE=600
+CONFIG_LOG_BACKEND_FLASH_BUFFER_SIZE=600
 CONFIG_SERVICE_ACCEL_MANAGER_MIN_BUFFER_SAMPLES=100
 # A transfer's third chunk buffer left the 17.6 KB kernel heap without room
 # for Bluetooth packets and notifications.

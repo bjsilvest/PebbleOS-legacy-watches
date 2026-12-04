@@ -48,4 +48,12 @@ config LIBC_PICOLIBC_FROM_SOURCE
       meson, skipping any pre-built copy the toolchain ships. Useful when
       hacking on picolibc itself or changing its build options.
 
+config LIBC_SMALL_STRING
+    bool "Small memcpy, memmove and memset"
+    depends on CPU_CORTEX_M
+    help
+      Use compact C memcpy, memmove and memset (word loops when aligned)
+      instead of the C library's speed-optimized ones. About 0.4 KB
+      smaller; large copies run slower.
+
 endmenu

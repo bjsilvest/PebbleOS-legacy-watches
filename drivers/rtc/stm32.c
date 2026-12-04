@@ -31,6 +31,20 @@
 // Wakeup counter clock, RTCCLK / 2: up to 4 s.
 #define WAKEUP_HZ (LSE_HZ / 2U)
 
+void stm32_rtc_wakeup_init(void) {
+  RTC_ITConfig(RTC_IT_WUT, DISABLE);
+  RTC_WakeUpCmd(DISABLE);
+  RTC_WakeUpClockConfig(RTC_WakeUpClock_RTCCLK_Div2);
+
+  EXTI->RTSR |= EXTI_LINE_RTC_WAKEUP;
+  EXTI->FTSR &= ~EXTI_LINE_RTC_WAKEUP;
+  EXTI->IMR |= EXTI_LINE_RTC_WAKEUP;
+  pbl_irq_enable(PBL_IRQN(RTC_WKUP));
+}
+
+#ifndef CONFIG_RTC_STM32F2
+// The F2 runs the calendar in fast mode instead: see stm32f2.c.
+
 static void prv_lse_start(void) {
   // The LSE normally keeps running through standby to keep the RTC ticking;
   // it only stops if the MCU loses power completely.
@@ -46,17 +60,6 @@ static void prv_lse_start(void) {
     }
     pbl_busy_wait_us(1000);
   }
-}
-
-static void prv_wakeup_init(void) {
-  RTC_ITConfig(RTC_IT_WUT, DISABLE);
-  RTC_WakeUpCmd(DISABLE);
-  RTC_WakeUpClockConfig(RTC_WakeUpClock_RTCCLK_Div2);
-
-  EXTI->RTSR |= EXTI_LINE_RTC_WAKEUP;
-  EXTI->FTSR &= ~EXTI_LINE_RTC_WAKEUP;
-  EXTI->IMR |= EXTI_LINE_RTC_WAKEUP;
-  pbl_irq_enable(PBL_IRQN(RTC_WKUP));
 }
 
 void stm32_rtc_start(void) {
@@ -91,7 +94,7 @@ void stm32_rtc_start(void) {
   }
 
   RTC_WaitForSynchro();
-  prv_wakeup_init();
+  stm32_rtc_wakeup_init();
 }
 
 // Calendar
@@ -195,6 +198,8 @@ static const struct pbl_rtc_ops s_ops = {
 PBL_DEVICE_STATE_DEFINE(pbl_rtc_stm32);
 const struct pbl_rtc pbl_rtc_stm32 = PBL_RTC_INIT(pbl_rtc_stm32, "rtc", prv_init, &s_ops);
 PBL_DEVICE_REGISTER(pbl_rtc_stm32, &pbl_rtc_stm32.dev);
+
+#endif
 
 // Backup registers
 ///////////////////////////////////////////////////////////////////////////////

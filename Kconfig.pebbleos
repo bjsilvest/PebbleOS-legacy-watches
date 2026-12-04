@@ -55,7 +55,7 @@ config COMPRESSED_DATA
 config COMPRESSED_DATA_RESERVE
     int "Flash reserved for the deflated data"
     depends on COMPRESSED_DATA
-    default 1088
+    default 1280
     help
       The build fails if the deflated data outgrows it.
 

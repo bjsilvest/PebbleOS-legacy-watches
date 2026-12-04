@@ -54,3 +54,25 @@ config BT_CC2564_SLEEP
 # already paired, in either firmware.
 config SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
     default y
+
+# Raw ADC levels: the phototransistor has no lux calibration.
+config SERVICE_LIGHT_DARK_THRESHOLD
+    default 3000 if BOARD_TINTIN_BB2
+    default 3120 if BOARD_TINTIN_V1_5
+    default 3200 if BOARD_TINTIN_V2_0
+    default 3180
+
+config SERVICE_LIGHT_DARK_THRESHOLD_DELTA
+    default 96
+
+config SERVICE_LIGHT_BACKLIGHT_ON_PERCENT
+    default 100 if BOARD_TINTIN_V2_0
+    default 25
+
+config SERVICE_BATTERY_LOW_POWER_PERCENT
+    default 5 if BOARD_TINTIN_BB2
+    default 6 if BOARD_TINTIN_V2_0
+    default 3
+
+config SERVICE_BATTERY_CAPACITY_HOURS
+    default 144

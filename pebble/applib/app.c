@@ -132,6 +132,7 @@ static void prv_app_button_up_handler(PebbleEvent *e, void *context) {
       &app_state_get_click_manager()->recognizers[e->button.button_id]);
 }
 
+#ifdef CONFIG_DARK_MODE
 // Redraws the visible window so anything resolving theme colors while drawing picks up the new
 // mode. Colors a window captured earlier need to be re-applied by its owner.
 static void prv_app_dark_mode_change_handler(PebbleEvent *e, void *context) {
@@ -140,6 +141,7 @@ static void prv_app_dark_mode_change_handler(PebbleEvent *e, void *context) {
     layer_mark_dirty(&window->layer);
   }
 }
+#endif
 
 // this handler is called via the legacy2_status_bar_change_event and
 // will update the status bar once a minute for non-fullscreen legacy2 apps
@@ -194,7 +196,9 @@ static PBL_NOINLINE void prv_handle_deinit_event(void) {
   event_service_client_unsubscribe(&events_info->will_focus_event);
   event_service_client_unsubscribe(&events_info->button_down_event);
   event_service_client_unsubscribe(&events_info->button_up_event);
+#ifdef CONFIG_DARK_MODE
   event_service_client_unsubscribe(&events_info->dark_mode_change_event);
+#endif
   prv_legacy2_status_bar_timer_unsubscribe(); // a no-op on sdk3+ applications
   WindowStack *app_window_stack = app_state_get_window_stack();
   window_stack_lock_push(app_window_stack);
@@ -240,6 +244,7 @@ void app_event_loop_common(void) {
   event_service_client_subscribe(&events_info->will_focus_event);
   event_service_client_subscribe(&events_info->button_down_event);
   event_service_client_subscribe(&events_info->button_up_event);
+#ifdef CONFIG_DARK_MODE
   if (system_theme_is_system_ui()) {
     // Third party apps keep the SDK default colors, so they have nothing to redraw
     events_info->dark_mode_change_event = (EventServiceInfo){
@@ -248,6 +253,7 @@ void app_event_loop_common(void) {
     };
     event_service_client_subscribe(&events_info->dark_mode_change_event);
   }
+#endif
   prv_legacy2_status_bar_timer_subscribe(); // a no-op on sdk3+ applications
 
   event_loop_upkeep();

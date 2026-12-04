@@ -88,6 +88,7 @@ PBL_SYSCALL(bool, system_theme_is_system_ui) {
   return prv_is_system_app();
 }
 
+#ifdef CONFIG_DARK_MODE
 //! Effective dark mode, kept up to date by the dark mode updater
 static bool s_dark_mode;
 
@@ -102,6 +103,7 @@ PBL_SYSCALL(bool, system_theme_is_dark_mode) {
 PBL_SYSCALL(bool, sys_dark_mode_is_active) {
   return s_dark_mode;
 }
+#endif
 
 GColor system_theme_get_bg_color(void) {
   return system_theme_is_dark_mode() ? GColorBlack : GColorWhite;

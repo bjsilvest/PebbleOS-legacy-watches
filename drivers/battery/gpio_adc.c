@@ -11,24 +11,22 @@
 #include <pbl/drivers/battery.h>
 #include <pbl/drivers/exti.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/new_timer/new_timer.h>
-#include <pbl/services/system_task.h>
+#include <pbl/kernel/work.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 #include <kernel/events.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/fatal.h>
 
 #define USB_CONN_DEBOUNCE_MS 400
 
-static TimerID s_debounce_timer = TIMER_INVALID_ID;
 static bool s_debounced_usb_connected;
 
 static bool prv_usb_connected_raw(void) {
   return pbl_gpio_get(&BOARD_CONFIG_POWER.vusb_stat) == 1;
 }
 
-static void prv_debounce_callback(void *data) {
+static void prv_debounce_callback(struct pbl_work *work) {
   s_debounced_usb_connected = prv_usb_connected_raw();
 
   if (!s_debounced_usb_connected) {
@@ -46,17 +44,17 @@ static void prv_debounce_callback(void *data) {
   event_put(&event);
 }
 
+static PBL_DELAYED_WORK_DEFINE(s_debounce_work, prv_debounce_callback);
+
 static void prv_start_debounce(void *data) {
-  new_timer_start(s_debounce_timer, USB_CONN_DEBOUNCE_MS, prv_debounce_callback, nullptr, 0);
+  pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_debounce_work, PBL_MSEC(USB_CONN_DEBOUNCE_MS));
 }
 
 static void prv_vusb_interrupt_handler(void) {
-  system_task_add_callback_from_isr(prv_start_debounce, nullptr);
+  pbl_sys_work_call_from_isr(prv_start_debounce, nullptr);
 }
 
 void battery_init(void) {
-  s_debounce_timer = new_timer_create();
-
   pbl_gpio_configure(&BOARD_CONFIG_POWER.vusb_stat, PBL_GPIO_INPUT);
   pbl_gpio_configure(&BOARD_CONFIG_POWER.chg_stat, PBL_GPIO_INPUT);
   if (pbl_gpio_is_connected(&BOARD_CONFIG_POWER.chg_fast)) {

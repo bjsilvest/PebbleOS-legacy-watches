@@ -149,6 +149,16 @@ config ORIENTATION_MANAGER
       Settings. Independent of CONFIG_SERVICE_ORIENTATION_MANAGER,
       which controls whether the underlying service is built.
 
+config DARK_MODE
+    bool "Dark mode"
+    default y
+    help
+      Dark system UI, on demand or on a schedule (Settings > Themes), and
+      the dark mode service for apps. Without it the service's calls do
+      nothing and report light mode, and on black and white watches the
+      Themes settings page goes too. Apps lose 44 bytes of runtime RAM
+      with it, more than aplite has left.
+
 config MODDABLE_XS
     bool "Moddable XS JavaScript engine"
     depends on USERSPACE && !RECOVERY_FW

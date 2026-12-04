@@ -28,6 +28,13 @@ config LOG_BACKEND_FLASH
 
 if LOG_BACKEND_FLASH
 
+config LOG_BACKEND_FLASH_BUFFER_SIZE
+    int "Buffer size"
+    default 1200
+    help
+      RAM that collects log lines until they are written to flash. Hashed
+      lines are 30-80 bytes, so 1200 holds 15-40 of them.
+
 backend = FLASH
 backend-str = Flash
 source "subsys/logging/Kconfig.template.backend_level"

@@ -21,12 +21,13 @@
 #include <pbl/drivers/rtc.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/new_timer/new_timer.h>
+#include <pbl/kernel/time.h>
+#include <pbl/kernel/work.h>
 #include <pbl/util/math.h>
 #include <pbl/util/misc.h>
 #include <pbl/util/size.h>
 
-#include <board/board.h>
+#include <pbl/board.h>
 
 PBL_LOG_MODULE_DEFINE(driver_accel_lis3dh, CONFIG_DRIVER_IMU_LOG_LEVEL);
 
@@ -42,7 +43,7 @@ static void prv_work_cb(void *data) {
 
 //! Run driver work on the timer task, with the device lock held
 static void prv_queue_work_from_isr(void (*work)(void)) {
-  new_timer_add_work_callback_from_isr(prv_work_cb, (void *)work);
+  pbl_sys_work_call_high_from_isr(prv_work_cb, (void *)work);
 }
 
 #define REG_WHO_AM_I    0x0fU
@@ -127,10 +128,7 @@ static bool prv_read(uint8_t reg, uint8_t *data, uint32_t len) {
 }
 
 static uint64_t prv_now_us(void) {
-  time_t s;
-  uint16_t ms;
-  rtc_get_time_ms(&s, &ms);
-  return ((uint64_t)s * 1000U + ms) * 1000U;
+  return pbl_realtime_ms() * 1000U;
 }
 
 static ExtiConfig prv_exti(int i) {
