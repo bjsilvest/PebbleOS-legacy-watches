@@ -20,8 +20,13 @@ extern const struct pbl_rtc pbl_rtc_stm32;
 //! with any other set-up, which the RTC keeps across resets.
 #define STM32_RTC_PREDIV_A 127U
 #define STM32_RTC_PREDIV_S 255U
+#ifdef CONFIG_RTC_STM32F2
+//! Rate of the clock source: the F2 fast-mode calendar "seconds" (rtc/stm32f2.c).
+#define STM32_RTC_COUNTER_HZ 1024U
+#else
 //! Rate of the clock source: the sub-second steps.
 #define STM32_RTC_COUNTER_HZ (STM32_RTC_PREDIV_S + 1U)
+#endif
 
 //! Start the LSE and the RTC, with the stock prescalers.
 void stm32_rtc_start(void);

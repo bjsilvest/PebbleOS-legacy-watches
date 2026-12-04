@@ -32,7 +32,7 @@
 #define HW_TICKS_HZ 1024U
 static_assert(32768 / ((RTC_ASYNC_PRESCALER + 1) * (RTC_SYNC_PRESCALER + 1)) == HW_TICKS_HZ,
               "fast mode prescalers");
-static_assert(HW_TICKS_HZ == PBL_TICK_HZ, "the clock source counts fast mode ticks");
+static_assert(HW_TICKS_HZ == STM32_RTC_COUNTER_HZ, "the clock source counts fast mode ticks");
 
 //! The time of day counter wraps after a "day" of fast seconds.
 #define TICKS_IN_AN_INTERVAL (60 * 60 * 24)
