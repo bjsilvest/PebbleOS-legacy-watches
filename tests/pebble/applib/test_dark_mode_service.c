@@ -36,6 +36,17 @@ bool sys_dark_mode_is_active(void) {
   return s_is_dark;
 }
 
+static bool s_is_system_ui;
+static int s_redraws;
+
+bool system_theme_is_system_ui(void) {
+  return s_is_system_ui;
+}
+
+void app_handle_dark_mode_change(void) {
+  s_redraws++;
+}
+
 // Handler bookkeeping
 //////////////////////////////////////////
 static int s_calls;
@@ -59,6 +70,8 @@ void test_dark_mode_service__initialize(void) {
   s_is_dark = false;
   s_calls = 0;
   s_last_is_dark = false;
+  s_is_system_ui = false;
+  s_redraws = 0;
   dark_mode_service_state_init(&s_state);
 }
 
@@ -105,6 +118,44 @@ void test_dark_mode_service__subscribe_twice_replaces_the_handler(void) {
   s_is_dark = true;
   prv_put_event();
   cl_assert_equal_i(s_calls, 1);
+}
+
+void test_dark_mode_service__third_party_apps_are_not_redrawn(void) {
+  dark_mode_service_subscribe(prv_handler);
+  prv_put_event();
+  cl_assert_equal_i(s_redraws, 0);
+  cl_assert_equal_i(s_calls, 1);
+}
+
+void test_dark_mode_service__system_ui_redraws_and_calls_the_handler(void) {
+  s_is_system_ui = true;
+  dark_mode_service_follow_system_theme();
+  prv_put_event();
+  cl_assert_equal_i(s_redraws, 1);
+  cl_assert_equal_i(s_calls, 0);
+
+  // The app's handler shares the subscription
+  dark_mode_service_subscribe(prv_handler);
+  prv_put_event();
+  cl_assert_equal_i(s_redraws, 2);
+  cl_assert_equal_i(s_calls, 1);
+
+  // Unsubscribing the handler keeps the redraw
+  dark_mode_service_unsubscribe();
+  cl_assert_equal_i(s_unsubscribe_count, 0);
+  prv_put_event();
+  cl_assert_equal_i(s_redraws, 3);
+  cl_assert_equal_i(s_calls, 1);
+}
+
+void test_dark_mode_service__deinit_unsubscribes(void) {
+  s_is_system_ui = true;
+  dark_mode_service_follow_system_theme();
+  dark_mode_service_subscribe(prv_handler);
+  dark_mode_service_deinit();
+  cl_assert_equal_i(s_unsubscribe_count, 1);
+  cl_assert_equal_p(s_subscribed_info, nullptr);
+  cl_assert_equal_p(s_state.handler, nullptr);
 }
 
 void test_dark_mode_service__subscribe_null_unsubscribes(void) {

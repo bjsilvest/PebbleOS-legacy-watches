@@ -7,6 +7,7 @@
 #include <pbl/mcu/fpu.h>
 #include <pbl/profiler/profiler.h>
 
+#include <applib/dark_mode_service_private.h>
 #include <applib/ui/app_window_stack.h>
 #include <applib/ui/layer.h>
 #include <applib/ui/window_private.h>
@@ -135,7 +136,7 @@ static void prv_app_button_up_handler(PebbleEvent *e, void *context) {
 #ifdef CONFIG_DARK_MODE
 // Redraws the visible window so anything resolving theme colors while drawing picks up the new
 // mode. Colors a window captured earlier need to be re-applied by its owner.
-static void prv_app_dark_mode_change_handler(PebbleEvent *e, void *context) {
+void app_handle_dark_mode_change(void) {
   Window *window = app_window_stack_get_top_window();
   if (window) {
     layer_mark_dirty(&window->layer);
@@ -197,7 +198,7 @@ static PBL_NOINLINE void prv_handle_deinit_event(void) {
   event_service_client_unsubscribe(&events_info->button_down_event);
   event_service_client_unsubscribe(&events_info->button_up_event);
 #ifdef CONFIG_DARK_MODE
-  event_service_client_unsubscribe(&events_info->dark_mode_change_event);
+  dark_mode_service_deinit();
 #endif
   prv_legacy2_status_bar_timer_unsubscribe(); // a no-op on sdk3+ applications
   WindowStack *app_window_stack = app_state_get_window_stack();
@@ -247,11 +248,7 @@ void app_event_loop_common(void) {
 #ifdef CONFIG_DARK_MODE
   if (system_theme_is_system_ui()) {
     // Third party apps keep the SDK default colors, so they have nothing to redraw
-    events_info->dark_mode_change_event = (EventServiceInfo){
-      .type = PEBBLE_DARK_MODE_CHANGE_EVENT,
-      .handler = prv_app_dark_mode_change_handler,
-    };
-    event_service_client_subscribe(&events_info->dark_mode_change_event);
+    dark_mode_service_follow_system_theme();
   }
 #endif
   prv_legacy2_status_bar_timer_subscribe(); // a no-op on sdk3+ applications

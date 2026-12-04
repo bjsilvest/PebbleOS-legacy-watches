@@ -156,8 +156,8 @@ config DARK_MODE
       Dark system UI, on demand or on a schedule (Settings > Themes), and
       the dark mode service for apps. Without it the service's calls do
       nothing and report light mode, and on black and white watches the
-      Themes settings page goes too. Apps lose 44 bytes of runtime RAM
-      with it, more than aplite has left.
+      Themes settings page goes too. Apps lose 24 bytes of runtime RAM
+      with it.
 
 config MODDABLE_XS
     bool "Moddable XS JavaScript engine"
