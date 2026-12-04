@@ -12,6 +12,9 @@
 #include <pbl/drivers/battery.h>
 #include <pbl/drivers/exti.h>
 #include <pbl/drivers/pmic.h>
+#include <pbl/kernel/irq.h>
+#include <pbl/kernel/reboot.h>
+#include <pbl/kernel/sched.h>
 #include <pbl/drivers/pmic/max14690.h>
 #include <pbl/kernel/mutex.h>
 #include <pbl/logging/logging.h>
@@ -229,6 +232,20 @@ int pmic_power_off(void) {
   }
   return -EIO;
 }
+
+// Standby keeps the backup domain (RTC) powered; a button press wakes the watch.
+static void prv_sys_power_off(enum pbl_sys_off_mode mode, void *user_data) {
+  // I2C transfers need the scheduler
+  if (pbl_in_isr() || pbl_irq_is_locked() || !pbl_kernel_is_running()) {
+    return;
+  }
+
+  int ret = pmic_power_off();
+  PBL_LOG_ERR("Could not power off (%d), resetting", ret);
+}
+
+PBL_SYS_OFF_HANDLER_DEFINE(max14690_power_off, PBL_SYS_OFF_POWER_OFF, PBL_SYS_OFF_PRIO_DEFAULT,
+                           prv_sys_power_off, nullptr);
 
 static void prv_set_mon_config_register(uint8_t value) {
   prv_write_register(PmicRegisters_MON_CFG, value);
