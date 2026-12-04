@@ -96,6 +96,13 @@ CONFIG_RESOURCES_COMPACT_FONTS=y
 # kernel heap gets the difference.
 CONFIG_BT_HCI_THREAD_STACK_SIZE=1536
 CONFIG_TASK_WDT_THREAD_STACK_SIZE=1024
+# The 4.47 kernel threads, measured in 8 core dumps from a Pebble Classic on
+# 4.47 (deepest use: main 2000 B, system work queue 1064 B, high priority
+# work queue 316 B). The defaults of 4096, 4096 and 1380 B cost the kernel
+# heap 3 KB, and it ran out.
+CONFIG_KERNEL_MAIN_STACK_SIZE=3072
+CONFIG_KERNEL_SYS_WORKQ_STACK_SIZE=2560
+CONFIG_KERNEL_SYS_WORKQ_HIGH_STACK_SIZE=768
 
 # Room for the GATT client (ANCS, AMS, device names) and core dumps in 496 KiB:
 # errors only in the log, and whole-program LTO.
