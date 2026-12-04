@@ -18,6 +18,7 @@
 #include <applib/ui/dialogs/simple_dialog.h>
 #include <applib/ui/layer.h>
 #include <applib/ui/progress_layer.h>
+#include <shell/system_theme.h>
 #include <applib/ui/text_layer.h>
 #include <applib/ui/window_private.h>
 #include <kernel/event_loop.h>
@@ -216,8 +217,8 @@ static void prv_window_load_handler(Window *window) {
   TextLayer *percent_done_text_layer = &data->percent_done_text_layer;
   text_layer_init_with_parameters(
       percent_done_text_layer, &GRect(0, y_offset_text, window->layer.bounds.size.w, 30),
-      data->percent_done_text_buffer, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD), GColorBlack,
-      GColorClear, GTextAlignmentCenter, GTextOverflowModeTrailingEllipsis);
+      data->percent_done_text_buffer, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+      system_theme_get_fg_color(), GColorClear, GTextAlignmentCenter, GTextOverflowModeTrailingEllipsis);
   layer_add_child(&window->layer, &percent_done_text_layer->layer);
 
   data->timer = app_timer_register(UPDATE_FREQ_MS, prv_refresh_progress, data);
@@ -231,7 +232,9 @@ static void prv_progress_ui_window_push(void) {
   window_init(window, WINDOW_NAME("Progress UI App"));
   window_set_user_data(window, data);
   window_set_overrides_back_button(window, true);
-  window_set_background_color(window, PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite));
+  // Follows the theme like the progress bar: light gray (dark gray in dark mode) on color, the
+  // theme background on black and white, where a fixed white one hid the bar's white fill.
+  window_set_background_color_follows_theme(window, true);
   window_set_window_handlers(window, &(WindowHandlers){
                                        .load = prv_window_load_handler,
                                        .unload = prv_window_unload_handler,
