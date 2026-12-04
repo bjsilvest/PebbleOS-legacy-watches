@@ -42,6 +42,11 @@ function(pbl_resources)
 
   get_property(dynamic GLOBAL PROPERTY PBL_DYNAMIC_RESOURCES)
 
+  set(compact_table "")
+  if(CONFIG_RESOURCES_COMPACT_TABLE)
+    set(compact_table --compact-table)
+  endif()
+
   # The timezone database is built straight into a resource.
   if(NOT ARG_BUILTIN_ONLY)
     set(tzdata ${PROJECT_BINARY_DIR}/resources/normal/base/tzdata/tzdata.bin.reso)
@@ -94,14 +99,14 @@ function(pbl_resources)
     add_custom_command(
       OUTPUT ${pbpack}
       COMMAND ${PBL_TOOLCHAIN_ENV} ${PYTHON_EXECUTABLE} ${PBL_RESOURCES_PY} pbpack
-              --ball ${ball} --output ${pbpack} --system
+              --ball ${ball} --output ${pbpack} --system ${compact_table}
       DEPENDS ${ball} ${PBL_RESOURCES_PY}
       WORKING_DIRECTORY ${PBL_BASE}
       COMMENT "Packing system resources"
       VERBATIM
     )
     set(PBL_PBPACK ${pbpack} PARENT_SCOPE)
-    set(version_header_args --pbpack ${pbpack})
+    set(version_header_args --pbpack ${pbpack} ${compact_table})
     set(version_header_depends ${pbpack})
   else()
     set(PBL_PBPACK "" PARENT_SCOPE)

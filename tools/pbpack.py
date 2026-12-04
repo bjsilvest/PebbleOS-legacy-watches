@@ -95,12 +95,14 @@ class ResourcePack:
         return b"".join(serialized_content)
 
     @classmethod
-    def deserialize(cls, f_in, is_system=True):
-        resource_pack = cls(is_system)
+    def deserialize(cls, f_in, is_system=True, compact=False):
+        resource_pack = cls(is_system, compact)
 
         # Parse manifest:
         manifest_data = f_in.read(cls.MANIFEST_SIZE_BYTES)
         (num_files, crc, timestamp) = struct.unpack(cls.MANIFEST_FMT, manifest_data)
+        if compact:
+            resource_pack._set_table_size(num_files)
         resource_pack.num_files = num_files
         resource_pack.crc = crc
         resource_pack.timestamp = timestamp
@@ -166,11 +168,20 @@ class ResourcePack:
 
         return resource_pack
 
+    def _set_table_size(self, table_size):
+        self.table_size = table_size
+        self.content_start = (
+            self.MANIFEST_SIZE_BYTES + self.table_size * self.TABLE_ENTRY_SIZE_BYTES
+        )
+
     def finalize(self):
         """
         Take all the resources that have been added using add_resource and finalize the pack. Once
         a pack is finalized no more resources may be added.
         """
+
+        if self.compact and len(self.table_entries) <= self.table_size:
+            self._set_table_size(len(self.table_entries))
 
         if len(self.table_entries) > self.table_size:
             raise RuntimeError(
@@ -249,11 +260,11 @@ class ResourcePack:
                 f"  {i:d}: Offset {entry.offset:d} Length {entry.length:d} CRC 0x{entry.crc:x}"
             )
 
-    def __init__(self, is_system):
-        self.table_size = 768 if is_system else 256
-        self.content_start = (
-            self.MANIFEST_SIZE_BYTES + self.table_size * self.TABLE_ENTRY_SIZE_BYTES
-        )
+    def __init__(self, is_system, compact=False):
+        # A compact table holds exactly the pack's entries
+        # (CONFIG_RESOURCES_COMPACT_TABLE).
+        self.compact = compact
+        self._set_table_size(768 if is_system else 256)
 
         # Note that we never actually set the timestamp in newly generated pbpacks. The timestamp
         # field in the manifest is unused in practice and we'll probably reuse that field for
@@ -287,10 +298,16 @@ if __name__ == "__main__":
         action="store_true",
         help="Indicate this pbpack is an app pbpack",
     )
+    parser.add_argument(
+        "--compact-table",
+        default=False,
+        action="store_true",
+        help="Indicate the pbpack's table holds only its entries",
+    )
 
     args = parser.parse_args()
 
     with open(args.pbpack_path, "rb") as f:
-        pack = ResourcePack.deserialize(f, is_system=not args.app)
+        pack = ResourcePack.deserialize(f, not args.app, args.compact_table)
 
     pack.dump()

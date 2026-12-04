@@ -11,6 +11,7 @@
 #include <pbl/drivers/flash.h>
 #include <pbl/logging/logging.h>
 #include <pbl/services/process_management/app_storage.h>
+#include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
 #include <resource/resource_version.auto.h>
@@ -83,8 +84,25 @@ const SystemResourceBank *resource_storage_flash_get_unused_bank(void) {
   return &s_resource_banks[unused_bank_index];
 }
 
+#ifdef CONFIG_RESOURCES_COMPACT_TABLE
+//! The table holds as many entries as the bank's manifest counts. Cached for the bank it was read
+//! from: the scan at init checks each bank in turn.
+static int s_table_bank = -1;
+static uint32_t s_table_entries;
+#endif
+
 static uint32_t resource_storage_system_bank_metadata_size(ResourceStoreEntry *entry) {
+#ifdef CONFIG_RESOURCES_COMPACT_TABLE
+  if (s_table_bank != (int)s_active_bank) {
+    ResourceManifest manifest = {};
+    pbl_flash_read(FLASH, BANK.begin, &manifest, sizeof(manifest));
+    s_table_entries = MIN(manifest.num_resources, (uint32_t)MAX_RESOURCES_FOR_SYSTEM_STORE);
+    s_table_bank = (int)s_active_bank;
+  }
+  return MANIFEST_SIZE + s_table_entries * TABLE_ENTRY_SIZE;
+#else
   return SYSTEM_STORE_METADATA_BYTES;
+#endif
 }
 
 static uint32_t resource_storage_system_bank_get_crc(ResourceStoreEntry *entry, uint32_t num_bytes,
@@ -147,6 +165,9 @@ static const uint8_t *resource_storage_system_bank_readonly_bytes(ResourceStoreE
 static void resource_storage_system_bank_clear(ResourceStoreEntry *entry) {
   uint8_t buffer[MANIFEST_SIZE] = {};
   pbl_flash_write(FLASH, BANK.begin, buffer, MANIFEST_SIZE);
+#ifdef CONFIG_RESOURCES_COMPACT_TABLE
+  s_table_bank = -1;
+#endif
 }
 
 bool resource_storage_system_bank_check(ResAppNum app_num, uint32_t resource_id,

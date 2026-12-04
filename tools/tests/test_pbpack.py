@@ -102,6 +102,29 @@ class TestResourcePack(unittest.TestCase):
         )
         self.assertEqual(len(after_pack.table_entries), 3)
 
+    def test_compact_table(self):
+        pack = ResourcePack(True, compact=True)
+        pack.add_resource(b"asdf")
+        pack.add_resource(b"xyz")
+        pack.add_resource(b"asdf")
+
+        with tempfile.NamedTemporaryFile(delete=False) as f:
+            filename = f.name
+            pack.serialize(f)
+        try:
+            # The table holds the three entries and nothing more
+            manifest_and_table = ResourcePack.MANIFEST_SIZE_BYTES + 3 * 16
+            self.assertEqual(os.path.getsize(filename), manifest_and_table + len(b"asdfxyz"))
+            with open(filename, "rb") as f:
+                after_pack = ResourcePack.deserialize(f, True, compact=True)
+            self.assertEqual(len(after_pack.table_entries), 3)
+            self.assertEqual(
+                after_pack.contents[after_pack.table_entries[2].content_index], b"asdf"
+            )
+            self.assertEqual(after_pack.crc, pack.crc)
+        finally:
+            os.remove(filename)
+
     def _test_deserialize_serialize_pack(self, pack, is_system):
         """
         Serialize a given pack object to a file and then assert that if we deserialize and

@@ -79,19 +79,45 @@ def order_resource_objects(resos, resource_id_mapping=None):
 # firmware inflates it into the file (fw/resource/resource_unpack.c).
 UNPACK_MAGIC = b"PBLZ"
 UNPACK_HEADER = struct.Struct("<4sII")  # magic, pack length, pack content CRC
-UNPACK_WINDOW_BITS = 12  # the firmware inflates with a 4 KiB window
+# The firmware inflates with a 4 KiB window, or deflate's full 32 KiB one
+# with CONFIG_RESOURCES_UNPACK_APP_RAM.
+UNPACK_WINDOW_BITS = 12
+UNPACK_APP_RAM_WINDOW_BITS = 15
 
 
 def unpack_resource_name(file_name):
     return f"{file_name.upper()}_PACKED"
 
 
-def _deflate(data):
-    c = zlib.compressobj(9, zlib.DEFLATED, -UNPACK_WINDOW_BITS)
+def _deflate(data, window_bits):
+    if window_bits == 15:
+        try:
+            from zopfli import zopfli
+        except ImportError:
+            pass
+        else:
+            # zlib framing: a 2 byte header and the Adler-32 at the end
+            packed = zopfli.compress(data, numiterations=15, blocksplitting=1, gzip_mode=0)
+            raw = packed[2:-4]
+            if zlib.decompress(raw, -window_bits) != data:
+                raise RuntimeError("zopfli round trip failed")
+            return raw
+    c = zlib.compressobj(9, zlib.DEFLATED, -window_bits)
     return c.compress(data) + c.flush()
 
 
-def _add_unpacked_files(resos, files):
+def _unpacked_file_blob(group, window_bits):
+    """The deflated resource pack of an unpacked file's resources."""
+    pack = ResourcePack(is_system=False)
+    for reso in group:
+        pack.add_resource(reso.data)
+    out = io.BytesIO()
+    crc = pack.serialize(out)
+    packed = out.getvalue()
+    return UNPACK_HEADER.pack(UNPACK_MAGIC, len(packed), crc) + _deflate(packed, window_bits)
+
+
+def _add_unpacked_files(resos, files, window_bits):
     """Move each unpacked file's resources to the end of the pbpack resources,
     in the order the file lists them (the file store needs contiguous ids),
     followed by the deflated pack of the file."""
@@ -108,15 +134,9 @@ def _add_unpacked_files(resos, files):
                 raise ValueError(f"{reso.definition.name} is not a pbpack resource")
             reso.definition.unpack_file = entry["name"]
 
-        pack = ResourcePack(is_system=False)
-        for reso in group:
-            pack.add_resource(reso.data)
-        out = io.BytesIO()
-        crc = pack.serialize(out)
-        packed = out.getvalue()
-        blob = UNPACK_HEADER.pack(UNPACK_MAGIC, len(packed), crc) + _deflate(packed)
         blob_reso = ResourceObject(
-            ResourceDefinition("raw", unpack_resource_name(entry["name"]), ""), blob
+            ResourceDefinition("raw", unpack_resource_name(entry["name"]), ""),
+            _unpacked_file_blob(group, window_bits),
         )
 
         rest = [r for r in resos if r not in group]
@@ -126,16 +146,21 @@ def _add_unpacked_files(resos, files):
 
 
 def build_resource_ball(reso_paths, output_path, declarations=(),
-                        resource_id_mapping=None, files=()):
+                        resource_id_mapping=None, files=(),
+                        unpack_window_bits=UNPACK_WINDOW_BITS):
     resos = [ResourceObject.load(path) for path in reso_paths]
     ordered = order_resource_objects(resos, resource_id_mapping)
-    ball = ResourceBall(_add_unpacked_files(ordered, files), list(declarations))
+    ball = ResourceBall(_add_unpacked_files(ordered, files, unpack_window_bits),
+                        list(declarations))
     ball.dump(output_path)
 
 
-def build_pbpack(ball_path, output_path, is_system=False):
-    ball = ResourceBall.load(ball_path)
-    pack = ResourcePack(is_system)
+def build_pbpack(ball_path, output_path, is_system=False, compact_table=False):
+    _write_pbpack(ResourceBall.load(ball_path), output_path, is_system, compact_table)
+
+
+def _write_pbpack(ball, output_path, is_system, compact_table=False):
+    pack = ResourcePack(is_system, compact_table)
     for reso in ball.resource_objects:
         if reso.definition.storage == StorageType.pbpack:
             # Unpacked resources are served from their file; keep their ids.
@@ -387,11 +412,11 @@ def build_pfs_resource_table(file_definitions, output_path,
         f.write("};\n")
 
 
-def build_version_header(output_path, pbpack_path=None):
+def build_version_header(output_path, pbpack_path=None, compact_table=False):
     if pbpack_path:
         # is_system=True because only firmwares use version headers
         with open(pbpack_path, "rb") as f:
-            resource_crc = ResourcePack.deserialize(f, is_system=True).get_content_crc()
+            resource_crc = ResourcePack.deserialize(f, True, compact_table).get_content_crc()
     else:
         resource_crc = 0
 

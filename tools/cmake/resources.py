@@ -131,7 +131,7 @@ def get_resources_dict(bld, variant, config=frozenset()):
 
     resources_dict["media"] = [
         item for item in resources_dict["media"]
-        if "config" not in item or item["config"] in config
+        if ("config" not in item or item["config"] in config) and not item.get("omit")
     ]
 
     if "CONFIG_RESOURCES_COMPACT_FONTS" in config:
@@ -147,6 +147,20 @@ def get_resources_dict(bld, variant, config=frozenset()):
     # A board map adds its own filesystem resource files.
     for override in override_dicts[1:]:
         resources_dict.setdefault("files", []).extend(override.get("files", []))
+
+    # A file's resource may name the config option it needs:
+    # {"name": ..., "config": "CONFIG_..."}.
+    files = []
+    for entry in resources_dict.get("files", []):
+        entry = dict(entry)
+        entry["resources"] = [
+            r if isinstance(r, str) else r["name"]
+            for r in entry["resources"]
+            if isinstance(r, str) or r.get("config") in config
+        ]
+        files.append(entry)
+    if "files" in resources_dict:
+        resources_dict["files"] = files
 
     # The font scripts want an absolute characterList path.
     for item in resources_dict["media"]:
@@ -187,10 +201,10 @@ def reso_output(definition, builddir):
 
 def cmd_manifest(args):
     load_generators()
+    generators = import_generators()
     bld = make_bld(args)
-    resource_nodes, resources_dict = get_resources_dict(
-        bld, args.variant, _load_config(args.config)
-    )
+    config = _load_config(args.config)
+    resource_nodes, resources_dict = get_resources_dict(bld, args.variant, config)
 
     definitions = []
     for item in resources_dict["media"]:
@@ -212,6 +226,11 @@ def cmd_manifest(args):
         "variant": args.variant,
         "dynamic": args.dynamic,
         "builddir": args.builddir,
+        "unpack_window_bits": (
+            generators.UNPACK_APP_RAM_WINDOW_BITS
+            if "CONFIG_RESOURCES_UNPACK_APP_RAM" in config
+            else generators.UNPACK_WINDOW_BITS
+        ),
     }
     os.makedirs(os.path.dirname(args.output), exist_ok=True)
     with open(args.output, "wb") as f:
@@ -319,12 +338,13 @@ def cmd_ball(args):
         Node(args.output),
         manifest["declarations"],
         files=manifest["files"],
+        unpack_window_bits=manifest["unpack_window_bits"],
     )
 
 
 def cmd_pbpack(args):
     generators = import_generators()
-    generators.build_pbpack(args.ball, args.output, is_system=args.system)
+    generators.build_pbpack(args.ball, args.output, args.system, args.compact_table)
 
 
 def cmd_builtin(args):
@@ -381,7 +401,7 @@ def cmd_pfs(args):
 
 def cmd_version_header(args):
     generators = import_generators()
-    generators.build_version_header(args.output, args.pbpack)
+    generators.build_version_header(args.output, args.pbpack, compact_table=args.compact_table)
 
 
 def _tzdata(olson):
@@ -448,6 +468,7 @@ def main():
     p.add_argument("--ball", required=True)
     p.add_argument("--output", required=True)
     p.add_argument("--system", action="store_true")
+    p.add_argument("--compact-table", action="store_true")
     p.set_defaults(func=cmd_pbpack)
 
     p = sub.add_parser("builtin")
@@ -496,6 +517,7 @@ def main():
     p = sub.add_parser("version-header")
     p.add_argument("--output", required=True)
     p.add_argument("--pbpack")
+    p.add_argument("--compact-table", action="store_true")
     p.set_defaults(func=cmd_version_header)
 
     p = sub.add_parser("tzdata")

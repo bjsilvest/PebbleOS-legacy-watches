@@ -243,6 +243,24 @@ config RESOURCES_COMPACT_FONTS
       glyph hash tables, and RLE4 encoded glyphs where that is smaller.
       Glyph lookups and decoding cost a little more.
 
+config RESOURCES_UNPACK_APP_RAM
+    bool "Inflate packed resources in app RAM"
+    depends on !RECOVERY_FW
+    help
+      Deflate the resources a board keeps packed with a 32 KiB window, which
+      packs them tighter, and inflate them at boot into a window in app RAM,
+      free until the first app starts. The build packs them with zopfli when
+      it is installed.
+
+config RESOURCES_COMPACT_TABLE
+    bool "Size the system resource table to its resources"
+    depends on !RECOVERY_FW
+    help
+      The system resource pack's table holds exactly the pack's resources,
+      as its manifest counts them, instead of 768 entries: 16 bytes of the
+      resource bank for each entry left unused. The firmware takes the
+      table's size from the manifest.
+
 config FW_VERSION_SUFFIX
     string
     help

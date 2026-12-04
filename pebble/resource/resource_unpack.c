@@ -17,9 +17,17 @@
 #include <pbl/kernel/malloc.h>
 #include <uzlib.h>
 
-#define UNPACK_MAGIC       "PBLZ"
+#define UNPACK_MAGIC      "PBLZ"
+#define UNPACK_CHUNK_SIZE 256
+
+#ifdef CONFIG_RESOURCES_UNPACK_APP_RAM
+//! Deflate's full window, in app RAM: unpacking only runs at boot, before the first app starts.
+#define UNPACK_WINDOW_SIZE 32768
+extern char __APP_RAM__[];
+extern char __APP_RAM_size__[];
+#else
 #define UNPACK_WINDOW_SIZE 4096
-#define UNPACK_CHUNK_SIZE  256
+#endif
 
 typedef struct PBL_PACKED {
   char magic[4];
@@ -34,7 +42,9 @@ typedef struct {
   uint32_t end;
   uint8_t in[UNPACK_CHUNK_SIZE];
   uint8_t out[UNPACK_CHUNK_SIZE];
+#ifndef CONFIG_RESOURCES_UNPACK_APP_RAM
   uint8_t window[UNPACK_WINDOW_SIZE];
+#endif
 } Inflater;
 
 static int prv_read_cb(struct uzlib_uncomp *d) {
@@ -71,17 +81,27 @@ static bool prv_file_is_current(const char *name, const UnpackHeader *hdr) {
 }
 
 static bool prv_inflate_into(struct pbl_fs_file *file, uint32_t resource_id, uint32_t length, uint32_t pack_length) {
+#ifdef CONFIG_RESOURCES_UNPACK_APP_RAM
+  if ((size_t)__APP_RAM_size__ < UNPACK_WINDOW_SIZE) {
+    PBL_LOG_ERR("App RAM is too small for the unpack window");
+    return false;
+  }
+  uint8_t *const window = (uint8_t *)__APP_RAM__;
+#endif
   Inflater *inf = pbl_malloc(sizeof(Inflater));
   if (!inf) {
     return false;
   }
+#ifndef CONFIG_RESOURCES_UNPACK_APP_RAM
+  uint8_t *const window = inf->window;
+#endif
   *inf = (Inflater){
     .resource_id = resource_id,
     .offset = sizeof(UnpackHeader),
     .end = length,
   };
   uzlib_init();
-  uzlib_uncompress_init(&inf->d, inf->window, sizeof(inf->window));
+  uzlib_uncompress_init(&inf->d, window, UNPACK_WINDOW_SIZE);
   inf->d.source_read_cb = prv_read_cb;
 
   uint32_t written = 0;

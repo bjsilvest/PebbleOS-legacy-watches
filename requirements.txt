@@ -5,6 +5,8 @@ pypng
 svg.path
 bitarray
 polib
+# Tighter deflate for packed resources (CONFIG_RESOURCES_UNPACK_APP_RAM)
+zopfli
 
 # Build system tooling (CMake comes from the system, see
 # requirements-brew.txt)
