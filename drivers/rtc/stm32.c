@@ -64,8 +64,10 @@ static void prv_lse_start(void) {
 
 void stm32_rtc_start(void) {
   static bool s_started;
-  const uint32_t prediv_a = (LSE_HZ / PBL_TICK_HZ) - 1U;
-  const uint32_t prediv_s = PBL_TICK_HZ - 1U;
+  const uint32_t prediv_a = STM32_RTC_PREDIV_A;
+  const uint32_t prediv_s = STM32_RTC_PREDIV_S;
+
+  static_assert((STM32_RTC_PREDIV_A + 1U) * (STM32_RTC_PREDIV_S + 1U) == LSE_HZ, "1 Hz calendar");
 
   if (s_started) {
     return;
@@ -79,7 +81,7 @@ void stm32_rtc_start(void) {
   prv_lse_start();
 
   // The calendar keeps time across resets and is shared with the bootloader and PRF: only the
-  // prescalers change, and the calendar stays at 1 Hz.
+  // prescalers are set, to the stock ones, also over other prescalers an earlier build left.
   const bool running = (RCC->BDCR & RCC_BDCR_RTCEN) != 0U;
   if (!running) {
     RCC_RTCCLKConfig(RCC_RTCCLKSource_LSE);

@@ -15,7 +15,15 @@ extern const struct pbl_rtc pbl_rtc_stm32;
 /** @cond INTERNAL_HIDDEN */
 // Shared with the clock source on the same RTC (drivers/timer/stm32_rtc.c).
 
-//! Start the LSE and the RTC, with the calendar at 1 Hz and PBL_TICK_HZ sub-second steps.
+//! Prescalers of the stock bootloader, firmware and PRF: a 1 Hz calendar in 256 sub-second
+//! steps. The stock PRF takes its milliseconds from the sub-second counter and resets in a loop
+//! with any other set-up, which the RTC keeps across resets.
+#define STM32_RTC_PREDIV_A 127U
+#define STM32_RTC_PREDIV_S 255U
+//! Rate of the clock source: the sub-second steps.
+#define STM32_RTC_COUNTER_HZ (STM32_RTC_PREDIV_S + 1U)
+
+//! Start the LSE and the RTC, with the stock prescalers.
 void stm32_rtc_start(void);
 
 //! The calendar in sub-second steps, cut to 32 bits.
