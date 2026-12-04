@@ -10,6 +10,7 @@
 #include <pbl/kernel/reboot.h>
 #include <pbl/logging/backend.h>
 
+#include <kernel/pebble_tasks.h>
 #include <logging/logging_private.h>
 #include <system/bootbits.h>
 #include <system/reboot_reason.h>
@@ -41,8 +42,9 @@ void prepare_for_software_failure(void) {
   PBL_LOG_FROM_FAULT_HANDLER("Resetting!");
 
   // The orderly teardown in pbl_reboot() can wait on a thread that needs a
-  // lock held here (e.g. bt_lock); locked interrupts skip it.
-  if (pbl_mutex_any_held()) {
+  // lock held here (e.g. bt_lock), or on this thread itself: stopping
+  // Bluetooth waits for the host thread. Locked interrupts skip it.
+  if (pbl_mutex_any_held() || pebble_task_get_current() == PebbleTask_BTHost) {
     pbl_irq_lock();
   }
   pbl_reboot();
