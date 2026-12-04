@@ -347,16 +347,21 @@ static bool s_als_threshold_migrated_v2 = false;
 static uint8_t s_legacy_app_render_mode = 1; // Default to scaled mode
 #endif
 
+// Theming: the highlight color on color displays, dark mode where it is enabled
+#ifdef CONFIG_PLATFORM_COLOR
 #define PREF_KEY_THEME_HIGHLIGHT_COLOR "themeHighlightColor"
 
 static GColor s_theme_highlight_color = GColorVividCerulean;
+#endif
 
+#define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
+#ifdef CONFIG_DARK_MODE
 #define PREF_KEY_DARK_MODE          "darkMode"
 #define PREF_KEY_DARK_MODE_SCHEDULE "darkModeSchedule"
 
 static uint8_t s_dark_mode = DarkModeOff;
-#define DEFAULT_DARK_MODE_SCHEDULE {.from_hour = 19, .from_minute = 0, .to_hour = 7, .to_minute = 0}
 static DarkModeSchedule s_dark_mode_schedule = DEFAULT_DARK_MODE_SCHEDULE;
+#endif
 
 #define PREF_KEY_MENU_SCROLL_WRAP_AROUND    "menuScrollWrapAround"
 #define PREF_KEY_MENU_SCROLL_VIBE_BEHAVIOR  "menuScrollVibeBehavior"
@@ -942,6 +947,7 @@ static bool prv_set_s_legacy_app_render_mode(uint8_t *mode) {
 }
 #endif
 
+#ifdef CONFIG_PLATFORM_COLOR
 // Valid theme colors (unified scheme)
 // Must match s_color_definitions in settings_themes.h
 static bool prv_is_valid_theme_color(GColor color) {
@@ -979,6 +985,7 @@ static bool prv_set_s_theme_highlight_color(GColor *color) {
   s_theme_highlight_color = *color;
   return true;
 }
+#endif
 
 static bool prv_set_s_menu_scroll_wrap_around(bool *enabled) {
   s_menu_scroll_wrap_around = *enabled;
@@ -1009,6 +1016,7 @@ static bool prv_set_s_music_show_album_art(bool *enabled) {
   return true;
 }
 
+#ifdef CONFIG_DARK_MODE
 static bool prv_set_s_dark_mode(uint8_t *mode) {
   if (*mode >= DarkModeCount) {
     s_dark_mode = DarkModeOff;
@@ -1031,6 +1039,7 @@ static bool prv_set_s_dark_mode_schedule(DarkModeSchedule *schedule) {
   dark_mode_updater_prefs_changed();
   return true;
 }
+#endif
 
 // ------------------------------------------------------------------------------------
 // Table of all prefs
@@ -2407,7 +2416,11 @@ GColor shell_prefs_get_theme_highlight_color(void) {
 }
 
 void shell_prefs_set_theme_highlight_color(GColor color) {
+#ifdef CONFIG_PLATFORM_COLOR
   prv_pref_set(PREF_KEY_THEME_HIGHLIGHT_COLOR, &color, sizeof(GColor));
+#else
+  (void)color;
+#endif
 }
 
 bool shell_prefs_get_menu_scroll_wrap_around_enable(void) {
@@ -2467,6 +2480,7 @@ void shell_prefs_set_music_show_album_art(bool enable) {
   prv_pref_set(PREF_KEY_MUSIC_SHOW_ALBUM_ART, &enable, sizeof(enable));
 }
 
+#ifdef CONFIG_DARK_MODE
 DarkMode shell_prefs_get_dark_mode(void) {
   return (DarkMode)s_dark_mode;
 }
@@ -2487,3 +2501,22 @@ void shell_prefs_set_dark_mode_schedule(const DarkModeSchedule *schedule) {
     prv_pref_set(PREF_KEY_DARK_MODE_SCHEDULE, schedule, sizeof(*schedule));
   }
 }
+#else
+DarkMode shell_prefs_get_dark_mode(void) {
+  return DarkModeOff;
+}
+
+void shell_prefs_set_dark_mode(DarkMode mode) {
+  (void)mode;
+}
+
+void shell_prefs_get_dark_mode_schedule(DarkModeSchedule *schedule_out) {
+  if (schedule_out) {
+    *schedule_out = (DarkModeSchedule)DEFAULT_DARK_MODE_SCHEDULE;
+  }
+}
+
+void shell_prefs_set_dark_mode_schedule(const DarkModeSchedule *schedule) {
+  (void)schedule;
+}
+#endif
