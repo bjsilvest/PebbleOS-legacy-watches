@@ -29,6 +29,7 @@
 #include <applib/ui/property_animation.h>
 #include <applib/ui/ui.h>
 #include <kernel/ui/system_icons.h>
+#include <process_management/app_overlay.h>
 #include <process_state/app_state/app_state.h>
 #include <resource/resource_ids.auto.h>
 #include <shell/prefs.h>
@@ -1889,27 +1890,11 @@ static void prv_handle_deinit(void) {
   music_album_art_set_in_use(false);
 }
 
-static void prv_main(void) {
+void music_app_main(void) {
   prv_handle_init();
 
   app_event_loop();
 
   prv_handle_deinit();
 }
-
-const PebbleProcessMd *music_app_get_info(void) {
-  // [INTL] The app name should come from a standard app resource, so it's localizable.
-  static const PebbleProcessMdSystem s_app_info = {
-    .common =
-        {
-          .main_func = &prv_main,
-          // UUID: 1f03293d-47af-4f28-b960-f2b02a6dd757
-          .uuid =
-              {0x1f, 0x03, 0x29, 0x3d, 0x47, 0xaf, 0x4f, 0x28, 0xb9, 0x60, 0xf2, 0xb0, 0x2a, 0x6d,
-               0xd7, 0x57},
-        },
-    .name = pbl_i18n_noop("Music"),
-    .icon_resource_id = RESOURCE_ID_AUDIO_CASSETTE_TINY,
-  };
-  return (const PebbleProcessMd *)&s_app_info;
-}
+APP_OVERLAY_ENTRY(music_app_main);

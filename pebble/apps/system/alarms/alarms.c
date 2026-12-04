@@ -23,6 +23,7 @@
 #include <applib/ui/dialogs/simple_dialog.h>
 #include <applib/ui/preferred_durations.h>
 #include <applib/ui/ui.h>
+#include <process_management/app_overlay.h>
 #include <process_state/app_state/app_state.h>
 #include <resource/resource_ids.auto.h>
 #include <shell/prefs.h>
@@ -467,23 +468,11 @@ static void prv_handle_deinit(void) {
   app_free(data);
 }
 
-static void s_main(void) {
+void alarms_app_main(void) {
   prv_handle_init();
 
   app_event_loop();
 
   prv_handle_deinit();
 }
-
-const PebbleProcessMd *alarms_app_get_info() {
-  static const PebbleProcessMdSystem s_alarms_app_info = {
-    .common =
-        {
-          .main_func = s_main,
-          .uuid = UUID_ALARMS_DATA_SOURCE,
-        },
-    .name = pbl_i18n_noop("Alarms"),
-    .icon_resource_id = RESOURCE_ID_ALARM_CLOCK_TINY,
-  };
-  return (const PebbleProcessMd *)&s_alarms_app_info;
-}
+APP_OVERLAY_ENTRY(alarms_app_main);

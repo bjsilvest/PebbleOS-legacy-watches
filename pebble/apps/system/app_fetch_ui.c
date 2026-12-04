@@ -20,6 +20,7 @@
 #include <applib/ui/progress_window.h>
 #include <applib/ui/ui.h>
 #include <process_management/app_install_manager.h>
+#include <process_management/app_overlay.h>
 #include <process_management/worker_manager.h>
 #include <process_state/app_state/app_state.h>
 #include <shell/normal/watchface.h>
@@ -295,26 +296,11 @@ static void handle_deinit(void) {
   pbl_i18n_free_all(data);
 }
 
-static void s_main(void) {
+void app_fetch_ui_main(void) {
   handle_init();
 
   app_event_loop();
 
   handle_deinit();
 }
-
-const PebbleProcessMd *app_fetch_ui_get_app_info() {
-  static const PebbleProcessMdSystem s_app_md = {
-    .common =
-        {
-          .main_func = s_main,
-          .visibility = ProcessVisibilityHidden,
-          // UUID: 674271bc-f4fa-4536-97f3-8849a5ba75a4
-          .uuid =
-              {0x67, 0x42, 0x71, 0xbc, 0xf4, 0xfa, 0x45, 0x36, 0x97, 0xf3, 0x88, 0x49, 0xa5, 0xba,
-               0x75, 0xa4},
-        },
-    .name = "App Fetch",
-  };
-  return (const PebbleProcessMd *)&s_app_md;
-}
+APP_OVERLAY_ENTRY(app_fetch_ui_main);

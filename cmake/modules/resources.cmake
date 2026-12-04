@@ -95,7 +95,13 @@ function(pbl_resources)
     COMMENT "Building resource ball"
   )
 
-  if(NOT ARG_BUILTIN_ONLY)
+  if(NOT ARG_BUILTIN_ONLY AND CONFIG_APP_OVERLAYS)
+    # The pack holds the app overlays, code linked with the firmware: it is
+    # built after the link, which patches the version in (pbl_link_firmware).
+    set(PBL_PBPACK ${pbpack} PARENT_SCOPE)
+    set(version_header_args --patchable)
+    set(version_header_depends "")
+  elseif(NOT ARG_BUILTIN_ONLY)
     add_custom_command(
       OUTPUT ${pbpack}
       COMMAND ${PBL_TOOLCHAIN_ENV} ${PYTHON_EXECUTABLE} ${PBL_RESOURCES_PY} pbpack

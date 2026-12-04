@@ -14,6 +14,7 @@
 #include <pbl/services/process_management/app_storage.h>
 
 #include <kernel/util/segment.h>
+#include <process_management/app_overlay.h>
 #include <process_management/pebble_process_md.h>
 #include <process_management/process_loader.h>
 #include <process_management/process_runtime.h>
@@ -240,6 +241,15 @@ static bool prv_load_from_resource(const PebbleProcessMdResource *app_md, Pebble
 
 void *process_loader_load(const PebbleProcessMd *app_md, PebbleTask task,
                           MemorySegment *destination) {
+#ifdef CONFIG_APP_OVERLAYS
+  if ((app_md->process_storage == ProcessStorageBuiltin) && (task == PebbleTask_App)) {
+    const struct app_overlay *overlay = app_overlay_find(app_md);
+    if (overlay) {
+      return app_overlay_load(overlay, destination);
+    }
+  }
+#endif
+
   if (app_md->process_storage == ProcessStorageFlash) {
     if (!prv_load_from_flash(app_md, task, destination)) {
       return nullptr;

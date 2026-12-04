@@ -11,3 +11,7 @@
 
 const PebbleProcessMd *notifications_app_get_info();
 const PebbleProcessMd *notifications_clear_history_app_get_info(void);
+
+//! The apps' entry points, for their metadata.
+void notifications_app_main(void);
+void notifications_clear_history_app_main(void);

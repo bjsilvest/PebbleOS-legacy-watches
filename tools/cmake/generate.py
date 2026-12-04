@@ -262,6 +262,16 @@ def cmd_app_reso(args):
     reso.dump(Node(args.output))
 
 
+def cmd_raw_reso(args):
+    """An empty raw resource, a placeholder for one the build fills in later."""
+    from resources.types.resource_definition import ResourceDefinition
+    from resources.types.resource_object import ResourceObject
+    from wafshim import Node
+
+    reso = ResourceObject(ResourceDefinition("raw", args.name, None), b"")
+    reso.dump(Node(args.output))
+
+
 def cmd_pblboot_header(args):
     """Prepend the PBLBOOT image header. The boot priority is derived from
     the git tag so the bootloader always picks the newest image."""
@@ -337,6 +347,11 @@ def main():
     p.add_argument("--output", required=True)
     p.add_argument("--name", required=True)
     p.set_defaults(func=cmd_app_reso)
+
+    p = sub.add_parser("raw-reso")
+    p.add_argument("--output", required=True)
+    p.add_argument("--name", required=True)
+    p.set_defaults(func=cmd_raw_reso)
 
     p = sub.add_parser("pblboot-header")
     p.add_argument("--input", required=True)

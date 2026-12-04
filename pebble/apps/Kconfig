@@ -17,6 +17,15 @@ config APP_SPORTS
       The Sports app, which phone apps drive through the PebbleKit Sports
       API to show time, distance and pace on the watch.
 
+config APP_OVERLAYS
+    bool "Load system apps into app RAM"
+    depends on !RECOVERY_FW
+    help
+      The system apps in pebble/apps/system/app_overlays.c run from the
+      app's RAM: their code ships in the system resources instead of the
+      firmware's flash and is loaded when the app starts. For watches whose
+      flash is too small for the firmware.
+
 rsource "demo/Kconfig"
 rsource "prf/Kconfig"
 rsource "watch/Kconfig"

@@ -155,6 +155,22 @@ function(pbl_link_firmware)
     )
   endif()
 
+  if(CONFIG_APP_OVERLAYS AND PBL_PBPACK)
+    get_property(overlays GLOBAL PROPERTY PBL_APP_OVERLAYS)
+    add_custom_command(TARGET pebbleos POST_BUILD
+      COMMAND ${PBL_TOOLCHAIN_ENV} ${PYTHON_EXECUTABLE} ${PBL_RESOURCES_PY} overlay-pbpack
+              --ball ${PBL_RESOURCE_BALL}
+              --manifest ${PROJECT_BINARY_DIR}/resources/manifest.pickle
+              --elf ${elf} --objcopy ${CMAKE_OBJCOPY}
+              --overlays ${overlays} --output ${PBL_PBPACK}
+      BYPRODUCTS ${PBL_PBPACK}
+      WORKING_DIRECTORY ${PBL_BASE}
+      VERBATIM
+    )
+    # The pack is rebuilt with every link.
+    set_property(TARGET pebbleos APPEND PROPERTY LINK_DEPENDS ${PBL_RESOURCE_BALL})
+  endif()
+
   if(CONFIG_PBLBOOT)
     # The bootloader expects an image header ahead of the firmware.
     set(nohdr_hex ${PROJECT_BINARY_DIR}/pebbleos.nohdr.hex)

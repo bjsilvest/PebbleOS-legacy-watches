@@ -68,6 +68,10 @@ SECTIONS {
 
 #include <exidx.ld>
 
+#ifdef CONFIG_APP_OVERLAYS
+#include <sections/app-overlays.ld>
+#endif
+
 #include <sections/text.ld>
 
 #include <sections/kernel-ram.ld>
@@ -81,3 +85,7 @@ SECTIONS {
 
 /* Standalone top-level commands (e.g. whole SECTIONS blocks). */
 #include <snippets-footer.ld>
+
+#ifdef CONFIG_APP_OVERLAYS
+#include <app-overlay-checks.ld>
+#endif

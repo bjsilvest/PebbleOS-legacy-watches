@@ -29,6 +29,9 @@ endforeach()
 define_property(GLOBAL PROPERTY PBL_RAMFUNC_OBJECTS
   BRIEF_DOCS "Linker input patterns for the objects placed in .ramfunc")
 
+define_property(GLOBAL PROPERTY PBL_APP_OVERLAYS
+  BRIEF_DOCS "System apps linked to run from app RAM (CONFIG_APP_OVERLAYS)")
+
 define_property(GLOBAL PROPERTY PBL_LINKER_INCLUDE_DIRS
   BRIEF_DOCS "Directories searched by the master linker script's #include")
 
@@ -89,6 +92,71 @@ function(pbl_library_ramfunc)
   endforeach()
 endfunction()
 
+# Builds the given sources as the system app overlay <name>: linked to run
+# from app RAM and shipped as the system resource APP_OVERLAY_<NAME>, which
+# the board's resource map lists (CONFIG_APP_OVERLAYS). The resource holds a
+# placeholder until the firmware is linked.
+function(pbl_app_overlay name)
+  pbl_library_named(app_overlay_${name})
+  pbl_library_sources(${ARGN})
+  # The linker script picks the overlay by object, which LTO would merge
+  # away, and flash is out of a branch's reach from app RAM.
+  pbl_library_compile_options(-fno-lto -mlong-calls)
+  set_property(GLOBAL APPEND PROPERTY PBL_APP_OVERLAYS ${name})
+
+  string(TOUPPER ${name} upper)
+  set(reso ${PROJECT_BINARY_DIR}/resources/app_overlay_${name}.reso)
+  add_custom_command(
+    OUTPUT ${reso}
+    COMMAND ${PBL_TOOLCHAIN_ENV} ${PYTHON_EXECUTABLE} ${PBL_GENERATE_PY} raw-reso
+            --name APP_OVERLAY_${upper} --output ${reso}
+    DEPENDS ${PBL_GENERATE_PY}
+    WORKING_DIRECTORY ${PBL_BASE}
+    VERBATIM
+  )
+  # The resource pipeline lives in another directory, so the rule needs a
+  # target here to hang off.
+  add_custom_target(app_overlay_${name}_resource DEPENDS ${reso})
+  pbl_dynamic_resource(${reso})
+endfunction()
+
+# Writes the overlays' output sections, included ahead of .text so that they
+# claim their objects' sections first, and the checks that nothing resident
+# refers to an overlay.
+function(pbl_app_overlay_linker_fragments dir)
+  get_property(overlays GLOBAL PROPERTY PBL_APP_OVERLAYS)
+  # Output sections that may hold code or pointers.
+  set(resident
+    .isr_vector .text .kernel_data .sysres_version
+    .pbl_devices .pbl_irq_prio .pbl_sys_off_handlers .pbl_analytics_collectors
+    .pbl_coredump_backends .pbl_coredump_regions .pbl_input_callbacks
+    .pbl_log_backends .pbl_pp_endpoints .pbl_pp_session_listeners
+  )
+  list(JOIN resident " " resident)
+  set(sections "")
+  set(checks "")
+  set(names "")
+  foreach(name ${overlays})
+    # No slashes: "/*" would open a comment in the preprocessed script.
+    set(objects "*app_overlay_${name}.dir*")
+    string(APPEND sections
+      "    .app_overlay.${name} __app_overlay_vma (INFO) : {\n"
+      "        KEEP(${objects}(.app_overlay.header))\n"
+      "        ${objects}(.text .text.* .rodata .rodata.* .data .data.* .bss .bss.* COMMON)\n"
+      "        . = ALIGN(8);\n"
+      "    }\n")
+    string(APPEND checks "NOCROSSREFS_TO(.app_overlay.${name} ${resident})\n")
+    list(APPEND names .app_overlay.${name})
+  endforeach()
+  list(LENGTH names count)
+  if(count GREATER 1)
+    list(JOIN names " " names)
+    string(APPEND checks "NOCROSSREFS(${names})\n")
+  endif()
+  file(CONFIGURE OUTPUT ${dir}/app-overlay-sections.ld CONTENT "${sections}" @ONLY)
+  file(CONFIGURE OUTPUT ${dir}/app-overlay-checks.ld CONTENT "${checks}" @ONLY)
+endfunction()
+
 # Writes the snippet files and returns the generated linker script the
 # firmware links against, plus everything it depends on.
 function(pbl_linker_script out_script out_depends)
@@ -117,6 +185,9 @@ function(pbl_linker_script out_script out_depends)
   endforeach()
   file(CONFIGURE OUTPUT ${dir}/ramfunc-objects.ld CONTENT "${content}" @ONLY)
   list(APPEND depends ${dir}/ramfunc-objects.ld)
+
+  pbl_app_overlay_linker_fragments(${dir})
+  list(APPEND depends ${dir}/app-overlay-sections.ld ${dir}/app-overlay-checks.ld)
 
   get_property(include_dirs GLOBAL PROPERTY PBL_LINKER_INCLUDE_DIRS)
   list(PREPEND include_dirs ${PBL_BASE}/kernel/linker)

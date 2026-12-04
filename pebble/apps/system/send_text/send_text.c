@@ -24,6 +24,7 @@
 #include <applib/ui/app_window_stack.h>
 #include <applib/ui/ui.h>
 #include <apps/system/timeline/peek_layer.h>
+#include <process_management/app_overlay.h>
 #include <process_state/app_state/app_state.h>
 #include <resource/resource_ids.auto.h>
 #include <shell/prefs.h>
@@ -372,24 +373,9 @@ static void prv_deinit(void) {
   app_free(data);
 }
 
-static void prv_main(void) {
+void send_text_app_main(void) {
   prv_init();
   app_event_loop();
   prv_deinit();
 }
-
-const PebbleProcessMd *send_text_app_get_info(void) {
-  static const PebbleProcessMdSystem s_send_text_app_info = {
-    .common =
-        {
-          .main_func = prv_main,
-          .uuid = UUID_SEND_TEXT_DATA_SOURCE,
-        },
-    .name = pbl_i18n_noop("Send Text"),
-    .icon_resource_id = RESOURCE_ID_SEND_TEXT_APP_GLANCE,
-  };
-
-  // If the phone doesn't support this app, we will act as if it's not installed by returning NULL
-  const bool app_supported = send_text_service_is_send_text_supported();
-  return app_supported ? (const PebbleProcessMd *)&s_send_text_app_info : nullptr;
-}
+APP_OVERLAY_ENTRY(send_text_app_main);

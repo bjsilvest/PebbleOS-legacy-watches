@@ -6,3 +6,6 @@
 #include <process_management/pebble_process_md.h>
 
 const PebbleProcessMd *music_app_get_info();
+
+//! The app's entry point, for its metadata.
+void music_app_main(void);

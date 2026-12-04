@@ -13,6 +13,7 @@
 #include <applib/ui/window.h>
 #include <process_management/app_manager.h>
 #include <process_management/app_menu_data_source.h>
+#include <process_management/app_overlay.h>
 #include <process_state/app_state/app_state.h>
 #include <resource/resource_ids.auto.h>
 #include <shell/normal/app_idle_timeout.h>
@@ -202,25 +203,10 @@ static void handle_init(void) {
 ////////////////////
 // App boilerplate
 
-static void s_main(void) {
+void watchfaces_app_main(void) {
   handle_init();
   app_idle_timeout_start(APP_IDLE_TIMEOUT_MENU_MS);
 
   app_event_loop();
 }
-
-const PebbleProcessMd *watchfaces_get_app_info() {
-  static const PebbleProcessMdSystem s_app_md = {
-    .common =
-        {
-          .main_func = s_main,
-          // UUID: 18e443ce-38fd-47c8-84d5-6d0c775fbe55
-          .uuid =
-              {0x18, 0xe4, 0x43, 0xce, 0x38, 0xfd, 0x47, 0xc8, 0x84, 0xd5, 0x6d, 0x0c, 0x77, 0x5f,
-               0xbe, 0x55},
-        },
-    .name = pbl_i18n_noop("Watchfaces"),
-    .icon_resource_id = RESOURCE_ID_WATCHFACES_APP_GLANCE,
-  };
-  return (const PebbleProcessMd *)&s_app_md;
-}
+APP_OVERLAY_ENTRY(watchfaces_app_main);

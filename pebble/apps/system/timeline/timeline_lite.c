@@ -4,6 +4,8 @@
 //! Timeline as a plain list of pins, for watches without the flash for the animated timeline.
 //! Select opens the same pin card as the full timeline.
 
+#include "timeline_lite.h"
+
 #include "pin_window.h"
 #include "timeline.h"
 
@@ -27,6 +29,7 @@
 #include <pbl/kernel/malloc.h>
 #include <pbl/kernel/time.h>
 #include <process_management/app_install_manager.h>
+#include <process_management/app_overlay.h>
 #include <process_management/process_manager.h>
 #include <resource/resource_ids.auto.h>
 #include <resource/timeline_resource_ids.auto.h>
@@ -281,34 +284,13 @@ static void prv_window_unload(Window *window) {
 }
 
 /////////////////////////////////////
-// Public API
-/////////////////////////////////////
-
-Animation *timeline_animate_back_from_card(void) {
-  timeline_pin_window_pop(&s_data->pin_window);
-  return nullptr;
-}
-
-// The pin view of the timeline layouts is only used by the full timeline
-int16_t timeline_layer_get_icon_offset_y(void) {
-  return 0;
-}
-
-uint16_t timeline_layer_get_ideal_sidebar_width(void) {
-  return 0;
-}
-
-uint16_t timeline_layer_get_sidebar_arrow_width(void) {
-  return 0;
-}
-
-/////////////////////////////////////
 // App boilerplate
 /////////////////////////////////////
 
 static void prv_init(void) {
   TimelineLiteData *data = app_zalloc_check(sizeof(TimelineLiteData));
   s_data = data;
+  g_timeline_lite_pin_window = &data->pin_window;
 
   const TimelineArgs *args = process_manager_get_current_process_args();
   Uuid app_uuid;
@@ -370,6 +352,7 @@ static void prv_init(void) {
 }
 
 static void prv_deinit(void) {
+  g_timeline_lite_pin_window = nullptr;
   evented_timer_cancel(s_data->inactive_timer_id);
   event_service_client_unsubscribe(&s_data->blobdb_event_info);
   timeline_item_free_allocated_buffer(&s_data->card_item);
@@ -377,51 +360,9 @@ static void prv_deinit(void) {
   app_free(s_data);
 }
 
-static void prv_main(void) {
+void timeline_lite_app_main(void) {
   prv_init();
   app_event_loop();
   prv_deinit();
 }
-
-const PebbleProcessMd *timeline_get_app_info() {
-  static const PebbleProcessMdSystem s_app_md = {
-    .common =
-        {
-          .main_func = prv_main,
-          // uuid: 79C76B48-6111-4E80-8DEB-3119EEBEF33E
-          .uuid = TIMELINE_UUID_INIT,
-          .visibility = ProcessVisibilityQuickLaunch,
-        },
-    .name = pbl_i18n_noop("Timeline Future"),
-  };
-  return &s_app_md.common;
-}
-
-const PebbleProcessMd *timeline_past_get_app_info() {
-  static const PebbleProcessMdSystem s_app_md = {
-    .common =
-        {
-          .main_func = prv_main,
-          .uuid = TIMELINE_PAST_UUID_INIT,
-          .visibility = ProcessVisibilityQuickLaunch,
-        },
-    /// The title of Timeline Past in Quick Launch. If the translation is too long, cut out
-    /// Timeline and only translate "Past".
-    .name = pbl_i18n_noop("Timeline Past"),
-  };
-  return &s_app_md.common;
-}
-
-const PebbleProcessMd *timeline_full_get_app_info() {
-  static const PebbleProcessMdSystem s_app_md = {
-    .common =
-        {
-          .main_func = prv_main,
-          .uuid = TIMELINE_FULL_UUID_INIT,
-          .visibility = ProcessVisibilityShown,
-        },
-    .name = pbl_i18n_noop("Timeline"),
-    .icon_resource_id = RESOURCE_ID_DAY_SEPARATOR_TINY,
-  };
-  return &s_app_md.common;
-}
+APP_OVERLAY_ENTRY(timeline_lite_app_main);

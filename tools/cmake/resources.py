@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import pickle
+import sys
 
 import wafshim
 from wafshim import REPO_ROOT, Bld, Env, Node, Task
@@ -226,6 +227,7 @@ def cmd_manifest(args):
         "variant": args.variant,
         "dynamic": args.dynamic,
         "builddir": args.builddir,
+        "compact_table": "CONFIG_RESOURCES_COMPACT_TABLE" in config,
         "unpack_window_bits": (
             generators.UNPACK_APP_RAM_WINDOW_BITS
             if "CONFIG_RESOURCES_UNPACK_APP_RAM" in config
@@ -401,7 +403,56 @@ def cmd_pfs(args):
 
 def cmd_version_header(args):
     generators = import_generators()
-    generators.build_version_header(args.output, args.pbpack, compact_table=args.compact_table)
+    generators.build_version_header(
+        args.output, args.pbpack, args.patchable, args.compact_table
+    )
+
+
+APP_OVERLAY_MAGIC = 0x4C564F50  # process_management/app_overlay.h
+
+
+def cmd_overlay_pbpack(args):
+    """After the link: pack the app overlays' code into the system resources
+    and patch the pack's CRC into the firmware as its resource version."""
+    import struct
+    import subprocess
+    import tempfile
+
+    generators = import_generators()
+    overlays = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in args.overlays:
+            section = f".app_overlay.{name}"
+            path = os.path.join(tmp, f"{name}.bin")
+            subprocess.check_call(
+                [args.objcopy, f"--dump-section={section}={path}", args.elf,
+                 os.path.join(tmp, "unused.elf")]
+            )
+            with open(path, "rb") as f:
+                data = f.read()
+            if len(data) < 8 or struct.unpack_from("<I", data)[0] != APP_OVERLAY_MAGIC:
+                sys.exit(f"overlay-pbpack: {section} does not start with its header")
+            overlays[f"APP_OVERLAY_{name.upper()}"] = data
+
+        manifest = load_manifest(args.manifest)
+        crc = generators.build_overlay_pbpack(
+            args.ball,
+            args.output,
+            overlays,
+            manifest["unpack_window_bits"],
+            manifest["compact_table"],
+        )
+
+        version = os.path.join(tmp, "version.bin")
+        with open(version, "wb") as f:
+            f.write(struct.pack("<II", crc, 0))
+        subprocess.check_call(
+            [args.objcopy, f"--update-section=.sysres_version={version}", args.elf]
+        )
+
+    sizes = ", ".join(f"{name} {len(overlays[f'APP_OVERLAY_{name.upper()}'])} B"
+                      for name in args.overlays)
+    print(f"App overlays: {sizes}; resource version {crc:#010x}")
 
 
 def _tzdata(olson):
@@ -517,8 +568,18 @@ def main():
     p = sub.add_parser("version-header")
     p.add_argument("--output", required=True)
     p.add_argument("--pbpack")
+    p.add_argument("--patchable", action="store_true")
     p.add_argument("--compact-table", action="store_true")
     p.set_defaults(func=cmd_version_header)
+
+    p = sub.add_parser("overlay-pbpack")
+    p.add_argument("--ball", required=True)
+    p.add_argument("--manifest", required=True)
+    p.add_argument("--elf", required=True)
+    p.add_argument("--objcopy", required=True)
+    p.add_argument("--overlays", nargs="+", required=True)
+    p.add_argument("--output", required=True)
+    p.set_defaults(func=cmd_overlay_pbpack)
 
     p = sub.add_parser("tzdata")
     p.add_argument("--input", required=True)

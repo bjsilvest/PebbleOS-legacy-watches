@@ -6,3 +6,6 @@
 #include <process_management/pebble_process_md.h>
 
 const PebbleProcessMd *alarms_app_get_info();
+
+//! The app's entry point, for its metadata.
+void alarms_app_main(void);

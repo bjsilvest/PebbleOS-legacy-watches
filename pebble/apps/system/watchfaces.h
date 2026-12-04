@@ -8,3 +8,6 @@
 #define WATCHFACES_APP_COLOR_PRIMARY GColorJazzberryJam
 
 const PebbleProcessMd *watchfaces_get_app_info();
+
+//! The app's entry point, for its metadata.
+void watchfaces_app_main(void);

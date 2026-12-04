@@ -20,3 +20,6 @@ typedef struct AppFetchUIArgs {
 
 //! Used to launch the app_fetch_ui application
 const PebbleProcessMd *app_fetch_ui_get_app_info(void);
+
+//! The app's entry point, for its metadata.
+void app_fetch_ui_main(void);
