@@ -76,13 +76,15 @@ config KERNEL_STACK_GUARD
 
 config KERNEL_STACK_GUARD_SIZE
 	int
-	default 128 if KERNEL_STACK_GUARD && !CPU_CORTEX_M_HAS_SPLIM
+	default 128 if KERNEL_STACK_GUARD && !CPU_CORTEX_M_HAS_SPLIM && CPU_HAS_FPU
+	default 32 if KERNEL_STACK_GUARD && !CPU_CORTEX_M_HAS_SPLIM
 	default 0
 	help
 	  Bytes reserved below a stack for its MPU guard, on top of the size the
 	  stack is defined with. An exception frame with FP state takes 104 bytes
 	  and lazy stacking only writes its lowest 32, so a smaller guard can be
-	  skipped without a fault.
+	  skipped without a fault. Without an FPU a frame is 32 bytes, which the
+	  smallest MPU region covers.
 
 config KERNEL_USER_STACK_GUARD_SIZE
 	int
@@ -148,7 +150,7 @@ config KERNEL_THREAD_TLS_SLOTS
 
 config KERNEL_STACK_ALIGN
 	int "Thread stack alignment"
-	default 128 if KERNEL_STACK_GUARD && !CPU_CORTEX_M_HAS_SPLIM
+	default 128 if KERNEL_STACK_GUARD && !CPU_CORTEX_M_HAS_SPLIM && CPU_HAS_FPU
 	default 32
 	help
 	  Must be a multiple of the stack guard size, which an MPU region can
