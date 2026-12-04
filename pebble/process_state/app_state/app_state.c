@@ -115,9 +115,11 @@ typedef struct {
 
   EventServiceInfo wakeup_event_info;
 
+#ifdef CONFIG_SPEAKER
   SpeakerFinishedCallback speaker_finish_handler;
   void *speaker_finish_ctx;
   EventServiceInfo speaker_finish_event_info;
+#endif
 
 #ifdef CONFIG_TOUCH
   RecognizerList recognizer_list;
@@ -557,6 +559,7 @@ EventServiceInfo *app_state_get_wakeup_event_info(void) {
   return &s_app_state_ptr->wakeup_event_info;
 }
 
+#ifdef CONFIG_SPEAKER
 SpeakerFinishedCallback app_state_get_speaker_finish_handler(void) {
   return s_app_state_ptr->speaker_finish_handler;
 }
@@ -576,6 +579,7 @@ void app_state_set_speaker_finish_ctx(void *ctx) {
 EventServiceInfo *app_state_get_speaker_finish_event_info(void) {
   return &s_app_state_ptr->speaker_finish_event_info;
 }
+#endif
 
 GBitmap *app_state_legacy2_get_2bit_framebuffer(void) {
   PBL_ASSERTN(s_app_state_ptr->legacy2_framebuffer);

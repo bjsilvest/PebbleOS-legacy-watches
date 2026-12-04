@@ -69,6 +69,7 @@ bool speaker_play_tracks(const SpeakerTrack *tracks, uint32_t num_tracks, uint8_
   return sys_speaker_play_tracks(tracks, num_tracks, 0 /* SpeakerPriorityApp */, volume);
 }
 
+#ifdef CONFIG_SPEAKER
 static void prv_finish_event_handler(PebbleEvent *e, void *context) {
   SpeakerFinishedCallback cb = app_state_get_speaker_finish_handler();
   if (cb == nullptr) {
@@ -99,3 +100,10 @@ void speaker_set_finish_callback(SpeakerFinishedCallback cb, void *ctx) {
     app_state_set_speaker_finish_ctx(nullptr);
   }
 }
+#else
+// Without a speaker nothing plays, so nothing ever finishes.
+void speaker_set_finish_callback(SpeakerFinishedCallback cb, void *ctx) {
+  (void)cb;
+  (void)ctx;
+}
+#endif
