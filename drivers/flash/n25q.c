@@ -17,6 +17,7 @@
 #include <pbl/drivers/gpio/stm32.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/delay.h>
+#include <pbl/task_wdt/task_wdt.h>
 
 #include <pbl/soc/stm32/regs.h>
 
@@ -54,6 +55,11 @@
 
 // tRES1: deep power-down release time.
 #define WAKE_DELAY_US 30
+
+// Maximum erase times, from the datasheet, plus margin
+#define SECTOR_ERASE_MAX_MS    3500U
+#define SUBSECTOR_ERASE_MAX_MS 1000U
+#define ERASE_POLL_MS          10U
 
 static uint32_t s_num_flash_uses;
 static bool s_deep_sleep;
@@ -172,6 +178,7 @@ static void prv_lock_prf(void) {
   }
 }
 
+#ifdef CONFIG_FLASH_LAYOUT_TINTIN_8MB
 static uint32_t prv_read_id(void) {
   prv_select();
   prv_xfer(CMD_READ_ID);
@@ -181,6 +188,7 @@ static uint32_t prv_read_id(void) {
   prv_deselect();
   return id;
 }
+#endif
 
 static int prv_status(uint8_t suspended_flag, uint8_t error_flag) {
   prv_use();
@@ -209,6 +217,11 @@ static int prv_op_init(const struct pbl_flash *flash) {
   // The flash may still be in deep power-down from before a reset
   prv_wake();
   prv_wait_ready();
+  // An erase suspended before a reset stays suspended and blocks new erases: finish it
+  if (prv_read_reg(CMD_READ_FLAG_STATUS_REG) & FLAG_ERASE_SUSPENDED) {
+    prv_cmd(CMD_RESUME);
+    prv_wait_ready();
+  }
   prv_cmd(CMD_CLEAR_FLAG_STATUS_REG);
   prv_lock_prf();
 #ifdef CONFIG_FLASH_LAYOUT_TINTIN_8MB
@@ -244,9 +257,83 @@ static int prv_op_read(const struct pbl_flash *flash, uint32_t addr, void *buf, 
   return 0;
 }
 
+static bool prv_program(uint32_t addr, const uint8_t *in, size_t count) {
+  prv_wait_ready();
+  prv_cmd(CMD_CLEAR_FLAG_STATUS_REG);
+  prv_cmd(CMD_WRITE_ENABLE);
+  prv_select();
+  prv_xfer(CMD_PAGE_PROGRAM);
+  prv_send_addr(addr);
+  for (size_t i = 0; i < count; i++) {
+    prv_xfer(in[i]);
+  }
+  prv_deselect();
+  prv_wait_ready();
+
+  return !(prv_read_reg(CMD_READ_FLAG_STATUS_REG) & (FLAG_PROGRAM_ERROR | FLAG_SECTOR_LOCKED));
+}
+
+// Blank, except for [skip, skip + skip_len) which a failed program may have partly written
+static bool prv_is_blank_except(uint32_t base, uint32_t size, uint32_t skip, size_t skip_len) {
+  bool blank = true;
+
+  prv_select();
+  prv_xfer(CMD_READ);
+  prv_send_addr(base);
+  for (uint32_t addr = base; blank && addr < base + size; addr++) {
+    const uint8_t byte = prv_xfer(0);
+    blank = (byte == 0xff) || (addr >= skip && addr < skip + skip_len);
+  }
+  prv_deselect();
+
+  return blank;
+}
+
+static bool prv_erase_sync(uint8_t cmd, uint32_t base, uint32_t max_ms) {
+  prv_cmd(CMD_CLEAR_FLAG_STATUS_REG);
+  prv_cmd(CMD_WRITE_ENABLE);
+  prv_select();
+  prv_xfer(cmd);
+  prv_send_addr(base);
+  prv_deselect();
+
+  for (uint32_t ms = 0U; prv_read_reg(CMD_READ_STATUS_REG) & STATUS_WRITE_IN_PROGRESS;
+       ms += ERASE_POLL_MS) {
+    if (ms >= max_ms) {
+      return false;
+    }
+    pbl_sleep_ms(ERASE_POLL_MS);
+    // Other threads may be waiting on the flash
+    pbl_task_wdt_feed_all();
+  }
+
+  return !(prv_read_reg(CMD_READ_FLAG_STATUS_REG) & (FLAG_ERASE_ERROR | FLAG_SECTOR_LOCKED));
+}
+
+// An erase cut short by a reset or power loss can leave cells that read blank but fail to
+// program, and blank areas are never erased again. When the area holds no data, erase it
+// for real so that the program can be retried.
+static bool prv_repair(uint32_t addr, size_t count) {
+  if (prv_read_reg(CMD_READ_FLAG_STATUS_REG) &
+      (FLAG_SECTOR_LOCKED | FLAG_ERASE_SUSPENDED | FLAG_PROGRAM_SUSPENDED)) {
+    return false;
+  }
+
+  const uint32_t sector = addr & ~(N25Q_SECTOR_SIZE - 1U);
+  if (prv_is_blank_except(sector, N25Q_SECTOR_SIZE, addr, count)) {
+    return prv_erase_sync(CMD_ERASE_SECTOR, sector, SECTOR_ERASE_MAX_MS);
+  }
+
+  const uint32_t subsector = addr & ~(N25Q_SUBSECTOR_SIZE - 1U);
+  if (prv_is_blank_except(subsector, N25Q_SUBSECTOR_SIZE, addr, count)) {
+    return prv_erase_sync(CMD_ERASE_SUBSECTOR, subsector, SUBSECTOR_ERASE_MAX_MS);
+  }
+
+  return false;
+}
+
 static int prv_op_write(const struct pbl_flash *flash, uint32_t addr, const void *buf,
                         size_t len) {
-  (void)flash;
   const uint8_t *in = buf;
 
   prv_use();
@@ -255,19 +342,10 @@ static int prv_op_write(const struct pbl_flash *flash, uint32_t addr, const void
     const size_t room = N25Q_PAGE_SIZE - (addr % N25Q_PAGE_SIZE);
     const size_t count = (len < room) ? len : room;
 
-    prv_wait_ready();
-    prv_cmd(CMD_CLEAR_FLAG_STATUS_REG);
-    prv_cmd(CMD_WRITE_ENABLE);
-    prv_select();
-    prv_xfer(CMD_PAGE_PROGRAM);
-    prv_send_addr(addr);
-    for (size_t i = 0; i < count; i++) {
-      prv_xfer(in[i]);
-    }
-    prv_deselect();
-    prv_wait_ready();
-
-    if (prv_read_reg(CMD_READ_FLAG_STATUS_REG) & (FLAG_PROGRAM_ERROR | FLAG_SECTOR_LOCKED)) {
+    // No repair while dumping core: it cannot sleep, and its erases are never skipped
+    if (!prv_program(addr, in, count) &&
+        (pbl_flash_in_coredump(flash) || !prv_repair(addr, count) ||
+         !prv_program(addr, in, count))) {
       prv_release();
       return -EIO;
     }
