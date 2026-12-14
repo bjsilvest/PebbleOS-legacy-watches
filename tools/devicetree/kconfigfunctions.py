@@ -12,10 +12,11 @@ no partitions and no labelled nodes.
     default $(dt_nodelabel_reg_addr,retained_ram) if $(dt_has_nodelabel,retained_ram)
     default $(dt_memory_free_size,sram0) if $(dt_has_nodelabel,sram0)
 
-has_partition is for code using a partition: a board without a tree takes
-every partition from its C layout. Register addresses are the CPU's, through
-the ranges of the buses above. The free part of a memory node is the largest
-span of it no reserved-memory region covers.
+has_partition is for code using a partition: a board without a tree, or
+whose tree has no partitions, takes every partition from its C layout.
+Register addresses are the CPU's, through the ranges of the buses above. The
+free part of a memory node is the largest span of it no reserved-memory region
+covers.
 """
 
 import functools
@@ -57,10 +58,10 @@ def dt_has_partition(kconf, _name, label):
 
 
 def has_partition(kconf, _name, label):
-    dtb = _dtb()
-    if dtb is None or not dtb.exists():
+    parts = _partitions(_dtb())
+    if not parts:
         return "y"
-    return dt_has_partition(kconf, _name, label)
+    return "y" if label in parts else "n"
 
 
 def dt_partition_offset(kconf, _name, label):

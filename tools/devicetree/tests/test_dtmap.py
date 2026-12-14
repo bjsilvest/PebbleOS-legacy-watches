@@ -1062,8 +1062,34 @@ def test_kconfig_functions_read_the_partitions(tmp_path, monkeypatch):
     assert kconfigfunctions.dt_partition_size(None, None, "code") == "0xf8000"
     assert kconfigfunctions.dt_has_partition(None, None, "cd") == "n"
     assert kconfigfunctions.dt_partition_offset(None, None, "cd") == "0x0"
+    assert kconfigfunctions.has_partition(None, None, "code") == "y"
+    assert kconfigfunctions.has_partition(None, None, "cd") == "n"
     monkeypatch.setenv("DT_BUILD_DIR", str(tmp_path / "none"))
     assert kconfigfunctions.dt_has_partition(None, None, "code") == "n"
+
+
+def test_kconfig_has_partition_holds_without_partitions(tmp_path, monkeypatch):
+    import kconfigfunctions
+
+    path = tmp_path / "board.dts"
+    path.write_text("/dts-v1/;\n/ {\n};\n")
+    subprocess.run(
+        [
+            dtc(),
+            "-q",
+            "-I",
+            "dts",
+            "-O",
+            "dtb",
+            "-o",
+            str(tmp_path / "board.dtb"),
+            str(path),
+        ],
+        check=True,
+    )
+    monkeypatch.setenv("DT_BUILD_DIR", str(tmp_path))
+    assert kconfigfunctions.has_partition(None, None, "cd") == "y"
+    assert kconfigfunctions.dt_has_partition(None, None, "cd") == "n"
 
 
 IDLE_STATES_DTS = """/dts-v1/;
