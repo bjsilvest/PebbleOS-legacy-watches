@@ -37,6 +37,26 @@ endchoice
 
 if BT_PRF_STORE
 
+config BT_PRF_STORE_IMPORT_STOCK
+    bool "Import the stock firmware's store"
+    depends on BT_PRF_STORE_LAYOUT_LEGACY
+    depends on RNG
+    help
+      On boards whose recovery firmware is the stock one, which keeps its
+      own store (the stock shared PRF storage partition), copy that entry
+      into ours when our identity root key differs from it. The phone
+      then sees one watch, with the same address and bonding, in both
+      firmwares. The stock partition is only read.
+
+config BT_PRF_STORE_IMPORT_STOCK_V2
+    bool "Import the stock firmware's v2 store"
+    depends on BT_PRF_STORE_LAYOUT_LEGACY
+    help
+      Like BT_PRF_STORE_IMPORT_STOCK, for stock firmwares that used the
+      older v2 layout (snowy): one struct at the start of the stock shared
+      PRF storage partition, with Bluetopia's legacy pairing keys. The
+      stock partition is only read.
+
 module = BT_PRF_STORE
 module-str = PRF store
 source "subsys/logging/Kconfig.template.log_level"

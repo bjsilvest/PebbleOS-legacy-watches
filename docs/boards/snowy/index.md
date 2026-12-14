@@ -325,7 +325,7 @@ Stock snowy kept its shared PRF storage in the older v2 layout (silk's is
 v3): one struct at the start of `STOCK_SHARED_PRF_STORAGE` with the root
 keys, the local name and one BLE pairing from Bluetopia's legacy pairing,
 which kept only the DIV and EDIV it gave the phone. With
-`SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2`, boot imports them when our
+`BT_PRF_STORE_IMPORT_STOCK_V2`, boot imports them when our
 identity root key differs from stock's, regenerating our LTK as
 d1(ER, DIV, 0) with Rand 0. When the phone asks for that key, the transport
 checks its EDIV against DIV ^ dm(DHK, Rand) and stands in Rand 0 for

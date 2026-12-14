@@ -307,7 +307,7 @@ static bool prv_fetch_field(uint8_t *field_out, size_t offset, size_t field_size
 #define SPRF_FETCH_FIELD(data, name) \
   prv_fetch_field((uint8_t *)&data, offsetof(SharedPRFData, name), sizeof(data))
 
-#ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK
 #define STOCK_SPRF_NUM_PAGES                                                                   \
   (PART_STOCK_SHARED_PRF_STORAGE_SIZE / \
    sizeof(SharedPRFData))
@@ -439,7 +439,7 @@ bool shared_prf_storage_imported_stock(void) {
 }
 #endif
 
-#ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2
 //! The stock snowy firmware's shared PRF storage (its "v2_sprf" code, struct
 //! version 3): one struct at the start of the region.
 #define STOCK_V2_VERSION   3
@@ -589,13 +589,13 @@ void pbl_bt_prf_store_init(void) {
       prv_erase_region_and_save(&data);
     }
 
-#ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK
     prv_import_stock();
 #endif
   }
   prv_unlock();
 
-#ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2
   // Through the API, which takes the lock itself.
   prv_import_stock_v2();
 #endif

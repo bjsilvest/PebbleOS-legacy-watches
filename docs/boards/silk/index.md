@@ -364,7 +364,7 @@ manager) before its HCI transport starts, then the vendor event
   from a pinned resolvable private address (e.g. `7B:CA:D6:4E:13:9B`) kept in
   the stock shared PRF storage (0x7FE000), next to their root keys and
   bonding. When our identity root key differs from stock's, boot copies that
-  entry into ours (`SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK`; the stock
+  entry into ours (`BT_PRF_STORE_IMPORT_STOCK`; the stock
   region is only read), and the watch always connects from the pinned
   address (`SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS`). NimBLE only takes static
   random addresses as its own, so the DA1468x transport puts the pinned

@@ -34,7 +34,7 @@
 
 #include <host/ble_hs.h>
 #include <host/ble_store.h>
-#ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2
 #include <pbl/services/shared_prf_storage/shared_prf_storage.h>
 #endif
 #endif
@@ -453,7 +453,7 @@ static int prv_resolve_cb(int obj_type, union ble_store_value *val, void *cookie
   return 0;
 }
 
-#ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2
 #define LE_LTK_REQ_LEN 13U
 
 static volatile uint32_t s_legacy_ltk_used;
@@ -563,7 +563,7 @@ static void prv_note_evt(struct ble_hci_ev *ev) {
 #ifdef CONFIG_BT_CONTROLLER_CC2564
   // First, so the local RPA lands in the enhanced event it may make.
   prv_conn_complete_resolve_peer(ev);
-#ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2
   prv_ltk_req_imported_bond(ev);
 #endif
 #endif

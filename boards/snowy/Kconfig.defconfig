@@ -21,7 +21,7 @@ config NIMBLE_ID_ADDR_PREFER_PUBLIC
 # The recovery firmware is the stock one, with its own (v2) shared PRF
 # storage. Import its keys and pairing so phones see one watch, already
 # paired, in either firmware. Stock snowy pinned no address.
-config SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
+config BT_PRF_STORE_IMPORT_STOCK_V2
     default y
 
 # Show the same 1% charge percent as the phone app (stock rounded to 10%).

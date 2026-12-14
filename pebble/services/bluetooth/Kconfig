@@ -7,6 +7,15 @@ config SERVICE_BLUETOOTH
     help
       Core Bluetooth service (pairing, bonding, local id, ...).
 
+config SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS
+    bool "Always use the pinned address"
+    depends on SERVICE_BLUETOOTH
+    help
+      Advertise and connect from the pinned address at all times, as the
+      recovery firmware does, instead of only while a bonding needs it. Use
+      when the recovery firmware is the stock one, so phones see the same
+      address in both.
+
 # iOS notifications. Off in the recovery firmware, which has no notification UI.
 config BT_ANCS_CLIENT
     default y if !RECOVERY_FW

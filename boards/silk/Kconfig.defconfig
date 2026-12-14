@@ -19,7 +19,7 @@ endchoice
 
 # The recovery firmware is the stock one, with its own shared PRF storage and
 # pinned address. Import both so phones see one watch in either firmware.
-config SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK
+config BT_PRF_STORE_IMPORT_STOCK
     default y
 
 config SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS
