@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+config SENSOR_ACCEL_LIS3DH
+    bool "ST LIS3DH"
+    depends on SOC_STM32F4
+    select EXTI
+    select GPIO
+    select I2C
+    select KERNEL_SYS_WORKQ_HIGH
+    help
+      Support for the ST LIS3DH accelerometer of the original Pebble.
