@@ -12,7 +12,7 @@
 
 #include <pbl/drivers/flash/qspi_flash.h>
 #include <pbl/drivers/flash/qspi_flash_definitions.h>
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/logging/logging.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
@@ -41,10 +41,10 @@ static void prv_port_init(QSPIPort *dev) {
     return;
   }
 
-  pbl_gpio_stm32_af(&dev->cs_gpio, dev->cs_af, 0, GPIO_Speed_100MHz);
-  pbl_gpio_stm32_af(&dev->clk_gpio, dev->clk_af, 0, GPIO_Speed_100MHz);
+  pbl_gpio_stm32f4_af(&dev->cs_gpio, dev->cs_af, 0, GPIO_Speed_100MHz);
+  pbl_gpio_stm32f4_af(&dev->clk_gpio, dev->clk_af, 0, GPIO_Speed_100MHz);
   for (int i = 0; i < QSPI_NUM_DATA_PINS; i++) {
-    pbl_gpio_stm32_af(&dev->data_gpio[i], dev->data_af, 0, GPIO_Speed_100MHz);
+    pbl_gpio_stm32f4_af(&dev->data_gpio[i], dev->data_af, 0, GPIO_Speed_100MHz);
   }
 
   // Never clock the flash faster than asked for.

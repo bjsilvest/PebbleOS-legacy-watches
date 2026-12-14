@@ -12,10 +12,10 @@
 #include <pbl/drivers/flash/s29vs.h>
 #include <pbl/drivers/imu/bmi160/bmi160.h>
 #include <pbl/drivers/imu/mag3110/mag3110.h>
-#include <pbl/drivers/uart/stm32.h>
+#include <pbl/drivers/uart/stm32f4.h>
 #include <pbl/drivers/vibe/pwm.h>
 
-extern const struct pbl_uart_stm32 s_dbg_uart;
+extern const struct pbl_uart_stm32f4 s_dbg_uart;
 extern const struct pbl_display_ice40lp s_display;
 extern const struct pbl_backlight s_backlight;
 extern const struct pbl_vibe_pwm s_vibe;

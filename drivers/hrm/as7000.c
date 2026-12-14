@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include <pbl/kernel/time.h>
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/drivers/hrm.h>
 #include <pbl/drivers/hrm/as7000.h>
 #include <pbl/drivers/watchdog.h>
@@ -340,7 +340,7 @@ static void prv_power_off(HRMDevice *dev) {
   } else {
     pbl_delayed_work_cancel(&state->boot_work);
   }
-  pbl_gpio_stm32_analog(&dev->int_gpio);
+  pbl_gpio_stm32f4_analog(&dev->int_gpio);
 
   const uint32_t elapsed_ms =
       (uint32_t)((pbl_uptime_ticks() - state->power_on_ticks) * 1000 / PBL_TICK_HZ);
@@ -567,7 +567,7 @@ void hrm_init(HRMDevice *dev) {
   pbl_delayed_work_init(&state->watchdog, prv_watchdog_cb);
   state->pres_detect_thrsh = prv_pres_detect_thrsh();
 
-  pbl_gpio_stm32_analog(&dev->int_gpio);
+  pbl_gpio_stm32f4_analog(&dev->int_gpio);
   pbl_gpio_configure(&dev->enable, PBL_GPIO_OUTPUT_ACTIVE);
   pbl_sleep_ms(BOOT_DELAY_MS);
   const bool found = prv_read(dev, ADDR_INFO_START, &info, sizeof(info));

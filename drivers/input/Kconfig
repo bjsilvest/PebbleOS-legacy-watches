@@ -3,29 +3,14 @@
 
 menu "Input"
 
-config INPUT_GPIO_KEYS
-    bool "GPIO keys"
-    default DT_HAS_GPIO_KEYS_ENABLED
-    depends on INPUT
-    select GPIO
-    help
-      Keys on GPIOs with interrupts, debounced in software.
+rsource "Kconfig.adbs_a320"
+rsource "Kconfig.adc_keys"
+rsource "Kconfig.gpio_keys"
+rsource "Kconfig.stm32_keys"
+rsource "Kconfig.rotary_encoder"
+rsource "Kconfig.tca8418"
+rsource "Kconfig.sdl"
 
-config INPUT_STM32_KEYS
-    bool "STM32 keys"
-    depends on EXTI
-    select HAL_STM32
-    select INPUT
-    help
-      Keys on STM32F4 GPIOs, debounced by sampling them with TIM4 as the
-      stock firmware does.
-
-config INPUT_SDL
-    bool "SDL keyboard"
-    default y if SOC_POSIX
-    depends on INPUT
-    select SDL
-    help
-      Watch buttons driven by the keyboard, through SDL, in a native build.
+rsource "touch/Kconfig"
 
 endmenu

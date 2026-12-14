@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+config HRM_AS7000
+    bool "ams AS7000"
+    depends on SOC_STM32F4
+    help
+      Support for the ams AS7000 heart rate sensor of the Pebble 2 HR. Uses
+      the application already in the sensor flash and reports heart rate
+      only. The sensor is probed at boot, so the Pebble 2 SE runs the same
+      firmware.
+
+config HRM_AS7000_HRV
+    bool "AS7000 HRV (PRV application)"
+    depends on HRM_AS7000
+    select HRM_HRV
+    help
+      While an app asks for HRV, ask the sensor to run its undocumented PRV
+      (pulse rate variability) application next to HRM, as the Pebble
+      Time 2 runs HRV only while an app asks. Falls back to HRM alone if
+      the sensor does not start with PRV. Never writes the sensor flash.
+      With PRV running the LEDs pulse too fast to see flicker, so they
+      look solid. Apps get no HRV data yet: the PRV results are not
+      decoded.
+
+config HRM_AS7000_PRV_PROBE
+    bool "AS7000 PRV probe (diagnostic)"
+    depends on HRM_AS7000_HRV
+    help
+      Record the registers around the PPG block at each handshake, for
+      Settings > System > Information and app logs, to work out the PRV
+      results. The Information row can also ask for HRV itself.

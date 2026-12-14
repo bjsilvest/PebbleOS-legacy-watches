@@ -8,7 +8,7 @@
 #include <errno.h>
 
 #include <pbl/drivers/audio/stm32/dfsdm_definitions.h>
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/math.h>
@@ -25,14 +25,14 @@ static const struct pbl_audio_stm32_dfsdm *prv_dev(const struct pbl_audio_dai *d
 }
 
 static void prv_enable_gpio(const struct pbl_audio_stm32_dfsdm *this) {
-  pbl_gpio_stm32_af(&this->ck_gpio, this->gpio_af, 0, GPIO_Medium_Speed);
-  pbl_gpio_stm32_af(&this->sd_gpio, this->gpio_af, 0, GPIO_Medium_Speed);
+  pbl_gpio_stm32f4_af(&this->ck_gpio, this->gpio_af, 0, GPIO_Medium_Speed);
+  pbl_gpio_stm32f4_af(&this->sd_gpio, this->gpio_af, 0, GPIO_Medium_Speed);
 }
 
 static void prv_disable_gpio(const struct pbl_audio_stm32_dfsdm *this) {
   // Clock held low, data floating in analog mode, for the lowest power.
   pbl_gpio_configure(&this->ck_gpio, PBL_GPIO_OUTPUT_LOW);
-  pbl_gpio_stm32_analog(&this->sd_gpio);
+  pbl_gpio_stm32f4_analog(&this->sd_gpio);
 }
 
 static void prv_dfsdm_configure(const struct pbl_audio_stm32_dfsdm *this) {

@@ -1,75 +1,103 @@
-/* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <pbl/drivers/rng.h>
-#include <pbl/kernel/mutex.h>
+#include <errno.h>
+#include <stdint.h>
 
-#include <pbl/soc/stm32/regs.h>
-#include <pbl/kernel/assert.h>
-#include <pbl/kernel/fatal.h>
+#include <pbl/devicetree.h>
+#include <pbl/drivers/rng/driver.h>
+#include <pbl/drivers/rng/stm32.h>
+#include <pbl/kernel/delay.h>
+#include <pbl/kernel/mmio.h>
+#include <pbl/logging/logging.h>
+#include <pbl/util/misc.h>
 
-// Give up on a peripheral that never becomes ready (e.g. not emulated).
-#define MAX_POLLS 100000U
+#include <hardware/stm32_rng.h>
 
-static PBL_MUTEX_DEFINE(s_rng_lock);
+PBL_LOG_MODULE_DEFINE(driver_rng_stm32, CONFIG_DRIVER_RNG_LOG_LEVEL);
 
-bool rng_rand(uint32_t *rand_out) {
-  PBL_ASSERTN(rand_out);
+// A word takes 42 RNG clock cycles once the generator runs, its first a few hundred
+#define DRDY_TIMEOUT_US 1000U
 
-  bool success = false;
-  // maximum number of seed errors we allow before giving up:
-  uint8_t attempts_left = 3;
-  uint8_t non_equal_count = 0;
-  uint32_t previous_value = 0;
-  uint32_t polls = 0;
+// Words to read after a seed error, to empty the output pipeline
+#define SEED_ERROR_FLUSH 12U
 
-  pbl_mutex_lock(&s_rng_lock, PBL_FOREVER);
-  RCC->AHB2ENR |= RCC_AHB2ENR_RNGEN;
-  RNG->CR |= RNG_CR_RNGEN;
+static inline uint32_t prv_getreg(const struct pbl_rng_stm32 *stm32, uint32_t offset) {
+  return pbl_readl(stm32->base + offset);
+}
 
-  while (true) {
-    while (attempts_left && polls++ < MAX_POLLS) {
-      const uint32_t status = RNG->SR;
+static inline void prv_putreg(const struct pbl_rng_stm32 *stm32, uint32_t offset, uint32_t value) {
+  pbl_writel(value, stm32->base + offset);
+}
 
-      // Clock errors would indicate a programming error (RNG clock not 48 MHz).
-      PBL_ASSERTN((status & (RNG_SR_CECS | RNG_SR_CEIS)) == 0);
+// Restarts the generator after a seed error, the recovery the reference manual describes
+static void prv_recover(const struct pbl_rng_stm32 *stm32) {
+  prv_putreg(stm32, STM32_RNG_SR_OFFSET, (uint32_t)~RNG_SR_SEIS);
+  for (uint32_t i = 0U; i < SEED_ERROR_FLUSH; i++) {
+    (void)prv_getreg(stm32, STM32_RNG_DR_OFFSET);
+  }
+  prv_putreg(stm32, STM32_RNG_CR_OFFSET, 0U);
+  prv_putreg(stm32, STM32_RNG_CR_OFFSET, RNG_CR_RNGEN);
+}
 
-      if (status & (RNG_SR_SECS | RNG_SR_SEIS)) {
-        // On a seed error ST recommends clearing SEI and restarting the RNG.
-        RNG->SR &= ~RNG_SR_SEIS;
-        RNG->CR &= ~RNG_CR_RNGEN;
-        RNG->CR |= RNG_CR_RNGEN;
-        non_equal_count = 0;
-        previous_value = 0;
-        --attempts_left;
-        continue;
-      }
+static int prv_read(const struct pbl_rng_stm32 *stm32, uint32_t *out) {
+  uint32_t sr;
+  int ret;
 
-      if (status & RNG_SR_DRDY) {
-        break;
-      }
-    }
-
-    if (!attempts_left || polls >= MAX_POLLS) {
-      break;
-    }
-
-    // FIPS 140-2 continuous test: never use the first value after enabling,
-    // and fail if two consecutive values are equal.
-    *rand_out = RNG->DR;
-    if (*rand_out != previous_value) {
-      ++non_equal_count;
-      if (non_equal_count >= 2) {
-        success = true;
-        break;
-      }
-    }
-    previous_value = *rand_out;
+  ret = PBL_POLL_BUSY_US(((sr = prv_getreg(stm32, STM32_RNG_SR_OFFSET)) &
+                          (RNG_SR_DRDY | RNG_SR_SECS | RNG_SR_CECS)) != 0U,
+                         1U, DRDY_TIMEOUT_US);
+  if (ret != 0) {
+    return ret;
   }
 
-  RNG->CR &= ~RNG_CR_RNGEN;
-  RCC->AHB2ENR &= ~RCC_AHB2ENR_RNGEN;
-  pbl_mutex_unlock(&s_rng_lock);
+  if ((sr & (RNG_SR_SECS | RNG_SR_CECS)) != 0U) {
+    if ((sr & RNG_SR_SECS) != 0U) {
+      prv_recover(stm32);
+    }
+    prv_putreg(stm32, STM32_RNG_SR_OFFSET, (uint32_t)~RNG_SR_CEIS);
+    return -EIO;
+  }
 
-  return success;
+  *out = prv_getreg(stm32, STM32_RNG_DR_OFFSET);
+
+  // A zero word may be read while a seed error comes up
+  return *out == 0U ? -EAGAIN : 0;
 }
+
+static int prv_init(const struct pbl_rng *rng) {
+  const struct pbl_rng_stm32 *stm32 = PBL_CONTAINER_OF(rng, const struct pbl_rng_stm32, rng);
+  int ret;
+
+  ret = pbl_clk_enable(&stm32->clk);
+  if (ret != 0) {
+    return ret;
+  }
+
+  prv_putreg(stm32, STM32_RNG_CR_OFFSET, RNG_CR_RNGEN);
+
+  return 0;
+}
+
+static int prv_read_word(const struct pbl_rng *rng, uint32_t *word) {
+  const struct pbl_rng_stm32 *stm32 = PBL_CONTAINER_OF(rng, const struct pbl_rng_stm32, rng);
+  int ret = -EIO;
+
+  // A seed error recovers on its own, after the restart
+  for (uint32_t attempt = 0U; attempt < 3U && ret != 0; attempt++) {
+    ret = prv_read(stm32, word);
+  }
+
+  if (ret != 0) {
+    PBL_LOG_ERR("Random number generation failed: %d", ret);
+  }
+
+  return ret;
+}
+
+const struct pbl_rng_ops pbl_rng_stm32_ops = {
+  .init = prv_init,
+  .read_word = prv_read_word,
+};
+
+#include PBL_DT_INSTANCES(st_stm32_rng)

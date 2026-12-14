@@ -11,7 +11,7 @@
 
 #include <stdint.h>
 
-#include <pbl/drivers/rtc/stm32.h>
+#include <pbl/drivers/rtc/stm32f4.h>
 #include <pbl/drivers/timer.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/kernel/types.h>

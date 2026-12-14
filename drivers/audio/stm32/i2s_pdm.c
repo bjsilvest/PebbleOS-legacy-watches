@@ -9,7 +9,7 @@
 #include <errno.h>
 
 #include <pbl/drivers/audio/stm32/i2s_pdm_definitions.h>
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/drivers/pmic.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/misc.h>
@@ -22,14 +22,14 @@ static const struct pbl_audio_stm32_i2s_pdm *prv_dev(const struct pbl_audio_dai 
 }
 
 static void prv_enable_gpio(const struct pbl_audio_stm32_i2s_pdm *mic) {
-  pbl_gpio_stm32_af(&mic->ck_gpio, mic->gpio_af, 0, GPIO_High_Speed);
-  pbl_gpio_stm32_af(&mic->sd_gpio, mic->gpio_af, 0, GPIO_High_Speed);
+  pbl_gpio_stm32f4_af(&mic->ck_gpio, mic->gpio_af, 0, GPIO_High_Speed);
+  pbl_gpio_stm32f4_af(&mic->sd_gpio, mic->gpio_af, 0, GPIO_High_Speed);
 }
 
 static void prv_disable_gpio(const struct pbl_audio_stm32_i2s_pdm *mic) {
   // Clock held low, data floating in analog mode, for the lowest power.
   pbl_gpio_configure(&mic->ck_gpio, PBL_GPIO_OUTPUT_LOW);
-  pbl_gpio_stm32_analog(&mic->sd_gpio);
+  pbl_gpio_stm32f4_analog(&mic->sd_gpio);
 }
 
 static void prv_i2s_configure(const struct pbl_audio_stm32_i2s_pdm *mic) {

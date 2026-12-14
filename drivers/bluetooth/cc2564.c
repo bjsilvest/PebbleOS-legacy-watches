@@ -25,8 +25,8 @@
 
 #include <pbl/drivers/bluetooth/cc2564.h>
 #include <pbl/drivers/exti.h>
-#include <pbl/drivers/gpio/stm32.h>
-#include <pbl/drivers/uart/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
+#include <pbl/drivers/uart/stm32f4.h>
 #include <pbl/kernel/sem.h>
 #include <pbl/kernel/thread.h>
 #include <pbl/logging/logging.h>
@@ -220,7 +220,7 @@ static void prv_uart_init(void) {
 
 static void prv_slow_clock_enable(void) {
   // MCO1 outputs the LSE: the chip's 32 kHz slow clock (and the FPGA's).
-  pbl_gpio_stm32_af(&BOARD_MCO1, GPIO_AF_MCO, 0, GPIO_Speed_2MHz);
+  pbl_gpio_stm32f4_af(&BOARD_MCO1, GPIO_AF_MCO, 0, GPIO_Speed_2MHz);
   RCC_MCO1Config(RCC_MCO1Source_LSE, RCC_MCO1Div_1);
 }
 
@@ -398,7 +398,7 @@ void cc2564_hold_rts(bool hold) {
     // High: the controller must not send.
     pbl_gpio_configure(&BOARD_BT_HOST_RTS, PBL_GPIO_OUTPUT_HIGH);
   } else {
-    pbl_gpio_stm32_af(&BOARD_BT_HOST_RTS, GPIO_AF_USART1, 0, GPIO_Speed_50MHz);
+    pbl_gpio_stm32f4_af(&BOARD_BT_HOST_RTS, GPIO_AF_USART1, 0, GPIO_Speed_50MHz);
   }
 }
 

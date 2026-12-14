@@ -52,6 +52,7 @@ set(PBL_TEST_DEFINES
   "CLAR_FIXTURE_PATH=\"${PBL_BASE}/tests/fixtures/\""
   CONFIG_ANALYTICS=1
   CONFIG_LOG=1
+  CONFIG_DEVICE_NAMES=1
   # The flash layout every test sees; it belongs to no platform.
   CONFIG_BOARD_PARTITIONS_DUAL_SLOT=1
   CONFIG_PBLBOOT=1
@@ -62,12 +63,12 @@ set(PBL_TEST_DEFINES
   CONFIG_KERNEL_STACK_ALIGN=8
   CONFIG_KERNEL_MUTEX_LOCK_LR=1
   CONFIG_KERNEL_TICK_HZ=1024
-  CONFIG_KERNEL_IRQ_PRIO_KERNEL=255
-  CONFIG_KERNEL_IRQ_PRIO_MAX_SYSCALL=191
   CONFIG_KERNEL_STACK_GUARD_SIZE=0
   CONFIG_KERNEL_USER_STACK_GUARD_SIZE=0
   CONFIG_APP_THREAD_PRIO=2
   CONFIG_WORKER_THREAD_PRIO=1
+  CONFIG_KERNEL_SYS_WORKQ=1
+  CONFIG_KERNEL_SYS_WORKQ_HIGH=1
   CONFIG_KERNEL_SYS_WORKQ_STACK_SIZE=4096
   CONFIG_KERNEL_SYS_WORKQ_PRIO=1
   CONFIG_KERNEL_SYS_WORKQ_BOOST_PRIO=3
@@ -110,13 +111,15 @@ add_custom_target(pbl_generated_headers)
 
 # FIXME: remove include/pbl once all modules use the prefix
 pbl_include_directories(${PBL_BASE}/include ${PBL_BASE}/include/pbl)
+pbl_include_directories(${PBL_BASE}/pebble/include)
 
 add_subdirectory(${PBL_BASE}/third_party/nanopb ${CMAKE_BINARY_DIR}/third_party/nanopb)
 add_subdirectory(${PBL_BASE}/pebble/services/protobuf_log/proto
                  ${CMAKE_BINARY_DIR}/pebble/services/protobuf_log/proto)
 add_subdirectory(${PBL_BASE}/lib/util ${CMAKE_BINARY_DIR}/lib/util)
-add_subdirectory(${PBL_BASE}/lib/btutil ${CMAKE_BINARY_DIR}/lib/btutil)
+add_subdirectory(${PBL_BASE}/third_party/speex ${CMAKE_BINARY_DIR}/third_party/speex)
 add_subdirectory(${PBL_BASE}/lib/kraepelin ${CMAKE_BINARY_DIR}/lib/kraepelin)
+add_subdirectory(${PBL_BASE}/lib/vanhees ${CMAKE_BINARY_DIR}/lib/vanhees)
 add_subdirectory(${PBL_BASE}/subsys/crc ${CMAKE_BINARY_DIR}/libcrc)
 add_subdirectory(${PBL_BASE}/tools/pdc2png ${CMAKE_BINARY_DIR}/tools/pdc2png)
 set(PBL_PROTO_INCLUDE_DIR ${CMAKE_BINARY_DIR}/pebble/services/protobuf_log/proto)
@@ -202,7 +205,6 @@ pbl_test_broken(
   # Crash (round-display segfault) and build (rect/round, platform)
   # issues are fixed; what is left is missing gabbro golden .pbi images
   # that need visual review before they can be regenerated.
-  test_gap_le_connect
 )
 
 include(modules.cmake)
@@ -213,7 +215,8 @@ file(GLOB_RECURSE pbl_test_dirs CONFIGURE_DEPENDS
 list(SORT pbl_test_dirs)
 foreach(list_file ${pbl_test_dirs})
   get_filename_component(dir ${list_file} DIRECTORY)
-  if(NOT dir STREQUAL "vendor/duma")
+  # The network tests and the fuzzers build programs of their own
+  if(NOT dir STREQUAL "vendor/duma" AND NOT dir MATCHES "^(net|fuzz)/")
     add_subdirectory(${dir})
   endif()
 endforeach()

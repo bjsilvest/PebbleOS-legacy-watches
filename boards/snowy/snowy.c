@@ -7,7 +7,7 @@
 #include <pbl/drivers/display/ice40lp.h>
 #include <pbl/drivers/flash/s29vs.h>
 #include <pbl/drivers/dma/stm32.h>
-#include <pbl/drivers/i2c/stm32.h>
+#include <pbl/drivers/i2c/stm32f4.h>
 #include <pbl/drivers/imu/bmi160/bmi160.h>
 #include <pbl/drivers/imu/mag3110/mag3110.h>
 #include <pbl/drivers/input/stm32_keys.h>
@@ -15,7 +15,7 @@
 #include <pbl/drivers/pmic/max14690.h>
 #include <pbl/drivers/pwm/stm32.h>
 #include <pbl/drivers/temp/stm32.h>
-#include <pbl/drivers/uart/stm32.h>
+#include <pbl/drivers/uart/stm32f4.h>
 #include <pbl/drivers/vibe/pwm.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/util/size.h>
@@ -36,9 +36,9 @@ static UARTDevice DBG_UART_DEVICE = {
   .irqn = PBL_IRQN(USART3),
 };
 PBL_IRQ_CONNECT(USART3, 13, uart_irq_handler, &DBG_UART_DEVICE, 0);
-PBL_UART_STM32_DEFINE(s_dbg_uart, "usart3", 115200, &DBG_UART_DEVICE);
+PBL_UART_STM32F4_DEFINE(s_dbg_uart, "usart3", 115200, &DBG_UART_DEVICE);
 
-#ifdef CONFIG_BT_HCI_UART_STM32
+#ifdef CONFIG_NIMBLE_HCI_UART_STM32
 // Bluetooth HCI
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -95,10 +95,10 @@ PBL_IRQ_CONNECT(DMA2_Stream5, 14, pbl_dma_stm32_irq_handler, &ICE40LP_TX_DMA, 0)
 // I2C1: PMIC and compass
 ///////////////////////////////////////////////////////////////////////////////
 
-PBL_I2C_STM32_DEFINE(s_i2c1, "i2c1", I2C1, RCC_APB1Periph_I2C1, 400000, PBL_GPIO(STM32_GPIOB, 6, 0),
+PBL_I2C_STM32F4_DEFINE(s_i2c1, "i2c1", I2C1, RCC_APB1Periph_I2C1, 400000, PBL_GPIO(STM32_GPIOB, 6, 0),
                      GPIO_AF_I2C1, PBL_GPIO(STM32_GPIOB, 9, 0), GPIO_AF_I2C1, nullptr);
-PBL_IRQ_CONNECT(I2C1_EV, 12, pbl_i2c_stm32_ev_irq_handler, &s_i2c1, 0);
-PBL_IRQ_CONNECT(I2C1_ER, 12, pbl_i2c_stm32_er_irq_handler, &s_i2c1, 0);
+PBL_IRQ_CONNECT(I2C1_EV, 12, pbl_i2c_stm32f4_ev_irq_handler, &s_i2c1, 0);
+PBL_IRQ_CONNECT(I2C1_ER, 12, pbl_i2c_stm32f4_er_irq_handler, &s_i2c1, 0);
 
 static const struct pbl_i2c_dev I2C_SLAVE_MAX14690 = PBL_I2C_DEV(&s_i2c1.bus, 0x28);
 

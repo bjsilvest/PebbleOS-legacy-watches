@@ -1,79 +1,99 @@
-/* SPDX-FileCopyrightText: 2026 Brian Silvestri */
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #pragma once
 
 #include <stdint.h>
 
-#include <pbl/drivers/gpio.h>
-#include <pbl/drivers/i2c.h>
+#include <pbl/drivers/clk.h>
+#include <pbl/drivers/i2c/driver.h>
+#include <pbl/drivers/pinctrl.h>
 #include <pbl/kernel/irq.h>
 
-#include <pbl/soc/stm32/regs.h>
+/**
+ * @defgroup drivers_i2c_stm32 STM32 I2C
+ * @ingroup drivers_i2c
+ * @brief @ref drivers_i2c driver for the I2C controllers of the STM32H7, in master mode.
+ * @{
+ */
 
-enum pbl_i2c_stm32_xfer_state {
-  PBL_I2C_STM32_START,
-  PBL_I2C_STM32_ADDRESS_TX,
-  PBL_I2C_STM32_ADDRESS_RX,
-  PBL_I2C_STM32_WRITE_DATA,
-  PBL_I2C_STM32_END_WRITE,
-  PBL_I2C_STM32_READ_DATA,
-  PBL_I2C_STM32_COMPLETE,
-};
-
+/** @cond INTERNAL_HIDDEN */
 struct pbl_i2c_stm32_state {
-  enum pbl_i2c_stm32_xfer_state xfer_state;
   struct pbl_i2c_msg *msgs;
   uint8_t num_msgs;
-  uint8_t msg;
+  // Message and byte the transfer is at, and the end of the segment it is in
+  uint8_t idx;
+  uint8_t seg_end;
+  uint32_t pos;
+  // Bytes left in the segment, and moved since it started
+  uint32_t left;
+  uint32_t moved;
   uint16_t addr;
-  uint32_t idx;
-  //! A transfer holds off STOP mode, which would stop the controller.
+  bool read;
+  // Stop, which stops the kernel clock, is kept off while a transfer runs
   bool stop_blocked;
+  int error;
+  uint32_t timingr;
 };
+/** @endcond */
 
+/** @brief STM32 I2C bus. */
 struct pbl_i2c_stm32 {
-  /** I2C bus. */
+  /** Bus. */
   struct pbl_i2c_bus bus;
   /** Driver runtime state. */
   struct pbl_i2c_stm32_state *state;
-  /** Controller. */
-  I2C_TypeDef *i2c;
-  /** RCC APB1 enable bit. */
-  uint32_t rcc;
-  /** Clock speed in Hz. */
+  /** SCL and SDA pins. */
+  struct pbl_pinctrl pinctrl;
+  /** Kernel clock. */
+  struct pbl_clk clk;
+  /** Registers. */
+  uintptr_t base;
+  /** Bus clock frequency, in Hz. */
   uint32_t clock_hz;
-  /** SCL pin and its alternate function. */
-  struct pbl_gpio scl;
-  uint8_t scl_af;
-  /** SDA pin and its alternate function. */
-  struct pbl_gpio sda;
-  uint8_t sda_af;
   /** Event and error interrupts. */
-  pbl_irq_t ev_irqn;
-  pbl_irq_t er_irqn;
+  pbl_irq_t irq_ev;
+  pbl_irq_t irq_er;
 };
 
+/** @cond INTERNAL_HIDDEN */
 extern const struct pbl_i2c_bus_ops pbl_i2c_stm32_ops;
+/** @endcond */
 
-#define PBL_I2C_STM32_DEFINE(sym, _name, _inst, _rcc, _clock_hz, _scl, _scl_af, _sda, _sda_af, \
-                             _deps)                                                            \
-  PBL_I2C_BUS_STATE_DEFINE(sym);                                                               \
-  static struct pbl_i2c_stm32_state sym##_stm32_state;                                         \
-  const struct pbl_i2c_stm32 sym = {                                                           \
-    .bus = PBL_I2C_BUS_INIT(sym, _name, &pbl_i2c_stm32_ops, _deps),                            \
-    .state = &sym##_stm32_state,                                                               \
-    .i2c = _inst,                                                                              \
-    .rcc = (_rcc),                                                                             \
-    .clock_hz = (_clock_hz),                                                                   \
-    .scl = _scl,                                                                               \
-    .scl_af = (_scl_af),                                                                       \
-    .sda = _sda,                                                                               \
-    .sda_af = (_sda_af),                                                                       \
-    .ev_irqn = PBL_IRQN(_inst##_EV),                                                           \
-    .er_irqn = PBL_IRQN(_inst##_ER),                                                           \
-  };                                                                                           \
-  PBL_DEVICE_REGISTER(sym, &sym.bus.dev)
+/**
+ * @brief Controller interrupt handler, connected by PBL_I2C_STM32_DEFINE().
+ *
+ * @param i2c Bus.
+ */
+void pbl_i2c_stm32_irq_handler(const struct pbl_i2c_stm32 *i2c);
 
-void pbl_i2c_stm32_ev_irq_handler(const struct pbl_i2c_stm32 *i2c);
-void pbl_i2c_stm32_er_irq_handler(const struct pbl_i2c_stm32 *i2c);
+/**
+ * @brief Define an STM32 I2C bus.
+ *
+ * @param sym Symbol.
+ * @param _name Name.
+ * @param _base Registers.
+ * @param _irq_ev Event interrupt.
+ * @param _irq_er Error interrupt.
+ * @param _clk Kernel clock, from PBL_CLK().
+ * @param _clock_hz Bus clock frequency, in Hz.
+ * @param _pinctrl Pin states.
+ */
+#define PBL_I2C_STM32_DEFINE(sym, _name, _base, _irq_ev, _irq_er, _clk, _clock_hz, _pinctrl)      \
+  PBL_I2C_BUS_STATE_DEFINE(sym);                                                                  \
+  static struct pbl_i2c_stm32_state sym##_stm32_state;                                            \
+  PBL_DEVICE_INSTANCE(sym, struct pbl_i2c_stm32, struct pbl_i2c_bus, bus){                        \
+    .bus = PBL_I2C_BUS_INIT(sym, _name, nullptr, &pbl_i2c_stm32_ops),                             \
+    .state = &sym##_stm32_state,                                                                  \
+    .pinctrl = PBL_PINCTRL(_pinctrl, nullptr, 0),                                                 \
+    .clk = _clk,                                                                                  \
+    .base = (_base),                                                                              \
+    .clock_hz = (_clock_hz),                                                                      \
+    .irq_ev = (_irq_ev),                                                                          \
+    .irq_er = (_irq_er),                                                                          \
+  };                                                                                              \
+  PBL_IRQ_CONNECT_NUM(_irq_ev, CONFIG_I2C_STM32_IRQ_PRIO, pbl_i2c_stm32_irq_handler, &sym##_inst, \
+                      0);                                                                         \
+  PBL_IRQ_CONNECT_NUM(_irq_er, CONFIG_I2C_STM32_IRQ_PRIO, pbl_i2c_stm32_irq_handler, &sym##_inst, 0)
+
+/** @} */

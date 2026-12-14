@@ -6,7 +6,7 @@
 #include "bmi160_private.h"
 #include "bmi160_regs.h"
 
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 
 #include <pbl/kernel/delay.h>
 #include <pbl/soc/stm32/regs.h>
@@ -20,9 +20,9 @@ static const struct pbl_gpio s_mosi = PBL_GPIO(STM32_GPIOA, 7, 0);
 static const struct pbl_gpio s_scs = PBL_GPIO(STM32_GPIOA, 4, PBL_GPIO_ACTIVE_LOW);
 
 void bmi160_spi_init(void) {
-  pbl_gpio_stm32_af(&s_sclk, GPIO_AF_SPI1, 0, GPIO_Speed_50MHz);
-  pbl_gpio_stm32_af(&s_miso, GPIO_AF_SPI1, 0, GPIO_Speed_50MHz);
-  pbl_gpio_stm32_af(&s_mosi, GPIO_AF_SPI1, 0, GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&s_sclk, GPIO_AF_SPI1, 0, GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&s_miso, GPIO_AF_SPI1, 0, GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&s_mosi, GPIO_AF_SPI1, 0, GPIO_Speed_50MHz);
   pbl_gpio_configure(&s_scs, PBL_GPIO_OUTPUT_INACTIVE);
 
   RCC_ClocksTypeDef clocks;

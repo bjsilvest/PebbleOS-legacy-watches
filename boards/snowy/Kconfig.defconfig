@@ -11,11 +11,11 @@ config QEMU_MACHINE
 # Like the stock firmware, use the CC2564's factory (public, TI) address, so
 # the watch keeps its stock name and address. Fall back to one derived from
 # the serial number if the chip reports none.
-choice BT_ID_ADDR_SOURCE
-    default BT_ID_ADDR_SERIAL
+choice NIMBLE_ID_ADDR_SOURCE
+    default NIMBLE_ID_ADDR_SERIAL
 endchoice
 
-config BT_ID_ADDR_PREFER_PUBLIC
+config NIMBLE_ID_ADDR_PREFER_PUBLIC
     default y
 
 # The recovery firmware is the stock one, with its own (v2) shared PRF
@@ -65,11 +65,8 @@ config SERVICE_BATTERY_CAPACITY_HOURS
 config COREDUMP_BACKEND_FLASH_IMAGES
     default 2
 
-# The kernel heap is ~41 KB: a 128 ms mic queue and a 2 KB reserve do not fit
-# beside the Speex encoder once notifications are open. The stock and 4.44
-# drivers used a 40 ms buffer.
-config SERVICE_MIC_MANAGER_FIFO_MIN_MS
-    default 40
-
-config SERVICE_MIC_MANAGER_HEAP_RESERVE
-    default 1024
+# The kernel heap is ~41 KB: a 128 ms mic queue does not fit beside the
+# Speex encoder once notifications are open. The stock and 4.44 drivers used
+# a 40 ms buffer; the queue goes in 32 ms steps.
+config SERVICE_MIC_MANAGER_QUEUE_MIN_MS
+    default 32

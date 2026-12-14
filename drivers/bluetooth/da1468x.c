@@ -22,7 +22,7 @@
 #include <pbl/drivers/exti.h>
 #include <pbl/drivers/gpio.h>
 #include <pbl/drivers/rtc.h>
-#include <pbl/drivers/uart/stm32.h>
+#include <pbl/drivers/uart/stm32f4.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/kernel/sem.h>
 #include <pbl/kernel/thread.h>

@@ -6,13 +6,13 @@
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
 #include <pbl/pp/session.h>
-#include <pbl/services/audio_endpoint.h>
-#include <pbl/services/mic_manager.h>
-#include <pbl/services/mic_stream.h>
-#include <pbl/services/voice/voice_speex.h>
-#include <pbl/services/voice_endpoint.h>
 
 #include <kernel/events.h>
+#include <pebble/services/audio_endpoint.h>
+#include <pebble/services/mic_manager.h>
+#include <pebble/services/mic_stream.h>
+#include <pebble/services/voice/voice_speex.h>
+#include <pebble/services/voice_endpoint.h>
 #include <process_management/app_install_manager.h>
 #include <process_management/app_manager.h>
 
@@ -81,12 +81,12 @@ static MicStreamTeardown prv_teardown_locked(bool phone_expects_stop) {
 }
 
 //! Expects s_lock not held: the driver calls prv_mic_data_handler with its own lock held, and the
-//! endpoint takes bt_lock and may block on the send.
+//! endpoint takes its lock and may block on the send.
 static void prv_finish_teardown(const MicStreamTeardown *teardown) {
   // The mic stops first, so no frame arrives while the stop is sent. Also drops the reservation;
-  // no-op on the mic if it never started or dictation already took it. The shared encoder holds
-  // over 8 KB of kernel heap, so it goes too unless dictation has it.
-  mic_manager_release_and_cleanup(MicClientAppStream, voice_speex_deinit);
+  // no-op on the mic if it never started or dictation already took it.
+  mic_manager_release(MicClientAppStream);
+  voice_speex_deinit();
   pbl_free(teardown->chunk);
   if (teardown->close_transfer) {
     if (teardown->phone_expects_stop) {
@@ -122,7 +122,7 @@ static void prv_mic_data_handler(int16_t *samples, size_t sample_count, void *co
     len = voice_speex_encode_frame(samples, s_packet, sizeof(s_packet));
   }
   pbl_mutex_unlock(&s_lock);
-  // Unlocked as it takes bt_lock. A frame for a session that just closed is dropped.
+  // Unlocked as the endpoint takes its lock. A frame for a session that just closed is dropped.
   if (len > 0) {
     audio_endpoint_add_frame(session, s_packet, (uint8_t)len);
   }
@@ -143,7 +143,8 @@ static void prv_setup_timeout_bg(void *data) {
   }
 }
 
-//! The teardown takes bt_lock and stops the mic, so it never runs on the high priority queue.
+//! The teardown takes the endpoint lock and stops the mic, so it never runs on the high priority
+//! queue.
 static void prv_setup_timeout(struct pbl_work *work) {
   pbl_sys_work_call(prv_setup_timeout_bg, (void *)(uintptr_t)s_setup_timer_stream_id);
 }
@@ -164,7 +165,7 @@ static void prv_transfer_stopped_bg(void *data) {
   }
 }
 
-//! Called by the endpoint with bt_lock held, so s_lock is only taken on SysWorkq.
+//! Called by the endpoint with its lock held, so s_lock is only taken on SysWorkq.
 static void prv_transfer_stopped(AudioEndpointSessionId session_id) {
   pbl_sys_work_call(prv_transfer_stopped_bg, (void *)(uintptr_t)session_id);
 }
@@ -191,8 +192,8 @@ MicStreamServiceStartResult mic_stream_service_start(PebbleTask owner, uint32_t 
   if (!mic_manager_reserve(MicClientAppStream)) {
     return MicStreamServiceStartErrBusy;
   }
-  // Shared with dictation, which can't start while the mic is reserved
-  if (!voice_speex_is_initialized() && !voice_speex_init()) {
+  // Shared with dictation, which can't start while the mic is reserved. Released on teardown.
+  if (!voice_speex_init()) {
     mic_manager_release(MicClientAppStream);
     return MicStreamServiceStartErrNoMemory;
   }
@@ -200,6 +201,7 @@ MicStreamServiceStartResult mic_stream_service_start(PebbleTask owner, uint32_t 
   int16_t *chunk = pbl_malloc(chunk_samples * sizeof(int16_t));
   if (!chunk) {
     mic_manager_release(MicClientAppStream);
+    voice_speex_deinit();
     return MicStreamServiceStartErrNoMemory;
   }
   // Fails while a previous session still closes
@@ -207,6 +209,7 @@ MicStreamServiceStartResult mic_stream_service_start(PebbleTask owner, uint32_t 
   if (session == AUDIO_ENDPOINT_SESSION_INVALID_ID) {
     pbl_free(chunk);
     mic_manager_release(MicClientAppStream);
+    voice_speex_deinit();
     return MicStreamServiceStartErrBusy;
   }
 
@@ -215,6 +218,7 @@ MicStreamServiceStartResult mic_stream_service_start(PebbleTask owner, uint32_t 
     pbl_mutex_unlock(&s_lock);
     pbl_free(chunk);
     mic_manager_release(MicClientAppStream);
+    voice_speex_deinit();
     audio_endpoint_cancel_transfer(session);
     return MicStreamServiceStartErrNotForeground;
   }

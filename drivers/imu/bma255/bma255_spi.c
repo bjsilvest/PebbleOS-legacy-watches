@@ -7,7 +7,7 @@
 #include "bma255_regs.h"
 
 #include <pbl/kernel/time.h>
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/drivers/rtc.h>
 #include <pbl/kernel/delay.h>
 
@@ -27,9 +27,9 @@ static uint64_t s_last_write_ticks;
 static_assert(PBL_TICK_HZ < (1000000 / 450), "Tick period < 450us");
 
 void bma255_gpio_init(void) {
-  pbl_gpio_stm32_af(&s_sclk, GPIO_AF7_SPI3, 0, GPIO_Speed_50MHz);
-  pbl_gpio_stm32_af(&s_miso, GPIO_AF_SPI3, 0, GPIO_Speed_50MHz);
-  pbl_gpio_stm32_af(&s_mosi, GPIO_AF_SPI3, 0, GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&s_sclk, GPIO_AF7_SPI3, 0, GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&s_miso, GPIO_AF_SPI3, 0, GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&s_mosi, GPIO_AF_SPI3, 0, GPIO_Speed_50MHz);
   pbl_gpio_configure(&s_scs, PBL_GPIO_OUTPUT_INACTIVE);
 
   RCC_ClocksTypeDef clocks;

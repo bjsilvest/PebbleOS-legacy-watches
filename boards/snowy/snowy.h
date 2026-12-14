@@ -71,7 +71,7 @@ static const BoardConfigIce40Display BOARD_CONFIG_DISPLAY = {
 static const struct pbl_gpio BOARD_MCO1 = PBL_GPIO(STM32_GPIOA, 8, 0);
 
 
-#ifdef CONFIG_BT_HCI_UART_STM32
+#ifdef CONFIG_NIMBLE_HCI_UART_STM32
 // CC2564B HCI: USART1 with hardware flow control.
 extern UARTDevice *const BT_HCI_USART;
 #define BOARD_BT_HCI_USART USART1

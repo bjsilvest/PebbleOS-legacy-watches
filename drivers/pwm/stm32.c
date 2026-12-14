@@ -6,7 +6,7 @@
 
 #include <errno.h>
 
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/drivers/pwm/stm32.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/soc/stm32/sleep.h>
@@ -133,7 +133,7 @@ static int prv_apply(const struct pbl_pwm_controller *ctrl, uint8_t channel,
   prv_oc_init(pwm, channel, pulse, inversed);
 
   if ((st->running & PBL_BIT(channel)) == 0U) {
-    pbl_gpio_stm32_af(out, pwm->af, PBL_GPIO_PULL_DOWN, GPIO_Speed_100MHz);
+    pbl_gpio_stm32f4_af(out, pwm->af, PBL_GPIO_PULL_DOWN, GPIO_Speed_100MHz);
   }
 
   if (st->running == 0U) {

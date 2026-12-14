@@ -3,11 +3,11 @@
 
 #include <stdio.h>
 
-#include <pbl/services/timeline/notification_jumboji_table.h>
-#include <pbl/services/timeline/notification_layout.h>
 #include <pbl/util/size.h>
 
 #include <clar.h>
+#include <pebble/services/timeline/notification_jumboji_table.h>
+#include <pebble/services/timeline/notification_layout.h>
 
 // Stubs
 /////////////////////
@@ -15,6 +15,13 @@
 
 // Not in stubs_graphics.h: test_bitmap_layer.c defines its own.
 void graphics_draw_bitmap_in_rect(GContext *ctx, const GBitmap *src_bitmap, const GRect *rect) {
+}
+
+int16_t fonts_get_font_cap_offset(GFont font) {
+  return 0;
+}
+
+void grect_clip(GRect *rect_to_clip, const GRect *rect_clipper) {
 }
 
 // Statics
@@ -25,7 +32,7 @@ static const EmojiEntry s_emoji_table[] = JUMBOJI_TABLE(EMOJI_ENTRY);
 //////////////////////
 
 void test_jumboji__jumboji_table(void) {
-  for (unsigned int i = 0; i < ARRAY_LENGTH(s_emoji_table); i++) {
+  for (unsigned int i = 0; i < PBL_ARRAY_SIZE(s_emoji_table); i++) {
     const EmojiEntry *emoji = &s_emoji_table[i];
     const Codepoint codepoint = utf8_peek_codepoint((utf8_t *)emoji->string, nullptr);
     if (emoji->codepoint != codepoint) {

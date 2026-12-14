@@ -1,166 +1,219 @@
-/* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
-
-//! STM32F4 I2C (v1 controller), interrupt driven, as the stock firmware.
 
 #include <errno.h>
 
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/devicetree.h>
 #include <pbl/drivers/i2c/stm32.h>
+#include <pbl/kernel/idle.h>
 #include <pbl/kernel/irq.h>
-#include <pbl/soc/stm32/sleep.h>
+#include <pbl/kernel/mmio.h>
+#include <pbl/soc/st/idle.h>
+#include <pbl/util/bits.h>
+#include <pbl/util/math.h>
 #include <pbl/util/misc.h>
+#include <pbl/util/units.h>
 
-#include <pbl/kernel/assert.h>
-#include <pbl/kernel/fatal.h>
+#include <hardware/stm32_i2c.h>
 
-#define I2C_NORMAL_MODE_CLOCK_SPEED_MAX 100000
+// Most bytes a single NBYTES count covers
+#define NBYTES_MAX 255U
 
-#define I2C_READ_WRITE_BIT 0x01
+// Prescaled clock of the timing, at most this rate
+#define TICK_MAX_HZ 8000000U
 
-//! Event expected on entry to each state.
-static const uint32_t s_guard_events[] = {
-  [PBL_I2C_STM32_START] = I2C_EVENT_MASTER_MODE_SELECT,
-  [PBL_I2C_STM32_ADDRESS_TX] = I2C_EVENT_MASTER_TRANSMITTER_MODE_SELECTED,
-  [PBL_I2C_STM32_ADDRESS_RX] = I2C_EVENT_MASTER_RECEIVER_MODE_SELECTED,
-  [PBL_I2C_STM32_WRITE_DATA] = I2C_EVENT_MASTER_BYTE_TRANSMITTING,
-  [PBL_I2C_STM32_END_WRITE] = I2C_EVENT_MASTER_BYTE_TRANSMITTED,
-  [PBL_I2C_STM32_READ_DATA] = I2C_EVENT_MASTER_BYTE_RECEIVED,
-};
+#define CR1_IRQS \
+  (I2C_CR1_TXIE | I2C_CR1_RXIE | I2C_CR1_NACKIE | I2C_CR1_STOPIE | I2C_CR1_TCIE | I2C_CR1_ERRIE)
 
 static const struct pbl_i2c_stm32 *prv_i2c(const struct pbl_i2c_bus *bus) {
-  return container_of(bus, const struct pbl_i2c_stm32, bus);
+  return PBL_CONTAINER_OF(bus, const struct pbl_i2c_stm32, bus);
 }
 
-static uint32_t prv_pclk1(void) {
-  RCC_ClocksTypeDef clocks;
-  RCC_GetClocksFreq(&clocks);
-  return clocks.PCLK1_Frequency;
+static inline uint32_t prv_getreg(const struct pbl_i2c_stm32 *i2c, uint32_t offset) {
+  return pbl_readl(i2c->base + offset);
 }
 
-//! Fast mode uses duty cycle 2 (divider 3); find a clock not above the target.
-static uint32_t prv_clock_speed(uint32_t desired_hz) {
-  const uint32_t divider = (desired_hz > I2C_NORMAL_MODE_CLOCK_SPEED_MAX) ? 3 : 2;
-  const uint32_t pclk1 = prv_pclk1();
-  uint32_t prescaler = pclk1 / (desired_hz * divider);
-  if (pclk1 % (desired_hz * divider)) {
-    prescaler++;
+static inline void prv_putreg(const struct pbl_i2c_stm32 *i2c, uint32_t offset, uint32_t value) {
+  pbl_writel(value, i2c->base + offset);
+}
+
+static uint32_t prv_ticks(uint32_t ns, uint32_t tick_hz) {
+  return (uint32_t)PBL_DIV_ROUND_UP((uint64_t)ns * tick_hz, PBL_NSEC_PER_SEC);
+}
+
+// SCL low and high times within the period, no shorter than the minimums of the bus mode
+static int prv_timing(uint32_t ker_hz, uint32_t bus_hz, uint32_t *timingr) {
+  const bool fast = bus_hz > 100000U;
+  uint32_t presc = PBL_DIV_ROUND_UP(ker_hz, TICK_MAX_HZ) - 1U;
+  uint32_t tick_hz;
+  uint32_t period;
+  uint32_t low;
+  uint32_t high;
+  uint32_t scldel;
+
+  if (presc > 15U) {
+    return -EINVAL;
   }
-  return pclk1 / (prescaler * divider);
-}
 
-static void prv_stop_block(const struct pbl_i2c_stm32 *i2c) {
-  pbl_irq_lock();
-  if (!i2c->state->stop_blocked) {
-    i2c->state->stop_blocked = true;
-    soc_stm32_stop_block();
+  tick_hz = ker_hz / (presc + 1U);
+  period = tick_hz / bus_hz;
+  low = PBL_MAX(prv_ticks(fast ? 1300U : 4700U, tick_hz), period / 2U + 1U);
+  high = PBL_MAX(prv_ticks(fast ? 600U : 4000U, tick_hz), period - PBL_MIN(period, low));
+  scldel = PBL_MAX(prv_ticks(fast ? 100U : 250U, tick_hz), 1U);
+  if (low > 256U || high > 256U || scldel > 16U) {
+    return -EINVAL;
   }
-  pbl_irq_unlock();
-}
 
-static void prv_stop_release(const struct pbl_i2c_stm32 *i2c) {
-  pbl_irq_lock();
-  if (i2c->state->stop_blocked) {
-    i2c->state->stop_blocked = false;
-    soc_stm32_stop_release();
-  }
-  pbl_irq_unlock();
-}
-
-static void prv_disable_all_interrupts(I2C_TypeDef *i2c) {
-  i2c->CR2 &= ~(I2C_CR2_ITEVTEN | I2C_CR2_ITERREN | I2C_CR2_ITBUFEN);
-}
-
-// The pins are only handed to the peripheral while the bus is enabled, as the
-// stock firmware does: on a switched rail they sit low while it is off, and an
-// I2C seeing that can latch BUSY so that no reset clears it.
-static void prv_pins_input(const struct pbl_i2c_stm32 *i2c) {
-  pbl_gpio_configure(&i2c->scl, PBL_GPIO_INPUT);
-  pbl_gpio_configure(&i2c->sda, PBL_GPIO_INPUT);
-}
-
-static int prv_init(const struct pbl_i2c_bus *bus) {
-  const struct pbl_i2c_stm32 *i2c = prv_i2c(bus);
-
-  prv_pins_input(i2c);
-
-  RCC_APB1PeriphClockCmd(i2c->rcc, ENABLE);
-  I2C_DeInit(i2c->i2c);
-  RCC_APB1PeriphClockCmd(i2c->rcc, DISABLE);
-
-  pbl_irq_enable(i2c->ev_irqn);
-  pbl_irq_enable(i2c->er_irqn);
+  *timingr = PBL_FIELD_PREP(I2C_TIMINGR_PRESC_MASK, presc) |
+             PBL_FIELD_PREP(I2C_TIMINGR_SCLDEL_MASK, scldel - 1U) |
+             PBL_FIELD_PREP(I2C_TIMINGR_SDADEL_MASK, 1U) |
+             PBL_FIELD_PREP(I2C_TIMINGR_SCLH_MASK, high - 1U) |
+             PBL_FIELD_PREP(I2C_TIMINGR_SCLL_MASK, low - 1U);
 
   return 0;
 }
 
-static void prv_enable(const struct pbl_i2c_bus *bus) {
-  const struct pbl_i2c_stm32 *i2c = prv_i2c(bus);
+// Messages joined by NOSTART go out as one segment, the others each after a repeated START
+static void prv_segment(const struct pbl_i2c_stm32 *i2c, bool start) {
+  struct pbl_i2c_stm32_state *st = i2c->state;
+  uint32_t len = st->msgs[st->idx].len;
+  uint8_t end = st->idx + 1U;
 
-  pbl_gpio_stm32_af(&i2c->scl, i2c->scl_af, PBL_GPIO_OPEN_DRAIN, GPIO_Speed_50MHz);
-  pbl_gpio_stm32_af(&i2c->sda, i2c->sda_af, PBL_GPIO_OPEN_DRAIN, GPIO_Speed_50MHz);
-
-  RCC_APB1PeriphClockCmd(i2c->rcc, ENABLE);
-
-  I2C_InitTypeDef init;
-  I2C_StructInit(&init);
-  if (i2c->clock_hz > I2C_NORMAL_MODE_CLOCK_SPEED_MAX) {
-    init.I2C_DutyCycle = I2C_DutyCycle_2;
+  while (end < st->num_msgs && (st->msgs[end].flags & PBL_I2C_MSG_NOSTART) != 0U) {
+    len += st->msgs[end].len;
+    end++;
   }
-  init.I2C_ClockSpeed = prv_clock_speed(i2c->clock_hz);
-  init.I2C_Ack = I2C_Ack_Enable;
-  I2C_Init(i2c->i2c, &init);
-  I2C_Cmd(i2c->i2c, ENABLE);
+
+  st->seg_end = end;
+  st->pos = 0U;
+  st->left = len;
+  st->moved = 0U;
+  st->read = (st->msgs[st->idx].flags & PBL_I2C_MSG_READ) != 0U;
+
+  prv_putreg(i2c, STM32_I2C_CR2_OFFSET,
+             PBL_FIELD_PREP(I2C_CR2_SADD_MASK, (uint32_t)st->addr << 1) |
+                 (st->read ? I2C_CR2_RD_WRN : 0U) |
+                 PBL_FIELD_PREP(I2C_CR2_NBYTES_MASK, PBL_MIN(len, NBYTES_MAX)) |
+                 (len > NBYTES_MAX ? I2C_CR2_RELOAD : 0U) | (start ? I2C_CR2_START : 0U));
 }
 
-static void prv_disable(const struct pbl_i2c_bus *bus) {
-  const struct pbl_i2c_stm32 *i2c = prv_i2c(bus);
+// The byte of the segment the transfer is at, past the messages it finished
+static uint8_t *prv_byte(struct pbl_i2c_stm32_state *st) {
+  while (st->pos >= st->msgs[st->idx].len) {
+    st->idx++;
+    st->pos = 0U;
+  }
 
-  I2C_DeInit(i2c->i2c);
-  RCC_APB1PeriphClockCmd(i2c->rcc, DISABLE);
-  prv_pins_input(i2c);
+  st->left--;
+  st->moved++;
+
+  return &st->msgs[st->idx].buf[st->pos++];
 }
 
-static bool prv_is_busy(const struct pbl_i2c_stm32 *i2c) {
-  return (i2c->i2c->SR2 & I2C_SR2_BUSY) != 0;
+static void prv_stop_allow(const struct pbl_i2c_stm32 *i2c) {
+  struct pbl_i2c_stm32_state *st = i2c->state;
+  bool blocked;
+
+  pbl_irq_lock();
+  blocked = st->stop_blocked;
+  st->stop_blocked = false;
+  pbl_irq_unlock();
+
+  if (blocked) {
+    pbl_idle_state_release(SOC_STM32_IDLE_STOP);
+  }
 }
 
-static void prv_begin(const struct pbl_i2c_stm32 *i2c) {
-  i2c->state->xfer_state = PBL_I2C_STM32_START;
-  i2c->state->idx = 0;
-  i2c->i2c->CR1 |= I2C_CR1_ACK;
-  i2c->i2c->CR1 |= I2C_CR1_START;
+static void prv_complete(const struct pbl_i2c_stm32 *i2c, int status) {
+  pbl_modifyl(CR1_IRQS, 0U, i2c->base + STM32_I2C_CR1_OFFSET);
+  prv_stop_allow(i2c);
+  pbl_i2c_bus_complete(&i2c->bus, status);
+}
+
+// A bus error leaves the controller to be reset, which disabling it does
+static void prv_reset(const struct pbl_i2c_stm32 *i2c) {
+  pbl_modifyl(I2C_CR1_PE, 0U, i2c->base + STM32_I2C_CR1_OFFSET);
+  (void)prv_getreg(i2c, STM32_I2C_CR1_OFFSET);
+  pbl_modifyl(0U, I2C_CR1_PE, i2c->base + STM32_I2C_CR1_OFFSET);
+}
+
+void pbl_i2c_stm32_irq_handler(const struct pbl_i2c_stm32 *i2c) {
+  struct pbl_i2c_stm32_state *st = i2c->state;
+  uint32_t isr = prv_getreg(i2c, STM32_I2C_ISR_OFFSET);
+
+  if ((prv_getreg(i2c, STM32_I2C_CR1_OFFSET) & CR1_IRQS) == 0U) {
+    return;
+  }
+
+  if ((isr & (I2C_ISR_BERR | I2C_ISR_ARLO | I2C_ISR_OVR)) != 0U) {
+    prv_putreg(i2c, STM32_I2C_ICR_OFFSET, I2C_ICR_ALL);
+    prv_reset(i2c);
+    prv_complete(i2c, -EIO);
+    return;
+  }
+
+  // The controller sends the STOP after a NACK, which ends the transfer below
+  if ((isr & I2C_ISR_NACKF) != 0U) {
+    prv_putreg(i2c, STM32_I2C_ICR_OFFSET, I2C_ISR_NACKF);
+    if (st->error == 0) {
+      st->error = st->moved == 0U ? -ENXIO : -EIO;
+    }
+  }
+
+  if ((isr & I2C_ISR_TXIS) != 0U && !st->read && st->left > 0U) {
+    prv_putreg(i2c, STM32_I2C_TXDR_OFFSET, *prv_byte(st));
+  }
+
+  if ((isr & I2C_ISR_RXNE) != 0U && st->read && st->left > 0U) {
+    *prv_byte(st) = (uint8_t)prv_getreg(i2c, STM32_I2C_RXDR_OFFSET);
+  }
+
+  if ((isr & I2C_ISR_TCR) != 0U) {
+    pbl_modifyl(I2C_CR2_NBYTES_MASK | I2C_CR2_RELOAD | I2C_CR2_START | I2C_CR2_STOP,
+                PBL_FIELD_PREP(I2C_CR2_NBYTES_MASK, PBL_MIN(st->left, NBYTES_MAX)) |
+                    (st->left > NBYTES_MAX ? I2C_CR2_RELOAD : 0U),
+                i2c->base + STM32_I2C_CR2_OFFSET);
+  } else if ((isr & I2C_ISR_TC) != 0U) {
+    st->idx = st->seg_end;
+    if (st->idx < st->num_msgs) {
+      prv_segment(i2c, true);
+    } else {
+      pbl_modifyl(I2C_CR2_START, I2C_CR2_STOP, i2c->base + STM32_I2C_CR2_OFFSET);
+    }
+  }
+
+  if ((isr & I2C_ISR_STOPF) != 0U) {
+    prv_putreg(i2c, STM32_I2C_ICR_OFFSET, I2C_ISR_STOPF);
+    // A NACK leaves the byte that was to follow in the transmit register
+    prv_putreg(i2c, STM32_I2C_ISR_OFFSET, I2C_ISR_TXE);
+    if (st->error == 0 && st->seg_end < st->num_msgs) {
+      // A STOP the transfer did not ask for
+      st->error = -EIO;
+    }
+    prv_complete(i2c, st->error);
+  }
 }
 
 static int prv_start(const struct pbl_i2c_bus *bus, uint16_t addr, struct pbl_i2c_msg *msgs,
                      uint8_t num_msgs) {
   const struct pbl_i2c_stm32 *i2c = prv_i2c(bus);
-  struct pbl_i2c_stm32_state *state = i2c->state;
+  struct pbl_i2c_stm32_state *st = i2c->state;
 
-  for (uint8_t i = 0; i < num_msgs; i++) {
-    if (msgs[i].len == 0U) {
-      return -ENOTSUP;
-    }
+  if ((prv_getreg(i2c, STM32_I2C_ISR_OFFSET) & I2C_ISR_BUSY) != 0U) {
+    prv_reset(i2c);
   }
 
-  // A glitch can latch BUSY with the bus idle; only a reset clears it.
-  if (prv_is_busy(i2c)) {
-    i2c->i2c->CR1 |= I2C_CR1_SWRST;
-    i2c->i2c->CR1 &= ~I2C_CR1_SWRST;
-    prv_enable(bus);
-    if (prv_is_busy(i2c)) {
-      return -EBUSY;
-    }
-  }
+  st->msgs = msgs;
+  st->num_msgs = num_msgs;
+  st->idx = 0U;
+  st->addr = addr;
+  st->error = 0;
+  st->stop_blocked = true;
+  pbl_idle_state_block(SOC_STM32_IDLE_STOP);
 
-  state->msgs = msgs;
-  state->num_msgs = num_msgs;
-  state->msg = 0;
-  state->addr = addr;
-  prv_stop_block(i2c);
-
-  prv_begin(i2c);
-  i2c->i2c->CR2 |= I2C_CR2_ITEVTEN | I2C_CR2_ITERREN;
+  prv_putreg(i2c, STM32_I2C_ICR_OFFSET, I2C_ICR_ALL);
+  pbl_modifyl(0U, CR1_IRQS, i2c->base + STM32_I2C_CR1_OFFSET);
+  prv_segment(i2c, true);
 
   return 0;
 }
@@ -168,132 +221,56 @@ static int prv_start(const struct pbl_i2c_bus *bus, uint16_t addr, struct pbl_i2
 static void prv_abort(const struct pbl_i2c_bus *bus) {
   const struct pbl_i2c_stm32 *i2c = prv_i2c(bus);
 
-  prv_disable_all_interrupts(i2c->i2c);
-  i2c->i2c->CR1 |= I2C_CR1_STOP;
-  i2c->state->xfer_state = PBL_I2C_STM32_COMPLETE;
-  prv_stop_release(i2c);
+  pbl_modifyl(CR1_IRQS, 0U, i2c->base + STM32_I2C_CR1_OFFSET);
+  prv_reset(i2c);
+  prv_putreg(i2c, STM32_I2C_ICR_OFFSET, I2C_ICR_ALL);
+  prv_stop_allow(i2c);
 }
 
-static void prv_end_transfer_irq(const struct pbl_i2c_stm32 *i2c, int status) {
-  prv_disable_all_interrupts(i2c->i2c);
-  i2c->i2c->CR1 |= I2C_CR1_STOP;
-  i2c->state->xfer_state = PBL_I2C_STM32_COMPLETE;
-  prv_stop_release(i2c);
-  pbl_i2c_bus_complete(&i2c->bus, status);
+static void prv_enable(const struct pbl_i2c_bus *bus) {
+  const struct pbl_i2c_stm32 *i2c = prv_i2c(bus);
+
+  (void)pbl_clk_enable(&i2c->clk);
+  prv_putreg(i2c, STM32_I2C_CR1_OFFSET, 0U);
+  prv_putreg(i2c, STM32_I2C_TIMINGR_OFFSET, i2c->state->timingr);
+  prv_putreg(i2c, STM32_I2C_CR1_OFFSET, I2C_CR1_PE);
 }
 
-//! The current message is done: continue a write, restart for the next message or stop.
-static void prv_next_msg(const struct pbl_i2c_stm32 *i2c) {
-  struct pbl_i2c_stm32_state *state = i2c->state;
+static void prv_disable(const struct pbl_i2c_bus *bus) {
+  const struct pbl_i2c_stm32 *i2c = prv_i2c(bus);
 
-  state->msg++;
-  state->idx = 0;
-  if (state->msg == state->num_msgs) {
-    prv_end_transfer_irq(i2c, 0);
-  } else {
-    prv_begin(i2c);
-  }
+  prv_putreg(i2c, STM32_I2C_CR1_OFFSET, 0U);
+  (void)pbl_clk_disable(&i2c->clk);
 }
 
-void pbl_i2c_stm32_ev_irq_handler(const struct pbl_i2c_stm32 *i2c) {
-  I2C_TypeDef *regs = i2c->i2c;
-  struct pbl_i2c_stm32_state *state = i2c->state;
+static int prv_init(const struct pbl_i2c_bus *bus) {
+  const struct pbl_i2c_stm32 *i2c = prv_i2c(bus);
+  uint64_t rate_mhz;
+  int ret;
 
-  if (state->xfer_state == PBL_I2C_STM32_COMPLETE) {
-    // Spurious interrupt
-    regs->CR2 &= ~(I2C_CR2_ITEVTEN | I2C_CR2_ITBUFEN);
-    return;
+  if (i2c->clock_hz == 0U || i2c->clock_hz > 400000U) {
+    return -EINVAL;
   }
 
-  // Spurious byte-transmitted and event-less interrupts follow repeated
-  // starts; ignore anything that is not the expected event.
-  if (I2C_CheckEvent(regs, s_guard_events[state->xfer_state]) == ERROR) {
-    return;
+  ret = pbl_clk_get_rate(&i2c->clk, &rate_mhz);
+  if (ret != 0) {
+    return ret;
   }
 
-  struct pbl_i2c_msg *msg = &state->msgs[state->msg];
-  const uint8_t addr = state->addr << 1;
-
-  switch (state->xfer_state) {
-    case PBL_I2C_STM32_START:
-      if ((msg->flags & PBL_I2C_MSG_READ) != 0U) {
-        regs->DR = addr | I2C_READ_WRITE_BIT;
-        if (msg->len == 1) {
-          // NACK the only byte to stop the device sending.
-          regs->CR1 &= ~I2C_CR1_ACK;
-        }
-        state->xfer_state = PBL_I2C_STM32_ADDRESS_RX;
-      } else {
-        regs->DR = addr & ~I2C_READ_WRITE_BIT;
-        state->xfer_state = PBL_I2C_STM32_ADDRESS_TX;
-      }
-      break;
-
-    case PBL_I2C_STM32_ADDRESS_TX:
-      regs->CR2 |= I2C_CR2_ITBUFEN;
-      state->xfer_state = PBL_I2C_STM32_WRITE_DATA;
-      regs->DR = msg->buf[state->idx++];
-      break;
-
-    case PBL_I2C_STM32_WRITE_DATA:
-      if (state->idx == msg->len) {
-        if (state->msg + 1 < state->num_msgs &&
-            (state->msgs[state->msg + 1].flags & PBL_I2C_MSG_NOSTART) != 0U) {
-          state->msg++;
-          state->idx = 0;
-          msg++;
-        } else {
-          regs->CR2 &= ~I2C_CR2_ITBUFEN;
-          state->xfer_state = PBL_I2C_STM32_END_WRITE;
-          break;
-        }
-      }
-      regs->DR = msg->buf[state->idx++];
-      break;
-
-    case PBL_I2C_STM32_END_WRITE:
-      prv_next_msg(i2c);
-      break;
-
-    case PBL_I2C_STM32_ADDRESS_RX:
-      regs->CR2 |= I2C_CR2_ITBUFEN;
-      state->xfer_state = PBL_I2C_STM32_READ_DATA;
-      break;
-
-    case PBL_I2C_STM32_READ_DATA:
-      msg->buf[state->idx++] = regs->DR;
-      if (state->idx + 1 == msg->len) {
-        // NACK the last byte.
-        regs->CR1 &= ~I2C_CR1_ACK;
-      } else if (state->idx == msg->len) {
-        regs->CR2 &= ~I2C_CR2_ITBUFEN;
-        prv_next_msg(i2c);
-      }
-      break;
-
-    default:
-      PBL_ASSERTN(false);
-      break;
-  }
-}
-
-void pbl_i2c_stm32_er_irq_handler(const struct pbl_i2c_stm32 *i2c) {
-  I2C_TypeDef *regs = i2c->i2c;
-  const enum pbl_i2c_stm32_xfer_state xfer_state = i2c->state->xfer_state;
-
-  if (xfer_state == PBL_I2C_STM32_COMPLETE) {
-    regs->CR2 &= ~I2C_CR2_ITERREN;
-    return;
+  ret = prv_timing((uint32_t)(rate_mhz / PBL_MILLIHZ_PER_HZ), i2c->clock_hz, &i2c->state->timingr);
+  if (ret != 0) {
+    return ret;
   }
 
-  // A NACK of the address: no device there.
-  const bool no_device =
-      (regs->SR1 & I2C_SR1_AF) != 0U &&
-      (xfer_state == PBL_I2C_STM32_ADDRESS_TX || xfer_state == PBL_I2C_STM32_ADDRESS_RX);
+  ret = pbl_pinctrl_select_state(&i2c->pinctrl, PBL_PINCTRL_STATE_DEFAULT);
+  if (ret != 0) {
+    return ret;
+  }
 
-  // Overrun, bus error or NACK: end the transfer.
-  regs->SR1 &= ~(I2C_SR1_OVR | I2C_SR1_BERR | I2C_SR1_AF | I2C_SR1_ARLO);
-  prv_end_transfer_irq(i2c, no_device ? -ENXIO : -EIO);
+  pbl_irq_enable(i2c->irq_ev);
+  pbl_irq_enable(i2c->irq_er);
+
+  return 0;
 }
 
 const struct pbl_i2c_bus_ops pbl_i2c_stm32_ops = {
@@ -303,3 +280,5 @@ const struct pbl_i2c_bus_ops pbl_i2c_stm32_ops = {
   .start = prv_start,
   .abort = prv_abort,
 };
+
+#include PBL_DT_INSTANCES(st_stm32f7_i2c)

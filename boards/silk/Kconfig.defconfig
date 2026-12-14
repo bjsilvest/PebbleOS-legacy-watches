@@ -13,8 +13,8 @@ config RESOURCES_BOARD
 
 # The DA14681 controller only has the SDK's placeholder public address. Derive
 # a random static one from the serial number like the legacy firmware.
-choice BT_ID_ADDR_SOURCE
-    default BT_ID_ADDR_SERIAL
+choice NIMBLE_ID_ADDR_SOURCE
+    default NIMBLE_ID_ADDR_SERIAL
 endchoice
 
 # The recovery firmware is the stock one, with its own shared PRF storage and

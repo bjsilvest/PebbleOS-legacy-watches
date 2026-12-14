@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+config INPUT_STM32_KEYS
+    bool "STM32 keys"
+    depends on EXTI
+    select HAL_STM32
+    select INPUT
+    help
+      Keys on STM32F4 GPIOs, debounced by sampling them with TIM4 as the
+      stock firmware does.

@@ -36,4 +36,4 @@ die_temp:
   include: pbl/drivers/temp/stm32.h
 rtc:
   symbol: STM32_RTC
-  include: pbl/drivers/rtc/stm32.h
+  include: pbl/drivers/rtc/stm32f4.h

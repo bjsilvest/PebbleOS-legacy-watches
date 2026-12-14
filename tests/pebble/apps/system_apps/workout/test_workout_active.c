@@ -4,7 +4,7 @@
 #include "fake_pfs.h"
 #include "test_workout_app_includes.h"
 
-#include <pbl/services/activity/health_util.h>
+#include <pbl/kernel/types.h>
 #include <pbl/util/units.h>
 
 #include <apps/system/workout/active.h>
@@ -12,6 +12,7 @@
 #include <apps/system/workout/dialog.h>
 #include <apps/system/workout/hr_history.h>
 #include <apps/system/workout/workout.h>
+#include <pebble/services/activity/health_util.h>
 #include <shell/prefs.h>
 
 // Only boards with a heart rate sensor build with CONFIG_HRM.
@@ -169,6 +170,7 @@ void test_workout_active__initialize(void) {
   s_hrm_is_present = s_has_hrm;
   workout_service_pause_workout(false);
   workout_service_stop_workout();
+  display_orientation_set_left(false);
 
   s_workout_data = (WorkoutData){};
   s_sports_data = (SportsData){};
@@ -437,7 +439,7 @@ void test_workout_active__sports_pace(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace, WorkoutMetricType_Hr};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 0);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -456,7 +458,7 @@ void test_workout_active__sports_pace_long_values(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace, WorkoutMetricType_Hr};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 0);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -475,7 +477,7 @@ void test_workout_active__sports_speed(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Speed, WorkoutMetricType_Hr};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 0);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -496,7 +498,7 @@ void test_workout_active__sports_no_hrm(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 0);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -515,7 +517,7 @@ void test_workout_active__sports_hr_z0(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace, WorkoutMetricType_Hr};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 1);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -534,7 +536,7 @@ void test_workout_active__sports_hr_z1(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace, WorkoutMetricType_Hr};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 1);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -553,7 +555,7 @@ void test_workout_active__sports_hr_z2(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace, WorkoutMetricType_Hr};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 1);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -572,7 +574,7 @@ void test_workout_active__sports_hr_z3(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace, WorkoutMetricType_Hr};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 1);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -593,7 +595,7 @@ void test_workout_active__sports_custom_field(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace, WorkoutMetricType_Custom};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 1);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -614,7 +616,7 @@ void test_workout_active__sports_custom_long_values(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace, WorkoutMetricType_Custom};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 1);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -635,7 +637,7 @@ void test_workout_active__sports_custom_hanging_label(void) {
   WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace, WorkoutMetricType_Custom};
 
   WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
-      top_metric, middle_metric, ARRAY_LENGTH(scrollable_metrics), scrollable_metrics,
+      top_metric, middle_metric, PBL_ARRAY_SIZE(scrollable_metrics), scrollable_metrics,
       &s_sports_data, &s_sports_controller);
   prv_create_window_and_render(active_window, 1);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
@@ -834,23 +836,56 @@ void test_workout_active__workout_render_heart_page_low(void) {
 extern void prv_select_click_handler(ClickRecognizerRef recognizer, void *context);
 extern void prv_down_click_handler(ClickRecognizerRef recognizer, void *context);
 
+static void prv_double_press_select(WorkoutActiveWindow *window) {
+  prv_select_click_handler(nullptr, window);
+  prv_select_click_handler(nullptr, window);
+}
+
 void test_workout_active__button_pause_cancel_resume_and_finish(void) {
   workout_service_start_workout(ActivitySessionType_Run);
   workout_service_set_current_workout_info(4500, 1800, 5000, 148, HRZone_Zone1);
   WorkoutActiveWindow *window = workout_active_create_for_activity_type(
       ActivitySessionType_Run, &s_workout_data, &s_workout_controller);
-  prv_select_click_handler(nullptr, window);
+  prv_double_press_select(window);
   cl_assert(workout_service_is_paused());
   prv_down_click_handler(nullptr, window);
   cl_assert(workout_service_is_workout_ongoing());
   prv_down_click_handler(nullptr, window);
   prv_select_click_handler(nullptr, window);
   cl_assert(!workout_service_is_paused());
-  prv_select_click_handler(nullptr, window);
+  prv_double_press_select(window);
   prv_down_click_handler(nullptr, window);
   prv_select_click_handler(nullptr, window);
   cl_assert(!workout_service_is_workout_ongoing());
   cl_assert_equal_i(s_workout_data.duration_s, 1800);
+}
+
+// Pausing takes two quick presses; a lone or slow press does not, and another button starts
+// over. Resuming takes one.
+void test_workout_active__pause_needs_double_press(void) {
+  workout_service_start_workout(ActivitySessionType_Run);
+  workout_service_set_current_workout_info(4500, 1800, 5000, 148, HRZone_Zone1);
+  WorkoutActiveWindow *window = workout_active_create_for_activity_type(
+      ActivitySessionType_Run, &s_workout_data, &s_workout_controller);
+  const uint64_t one_second = PBL_TICK_HZ;
+
+  prv_select_click_handler(nullptr, window);
+  cl_assert(!workout_service_is_paused());
+  fake_rtc_increment_ticks(one_second + 1);
+  prv_select_click_handler(nullptr, window);
+  cl_assert(!workout_service_is_paused());
+
+  prv_down_click_handler(nullptr, window);
+  prv_select_click_handler(nullptr, window);
+  cl_assert(!workout_service_is_paused());
+
+  fake_rtc_increment_ticks(one_second / 2);
+  prv_select_click_handler(nullptr, window);
+  cl_assert(workout_service_is_paused());
+
+  // Resuming takes one
+  prv_select_click_handler(nullptr, window);
+  cl_assert(!workout_service_is_paused());
 }
 
 // Resuming from another client while "END WORKOUT?" shows must not turn the next select into
@@ -860,12 +895,12 @@ void test_workout_active__external_resume_cancels_confirmation(void) {
   workout_service_set_current_workout_info(4500, 1800, 5000, 148, HRZone_Zone1);
   WorkoutActiveWindow *window = workout_active_create_for_activity_type(
       ActivitySessionType_Run, &s_workout_data, &s_workout_controller);
-  prv_select_click_handler(nullptr, window);
+  prv_double_press_select(window);
   prv_down_click_handler(nullptr, window);
   cl_assert(workout_service_is_paused());
   workout_service_pause_workout(false);
   prv_update_timer_callback(window);
-  prv_select_click_handler(nullptr, window);
+  prv_double_press_select(window);
   cl_assert(workout_service_is_paused());
   cl_assert(workout_service_is_workout_ongoing());
 }
@@ -1017,5 +1052,33 @@ void test_workout_active__workout_render_heart_plot_no_data(void) {
   WorkoutActiveWindow *window = workout_active_create_for_activity_type(
       ActivitySessionType_Run, &s_workout_data, &s_workout_controller);
   prv_render_history(window);
+  cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+}
+
+void test_workout_active__left_hand_metrics_use_parent_coordinates(void) {
+#if PBL_RECT
+  display_orientation_set_left(true);
+  WorkoutMetricType scrollable_metrics[] = {WorkoutMetricType_Pace, WorkoutMetricType_Hr};
+  WorkoutActiveWindow *active_window = workout_active_create_triple_layout(
+      WorkoutMetricType_Duration, WorkoutMetricType_Distance, PBL_ARRAY_SIZE(scrollable_metrics),
+      scrollable_metrics, &s_sports_data, &s_sports_controller);
+  Window *window = (Window *)active_window;
+  Layer *base = window->layer.first_child;
+  cl_assert_equal_i(base->frame.origin.x, ACTION_BAR_WIDTH);
+  cl_assert(base->first_child != nullptr);
+  for (Layer *metric = base->first_child; metric; metric = metric->next_sibling) {
+    cl_assert_equal_i(metric->frame.origin.x, 0);
+    cl_assert_equal_i(metric->frame.size.w, base->bounds.size.w);
+  }
+#endif
+}
+
+void test_workout_active__left_hand_workout_render_paused(void) {
+  display_orientation_set_left(true);
+  s_workout_data = (WorkoutData){.duration_s = 754, .distance_m = 2400, .avg_pace = 314};
+  workout_service_pause_workout(true);
+  WorkoutActiveWindow *window = workout_active_create_for_activity_type(
+      ActivitySessionType_Run, &s_workout_data, &s_workout_controller);
+  prv_create_window_and_render(window, 0);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
 }

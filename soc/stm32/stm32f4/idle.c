@@ -12,7 +12,7 @@
 #include <pbl/analytics/analytics.h>
 #include <pbl/bluetooth/hci_uart.h>
 #include <pbl/drivers/flash.h>
-#include <pbl/drivers/rtc/stm32.h>
+#include <pbl/drivers/rtc/stm32f4.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/kernel/idle.h>
 #include <pbl/kernel/time.h>
@@ -148,7 +148,7 @@ static void prv_collect_sleep_stats(void) {
                  (unsigned long)((stop * 10000U) / total));
   soc_stm32_sleep_stats_take(s_buf, sizeof(s_buf));
   PBL_LOG_ALWAYS("Sleep: blocked %s", s_buf);
-#ifdef CONFIG_BT_HCI_UART_STM32
+#ifdef CONFIG_NIMBLE_HCI_UART_STM32
   pbl_bt_hci_uart_copy_rx_stats(s_buf, sizeof(s_buf));
   PBL_LOG_ALWAYS("Sleep: hci %s", s_buf);
 #endif

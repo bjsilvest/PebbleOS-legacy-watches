@@ -47,7 +47,7 @@ static const BoardConfigSharpDisplay BOARD_CONFIG_DISPLAY = {
 };
 
 
-#ifdef CONFIG_BT_HCI_UART_STM32
+#ifdef CONFIG_NIMBLE_HCI_UART_STM32
 // DA14681 HCI: the bootrom UART pins, RX on USART6 and TX on USART2.
 extern UARTDevice *const BT_HCI_USART;
 extern UARTDevice *const BT_HCI_TX_UART;

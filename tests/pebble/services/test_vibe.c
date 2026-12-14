@@ -1,10 +1,13 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <pbl/drivers/sensor.h>
 #include <pbl/drivers/vibe.h>
+#include <pbl/kernel/mutex.h>
 #include <pbl/kernel/time.h>
-#include <pbl/services/vibe_pattern.h>
+#include <pbl/util/math.h>
 #include <pbl/util/size.h>
+#include <pbl/util/units.h>
 
 #include <applib/ui/vibes.h>
 #include <clar.h>
@@ -13,6 +16,7 @@
 #include <fake_pebble_tasks.h>
 #include <fake_rtc.h>
 #include <fake_work.h>
+#include <pebble/services/vibe_pattern.h>
 
 static struct pbl_mutex *s_last_locked_mutex;
 static struct pbl_mutex *s_history_mutex;
@@ -76,10 +80,12 @@ int pbl_vibe_stop(const struct pbl_vibe *vibe) {
   return 0;
 }
 
-const struct pbl_accel *const ACCEL = nullptr;
+const struct pbl_sensor *const ACCEL = nullptr;
 
-uint32_t pbl_accel_get_max_num_samples(const struct pbl_accel *accel) {
-  return 32;
+int pbl_sensor_attr_get(const struct pbl_sensor *sensor, enum pbl_sensor_type type,
+                        enum pbl_sensor_attr attr, int32_t *val) {
+  *val = 32;
+  return 0;
 }
 
 // helpers
@@ -95,7 +101,7 @@ static uint64_t prv_get_current_time() {
 //! starts mis-attributing segment boundaries.
 static void prv_snap_ticks_to_wall(void) {
   const uint64_t wall_ms = prv_get_current_time();
-  fake_rtc_set_ticks((wall_ms * PBL_TICK_HZ + 999) / 1000);
+  fake_rtc_set_ticks(PBL_DIV_ROUND_UP(wall_ms * PBL_TICK_HZ, PBL_MSEC_PER_SEC));
 }
 
 static void prv_run_vibes() {
@@ -151,7 +157,7 @@ void test_vibe__check_vibe_history(void) {
   const uint32_t custom_pattern_durations[] = {10, 12, 100, 123, 25, 5};
   const VibePattern custom_pattern = (VibePattern){
     .durations = custom_pattern_durations,
-    .num_segments = ARRAY_LENGTH(custom_pattern_durations)
+    .num_segments = PBL_ARRAY_SIZE(custom_pattern_durations)
   };
   uint64_t time_start = prv_get_current_time();
   sys_vibe_history_start_collecting();
@@ -166,11 +172,11 @@ void test_vibe__check_vibe_history_multiple(void) {
   const uint32_t custom_pattern_durations_2[] = {24, 50, 130, 112, 52, 9};
   const VibePattern custom_pattern_1 = (VibePattern){
     .durations = custom_pattern_durations_1,
-    .num_segments = ARRAY_LENGTH(custom_pattern_durations_1)
+    .num_segments = PBL_ARRAY_SIZE(custom_pattern_durations_1)
   };
   const VibePattern custom_pattern_2 = (VibePattern){
     .durations = custom_pattern_durations_2,
-    .num_segments = ARRAY_LENGTH(custom_pattern_durations_2)
+    .num_segments = PBL_ARRAY_SIZE(custom_pattern_durations_2)
   };
 
   sys_vibe_history_start_collecting();
@@ -298,7 +304,7 @@ void test_vibe__custom_pattern_with_amplitudes(void) {
   const VibePatternWithAmplitudes pattern = {
     .durations = durations,
     .amplitudes = amplitudes,
-    .num_segments = ARRAY_LENGTH(durations),
+    .num_segments = PBL_ARRAY_SIZE(durations),
   };
   vibes_enqueue_custom_pattern_with_amplitudes(pattern);
   prv_run_vibes();
@@ -314,7 +320,7 @@ void test_vibe__custom_pattern_with_amplitudes_clamped(void) {
   const VibePatternWithAmplitudes pattern = {
     .durations = durations,
     .amplitudes = amplitudes,
-    .num_segments = ARRAY_LENGTH(durations),
+    .num_segments = PBL_ARRAY_SIZE(durations),
   };
   vibes_enqueue_custom_pattern_with_amplitudes(pattern);
   prv_run_vibes();
@@ -328,7 +334,7 @@ void test_vibe__custom_pattern_with_null_amplitudes(void) {
   const VibePatternWithAmplitudes pattern = {
     .durations = durations,
     .amplitudes = nullptr,
-    .num_segments = ARRAY_LENGTH(durations),
+    .num_segments = PBL_ARRAY_SIZE(durations),
   };
   // Should return without crashing (early return on null amplitudes)
   vibes_enqueue_custom_pattern_with_amplitudes(pattern);
@@ -369,7 +375,7 @@ void test_vibe__custom_pattern_with_zero_amplitude(void) {
   const VibePatternWithAmplitudes pattern = {
     .durations = durations,
     .amplitudes = amplitudes,
-    .num_segments = ARRAY_LENGTH(durations),
+    .num_segments = PBL_ARRAY_SIZE(durations),
   };
   vibes_enqueue_custom_pattern_with_amplitudes(pattern);
   prv_run_vibes();
@@ -387,7 +393,7 @@ void test_vibe__custom_pattern_with_amplitudes_verifies_strength(void) {
   const VibePatternWithAmplitudes pattern = {
     .durations = durations,
     .amplitudes = amplitudes,
-    .num_segments = ARRAY_LENGTH(durations),
+    .num_segments = PBL_ARRAY_SIZE(durations),
   };
   vibes_enqueue_custom_pattern_with_amplitudes(pattern);
   prv_run_vibes();
@@ -437,7 +443,7 @@ void test_vibe__custom_pattern_ramp_down(void) {
   const VibePatternWithAmplitudes pattern = {
     .durations = durations,
     .amplitudes = amplitudes,
-    .num_segments = ARRAY_LENGTH(durations),
+    .num_segments = PBL_ARRAY_SIZE(durations),
   };
   vibes_enqueue_custom_pattern_with_amplitudes(pattern);
   prv_run_vibes();

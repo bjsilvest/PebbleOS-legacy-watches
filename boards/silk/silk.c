@@ -6,7 +6,7 @@
 #include <pbl/drivers/display/sharp_ls013b7dh01_stm32.h>
 #include <pbl/drivers/dma/stm32.h>
 #include <pbl/drivers/flash/mx25u.h>
-#include <pbl/drivers/i2c/stm32.h>
+#include <pbl/drivers/i2c/stm32f4.h>
 #include <pbl/drivers/imu/bma255/bma255.h>
 #include <pbl/drivers/input/stm32_keys.h>
 #include <pbl/drivers/audio/stm32/dfsdm_definitions.h>
@@ -14,7 +14,7 @@
 #include <pbl/drivers/pwm/stm32.h>
 #include <pbl/drivers/regulator/gpio.h>
 #include <pbl/drivers/temp/stm32.h>
-#include <pbl/drivers/uart/stm32.h>
+#include <pbl/drivers/uart/stm32f4.h>
 #include <pbl/drivers/vibe/pwm.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/util/size.h>
@@ -37,9 +37,9 @@ static UARTDevice DBG_UART_DEVICE = {
   .irqn = PBL_IRQN(USART1),
 };
 PBL_IRQ_CONNECT(USART1, 13, uart_irq_handler, &DBG_UART_DEVICE, 0);
-PBL_UART_STM32_DEFINE(s_dbg_uart, "usart1", 115200, &DBG_UART_DEVICE);
+PBL_UART_STM32F4_DEFINE(s_dbg_uart, "usart1", 115200, &DBG_UART_DEVICE);
 
-#ifdef CONFIG_BT_HCI_UART_STM32
+#ifdef CONFIG_NIMBLE_HCI_UART_STM32
 // Bluetooth HCI
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -136,10 +136,10 @@ PBL_FLASH_MX25U_DEFINE(s_flash, "flash", &QSPI_FLASH_DEVICE);
 // I2C3: PMIC (and HRM on Pebble 2 HR)
 ///////////////////////////////////////////////////////////////////////////////
 
-PBL_I2C_STM32_DEFINE(s_i2c3, "i2c3", I2C3, RCC_APB1Periph_I2C3, 400000, PBL_GPIO(STM32_GPIOA, 8, 0),
+PBL_I2C_STM32F4_DEFINE(s_i2c3, "i2c3", I2C3, RCC_APB1Periph_I2C3, 400000, PBL_GPIO(STM32_GPIOA, 8, 0),
                      GPIO_AF_I2C3, PBL_GPIO(STM32_GPIOB, 8, 0), GPIO_AF9_I2C3, nullptr);
-PBL_IRQ_CONNECT(I2C3_EV, 12, pbl_i2c_stm32_ev_irq_handler, &s_i2c3, 0);
-PBL_IRQ_CONNECT(I2C3_ER, 12, pbl_i2c_stm32_er_irq_handler, &s_i2c3, 0);
+PBL_IRQ_CONNECT(I2C3_EV, 12, pbl_i2c_stm32f4_ev_irq_handler, &s_i2c3, 0);
+PBL_IRQ_CONNECT(I2C3_ER, 12, pbl_i2c_stm32f4_er_irq_handler, &s_i2c3, 0);
 
 static const struct pbl_i2c_dev I2C_SLAVE_AS3701B = PBL_I2C_DEV(&s_i2c3.bus, 0x40);
 

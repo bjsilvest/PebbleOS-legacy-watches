@@ -4,10 +4,9 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include <pbl/drivers/mag.h>
+#include <pbl/drivers/sensor.h>
 #include <pbl/kernel/time.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/evented_timer.h>
 
 #include <applib/app.h>
 #include <applib/app_malloc.h>
@@ -15,6 +14,7 @@
 #include <applib/ui/text_layer.h>
 #include <applib/ui/window.h>
 #include <apps/prf/mfg_test_result.h>
+#include <pebble/services/evented_timer.h>
 #include <process_management/pebble_process_md.h>
 #include <process_state/app_state/app_state.h>
 
@@ -63,14 +63,20 @@ typedef struct {
 static void prv_update_display(void *context) {
   AppData *data = context;
 
-  MagData sample;
-  int ret = pbl_mag_peek(MAG, &sample);
+  int32_t nt[3];
+  int ret = pbl_sensor_read(MAG, PBL_SENSOR_SPEC(PBL_SENSOR_MAGN), 1000000000U, nt, nullptr);
 
   if (ret != 0) {
-    sniprintf(data->status_string, sizeof(data->status_string), "MAG ERROR:\n%d", ret);
+    snprintf(data->status_string, sizeof(data->status_string), "MAG ERROR:\n%d", ret);
     text_layer_set_text(&data->status, data->status_string);
     return;
   }
+
+  const struct {
+    int16_t x;
+    int16_t y;
+    int16_t z;
+  } sample = {(int16_t)(nt[0] / 100), (int16_t)(nt[1] / 100), (int16_t)(nt[2] / 100)};
 
   // Log raw magnetometer samples at debug level
   PBL_LOG_DBG("Mag (mG): X:%" PRIi16 " Y:%" PRIi16 " Z:%" PRIi16, sample.x, sample.y, sample.z);
@@ -79,9 +85,9 @@ static void prv_update_display(void *context) {
 
   switch (data->state) {
     case STATE_IDLE: {
-      sniprintf(data->status_string, sizeof(data->status_string),
-                "X: %" PRIi16 " mG\nY: %" PRIi16 " mG\nZ: %" PRIi16 " mG\n\nPress SEL", sample.x,
-                sample.y, sample.z);
+      snprintf(data->status_string, sizeof(data->status_string),
+               "X: %" PRIi16 " mG\nY: %" PRIi16 " mG\nZ: %" PRIi16 " mG\n\nPress SEL", sample.x,
+               sample.y, sample.z);
       break;
     }
 
@@ -112,10 +118,10 @@ static void prv_update_display(void *context) {
       int16_t curr_var_y = data->max_y - data->min_y;
       int16_t curr_var_z = data->max_z - data->min_z;
 
-      sniprintf(data->status_string, sizeof(data->status_string),
-                "Testing...\nRotate device\n\nX: %" PRId16 " mG\nY: %" PRId16 " mG\nZ: %" PRId16
-                " mG\n\n%" PRIu32 " sec remaining",
-                curr_var_x, curr_var_y, curr_var_z, (TEST_DURATION_MS - elapsed) / 1000 + 1);
+      snprintf(data->status_string, sizeof(data->status_string),
+               "Testing...\nRotate device\n\nX: %" PRId16 " mG\nY: %" PRId16 " mG\nZ: %" PRId16
+               " mG\n\n%" PRIu32 " sec remaining",
+               curr_var_x, curr_var_y, curr_var_z, (TEST_DURATION_MS - elapsed) / 1000 + 1);
 
       if (elapsed >= TEST_DURATION_MS) {
         // Store final variations
@@ -141,10 +147,10 @@ static void prv_update_display(void *context) {
         app_window_stack_pop(false);
         return;
       }
-      sniprintf(data->status_string, sizeof(data->status_string),
-                "MAG: %s\n\nX: %" PRId16 " mG\nY: %" PRId16 " mG\nZ: %" PRId16 " mG",
-                data->test_passed ? "PASS" : "FAIL", data->variation_x, data->variation_y,
-                data->variation_z);
+      snprintf(data->status_string, sizeof(data->status_string),
+               "MAG: %s\n\nX: %" PRId16 " mG\nY: %" PRId16 " mG\nZ: %" PRId16 " mG",
+               data->test_passed ? "PASS" : "FAIL", data->variation_x, data->variation_y,
+               data->variation_z);
       break;
     }
   }
@@ -179,7 +185,8 @@ static void prv_handle_init(void) {
   app_state_set_user_data(data);
 
   // Initialize magnetometer
-  (void)pbl_mag_set_sampling_interval(MAG, 50000U, nullptr);
+  (void)pbl_sensor_attr_set(MAG, PBL_SENSOR_MAGN, PBL_SENSOR_ATTR_SAMPLING_FREQUENCY,
+                            &(int32_t){20000});
 
   Window *window = &data->window;
   window_init(window, "");
@@ -212,7 +219,8 @@ static void prv_handle_init(void) {
 
 static void prv_handle_deinit(void) {
   evented_timer_cancel(s_timer);
-  (void)pbl_mag_set_sampling_interval(MAG, 0U, nullptr);
+  (void)pbl_sensor_attr_set(MAG, PBL_SENSOR_MAGN, PBL_SENSOR_ATTR_SAMPLING_FREQUENCY,
+                            &(int32_t){0});
 }
 
 static void s_main(void) {

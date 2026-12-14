@@ -44,7 +44,7 @@ CONFIG_AUDIO_STM32_I2S_PDM=y
 # No LE Audio: drop the ISO buffer pool, kernel heap is scarce on the F439.
 CONFIG_NIMBLE_BLE_TRANSPORT_ISO_COUNT=0
 
-CONFIG_BT_HCI_UART_STM32=y
+CONFIG_NIMBLE_HCI_UART_STM32=y
 CONFIG_BT_CONTROLLER_CC2564=y
 # No Bluetooth bring-up rows under Information: the port is tested.
 CONFIG_BT_CONTROLLER_DIAGNOSTICS=n
