@@ -7,11 +7,15 @@
 #include <string.h>
 
 #include <pbl/bluetooth/gap.h>
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2
+#include <pbl/bluetooth/le_crypto.h>
+#endif
 #include <pbl/bluetooth/prf_store.h>
 #include <pbl/board/partitions.h>
 #include <pbl/crc/crc.h>
 #include <pbl/drivers/flash.h>
 #include <pbl/drivers/rng.h>
+#include <pbl/fs/fs.h>
 #include <pbl/kernel/fatal.h>
 #include <pbl/kernel/malloc.h>
 #include <pbl/kernel/mutex.h>
@@ -307,22 +311,20 @@ static bool prv_fetch_field(uint8_t *field_out, size_t offset, size_t field_size
 #define SPRF_FETCH_FIELD(data, name) \
   prv_fetch_field((uint8_t *)&data, offsetof(SharedPRFData, name), sizeof(data))
 
+#if defined(CONFIG_BT_PRF_STORE_IMPORT_STOCK) || defined(CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2)
+static bool prv_key_is_nil(const uint8_t key[PBL_BT_PRF_STORE_KEY_SIZE]) {
+  static const uint8_t nil_key[PBL_BT_PRF_STORE_KEY_SIZE];
+  return memcmp(key, nil_key, sizeof(nil_key)) == 0;
+}
+#endif
+
 #ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK
-#define STOCK_SPRF_NUM_PAGES                                                                   \
-  (PART_STOCK_SHARED_PRF_STORAGE_SIZE / \
-   sizeof(SharedPRFData))
+#define STOCK_SPRF_NUM_PAGES (PART_STOCK_SHARED_PRF_STORAGE_SIZE / sizeof(SharedPRFData))
 
 // CRC of the stock entry last imported or seen, to notice a pairing made in the stock firmware
 #define STOCK_SPRF_SEEN_FILE "/sprf_stock_seen"
-// Our bonding database, which survives everything but a factory reset
-#define BONDING_DB_FILE "/gap_bonding_db"
-
-static bool s_imported_stock;
-
-static bool prv_key_is_nil(const struct pbl_bt_sm_key *key) {
-  const struct pbl_bt_sm_key nil_key = {};
-  return memcmp(key, &nil_key, sizeof(nil_key)) == 0;
-}
+// NimBLE's store, which survives everything but a factory reset
+#define BONDING_DB_FILE "/nimble_store"
 
 static bool prv_file_exists(const char *name) {
   struct pbl_fs_file file;
@@ -391,8 +393,8 @@ static void prv_import_stock(void) {
     }
   }
 
-  struct pbl_bt_sm_key *stock_irk = &stock->root_keys.keys[PBL_BT_SM_ROOT_KEY_TYPE_IDENTITY];
-  if (!found || stock->root_keys.crc == SPRF_UNWRITTEN_CRC || prv_key_is_nil(stock_irk)) {
+  const uint8_t *stock_ir = stock->root_keys.keys[PBL_BT_PRF_STORE_ROOT_KEY_IR].data;
+  if (!found || stock->root_keys.crc == SPRF_UNWRITTEN_CRC || prv_key_is_nil(stock_ir)) {
     PBL_LOG_DBG("No stock root keys to import");
     goto done;
   }
@@ -402,7 +404,8 @@ static void prv_import_stock(void) {
   pbl_flash_read(FLASH, prv_current_page_flash_addr() + offsetof(SharedPRFData, root_keys),
                  (uint8_t *)&ours, sizeof(ours));
   if (ours.crc != SPRF_UNWRITTEN_CRC &&
-      memcmp(&ours.keys[PBL_BT_SM_ROOT_KEY_TYPE_IDENTITY], stock_irk, sizeof(*stock_irk)) == 0 &&
+      memcmp(ours.keys[PBL_BT_PRF_STORE_ROOT_KEY_IR].data, stock_ir, PBL_BT_PRF_STORE_KEY_SIZE) ==
+          0 &&
       !prv_stock_changed(stock_crc)) {
     prv_set_stock_seen_crc(stock_crc);
     goto done;
@@ -410,17 +413,12 @@ static void prv_import_stock(void) {
 
   // Normal firmware replaces root keys missing either key with its own, so fill in the
   // encryption key if stock left it empty. NimBLE stores per-bonding LTKs and does not use it.
-  struct pbl_bt_sm_key *stock_er = &stock->root_keys.keys[PBL_BT_SM_ROOT_KEY_TYPE_ENCRYPTION];
+  uint8_t *stock_er = stock->root_keys.keys[PBL_BT_PRF_STORE_ROOT_KEY_ER].data;
   if (prv_key_is_nil(stock_er)) {
-    uint32_t words[sizeof(*stock_er) / sizeof(uint32_t)];
-    static_assert(sizeof(words) == sizeof(*stock_er), "root key is not whole words");
-    for (size_t i = 0; i < ARRAY_LENGTH(words); i++) {
-      if (!rng_rand(&words[i])) {
-        PBL_LOG_ERR("No random encryption root key; not importing");
-        goto done;
-      }
+    if (pbl_rng_read(RNG, stock_er, PBL_BT_PRF_STORE_KEY_SIZE) != 0) {
+      PBL_LOG_ERR("No random encryption root key; not importing");
+      goto done;
     }
-    memcpy(stock_er, words, sizeof(words));
     stock->root_keys.crc = pbl_crc32(0, SPRF_FIELD_DATA(&stock->root_keys),
                                      SPRF_FIELD_DATA_SIZE(sizeof(stock->root_keys)));
   }
@@ -428,14 +426,9 @@ static void prv_import_stock(void) {
   PBL_LOG_INFO("Importing the stock shared PRF storage");
   prv_erase_region_and_save(stock);
   prv_set_stock_seen_crc(stock_crc);
-  s_imported_stock = true;
 
 done:
   pbl_free(stock);
-}
-
-bool shared_prf_storage_imported_stock(void) {
-  return s_imported_stock;
 }
 #endif
 
@@ -449,12 +442,14 @@ typedef struct PBL_PACKED {
   char name[STOCK_V2_NAME_SIZE];
   uint16_t local_ediv;
   uint16_t local_div;
-  struct pbl_bt_sm_key ltk;
+  struct sprf_key ltk;
   uint64_t rand;
   uint16_t ediv;
-  struct pbl_bt_sm_key irk;
-  struct pbl_bt_device_internal identity;
-  struct pbl_bt_sm_key csrk;
+  struct sprf_key irk;
+  struct sprf_addr identity_addr;
+  uint8_t identity_flags;
+  uint8_t identity_rsvd;
+  struct sprf_key csrk;
   bool is_local_encryption_info_valid : 1;
   bool is_remote_encryption_info_valid : 1;
   bool is_remote_identity_info_valid : 1;
@@ -464,7 +459,7 @@ typedef struct PBL_PACKED {
 typedef struct PBL_PACKED {
   uint32_t version;
   char local_device_name[STOCK_V2_NAME_SIZE];
-  struct pbl_bt_sm_key root_keys[PBL_BT_SM_ROOT_KEY_TYPE_NUM];
+  uint8_t root_keys[PBL_BT_PRF_STORE_ROOT_KEY_NUM][PBL_BT_PRF_STORE_KEY_SIZE];
   StockV2BlePairing ble_data;
   uint8_t bt_classic_data[43];
   bool getting_started_is_complete;
@@ -473,18 +468,12 @@ typedef struct PBL_PACKED {
 static_assert(sizeof(StockV2BlePairing) == 91, "stock v2 BLE pairing layout");
 static_assert(sizeof(StockV2Data) == 191, "stock v2 shared PRF storage layout");
 
-static bool prv_key_is_nil_v2(const struct pbl_bt_sm_key *key) {
-  const struct pbl_bt_sm_key nil_key = {};
-  return memcmp(key, &nil_key, sizeof(nil_key)) == 0;
-}
-
-//! Imports the stock firmware's root keys, name and BLE pairing when our
-//! identity root key differs from its own. Stock (Bluetopia) did not store
-//! the LTK it gave the phone, only the DIV and EDIV: regenerate it and store
-//! it with the stock EDIV and a Rand of 0. The H4 transport checks a
-//! reconnecting phone's EDIV and then stands in Rand 0, so NimBLE finds the
-//! key; if the check fails, the phone pairs again. Never writes the stock
-//! region.
+//! Imports the stock firmware's root keys and BLE pairing when our identity
+//! root key differs from its own. Stock (Bluetopia) did not store the LTK it
+//! gave the phone, only the DIV and EDIV: regenerate it and store it with the
+//! stock EDIV and a Rand of 0. The H4 transport checks a reconnecting phone's
+//! EDIV and then stands in Rand 0, so NimBLE finds the key; if the check
+//! fails, the phone pairs again. Never writes the stock region.
 //!
 //! Stock swaps the legacy key roles: its ER is d1(IR, 3, 0) (the spec's
 //! DHK) and its DHK is the stored encryption root key; see
@@ -493,60 +482,56 @@ static void prv_import_stock_v2(void) {
   StockV2Data *stock = pbl_zalloc_check(sizeof(*stock));
   pbl_flash_read(FLASH, PART_STOCK_SHARED_PRF_STORAGE_OFFSET, (uint8_t *)stock, sizeof(*stock));
 
-  struct pbl_bt_sm_key *stock_er = &stock->root_keys[PBL_BT_SM_ROOT_KEY_TYPE_ENCRYPTION];
-  struct pbl_bt_sm_key *stock_ir = &stock->root_keys[PBL_BT_SM_ROOT_KEY_TYPE_IDENTITY];
-  if (stock->version != STOCK_V2_VERSION || prv_key_is_nil_v2(stock_ir) ||
-      prv_key_is_nil_v2(stock_er)) {
+  const uint8_t *stock_er = stock->root_keys[PBL_BT_PRF_STORE_ROOT_KEY_ER];
+  const uint8_t *stock_ir = stock->root_keys[PBL_BT_PRF_STORE_ROOT_KEY_IR];
+  if (stock->version != STOCK_V2_VERSION || prv_key_is_nil(stock_ir) || prv_key_is_nil(stock_er)) {
     PBL_LOG_DBG("No stock v2 root keys to import");
     goto done;
   }
 
-  struct pbl_bt_sm_key ours;
-  if (shared_prf_storage_get_root_key(PBL_BT_SM_ROOT_KEY_TYPE_IDENTITY, &ours) &&
-      memcmp(&ours, stock_ir, sizeof(ours)) == 0) {
+  uint8_t ours[PBL_BT_PRF_STORE_KEY_SIZE];
+  if (pbl_bt_prf_store_get_root_key(PBL_BT_PRF_STORE_ROOT_KEY_IR, ours) &&
+      memcmp(ours, stock_ir, sizeof(ours)) == 0) {
     goto done;
   }
 
   PBL_LOG_INFO("Importing the stock (v2) shared PRF storage");
-  shared_prf_storage_set_root_keys(stock->root_keys);
-
-  stock->local_device_name[STOCK_V2_NAME_SIZE - 1] = '\0';
-  if (stock->local_device_name[0] != '\0') {
-    shared_prf_storage_set_local_device_name(stock->local_device_name);
-  }
+  (void)pbl_bt_prf_store_set_root_keys(stock->root_keys);
 
   const StockV2BlePairing *ble = &stock->ble_data;
-  struct pbl_bt_sm_pairing_info info = {
-    .irk = ble->irk,
-    .identity = ble->identity,
-    .csrk = ble->csrk,
-    .is_remote_identity_info_valid = ble->is_remote_identity_info_valid,
-    .is_remote_signing_info_valid = ble->is_remote_signing_info_valid,
-    .remote_encryption_info =
-        {
-          .ltk = ble->ltk,
-          .rand = ble->rand,
-          .ediv = ble->ediv,
-        },
-    .is_remote_encryption_info_valid = ble->is_remote_encryption_info_valid,
+  struct ble_store_value_sec peer = {
+    .peer_addr.type =
+        (ble->identity_flags & SPRF_IDENTITY_FLAG_RANDOM) != 0U ? BLE_ADDR_RANDOM : BLE_ADDR_PUBLIC,
+    .key_size = KEY_SIZE,
   };
-  uint8_t er[16];
-  if (ble->is_local_encryption_info_valid && pbl_bt_le_d1(stock_ir->data, 3, 0, er) &&
-      pbl_bt_le_d1(er, ble->local_div, 0, info.local_encryption_info.ltk.data)) {
-    // The shared storage keeps no DIV: the transport regenerates the key instead.
-    info.local_encryption_info.ediv = ble->local_ediv;
-    info.local_encryption_info.rand = 0;
-    info.is_local_encryption_info_valid = true;
+  memcpy(peer.peer_addr.val, ble->identity_addr.octets, sizeof(peer.peer_addr.val));
+  struct ble_store_value_sec our = peer;
+
+  if (ble->is_remote_encryption_info_valid) {
+    peer.ltk_present = 1;
+    peer.ediv = ble->ediv;
+    peer.rand_num = ble->rand;
+    memcpy(peer.ltk, ble->ltk.data, KEY_SIZE);
   }
-  if (info.is_local_encryption_info_valid || info.is_remote_encryption_info_valid) {
+  if (ble->is_remote_identity_info_valid) {
+    peer.irk_present = 1;
+    memcpy(peer.irk, ble->irk.data, KEY_SIZE);
+  }
+
+  uint8_t er[PBL_BT_PRF_STORE_KEY_SIZE];
+  if (ble->is_local_encryption_info_valid && pbl_bt_le_d1(stock_ir, 3, 0, er) &&
+      pbl_bt_le_d1(er, ble->local_div, 0, our.ltk)) {
+    // The store keeps no DIV: the transport regenerates the key instead.
+    our.ltk_present = 1;
+    our.ediv = ble->local_ediv;
+    our.rand_num = 0;
+  }
+
+  if (peer.ltk_present || peer.irk_present || our.ltk_present) {
     char name[STOCK_V2_NAME_SIZE];
     memcpy(name, ble->name, sizeof(name));
     name[sizeof(name) - 1] = '\0';
-    shared_prf_storage_store_ble_pairing_data(&info, name, false, 0);
-  }
-
-  if (stock->getting_started_is_complete) {
-    shared_prf_storage_set_getting_started_complete(true);
+    (void)pbl_bt_prf_store_set_pairing(&peer, &our, name);
   }
 
 done:
