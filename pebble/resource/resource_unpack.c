@@ -10,11 +10,11 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <pbl/logging/logging.h>
 #include <pbl/fs/fs.h>
 #include <pbl/fs/pfs.h>
-
 #include <pbl/kernel/malloc.h>
+#include <pbl/logging/logging.h>
+
 #include <uzlib.h>
 
 #define UNPACK_MAGIC      "PBLZ"
@@ -80,7 +80,8 @@ static bool prv_file_is_current(const char *name, const UnpackHeader *hdr) {
   return current;
 }
 
-static bool prv_inflate_into(struct pbl_fs_file *file, uint32_t resource_id, uint32_t length, uint32_t pack_length) {
+static bool prv_inflate_into(struct pbl_fs_file *file, uint32_t resource_id, uint32_t length,
+                             uint32_t pack_length) {
 #ifdef CONFIG_RESOURCES_UNPACK_APP_RAM
   if ((size_t)__APP_RAM_size__ < UNPACK_WINDOW_SIZE) {
     PBL_LOG_ERR("App RAM is too small for the unpack window");

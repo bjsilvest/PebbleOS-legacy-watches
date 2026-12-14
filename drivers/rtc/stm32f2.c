@@ -22,9 +22,8 @@
 #include <pbl/kernel/irq.h>
 #include <pbl/kernel/types.h>
 #include <pbl/services/time.h>
-#include <pbl/system/rtc_registers.h>
-
 #include <pbl/soc/stm32/regs.h>
+#include <pbl/system/rtc_registers.h>
 
 #define RTC_ASYNC_PRESCALER 7
 #define RTC_SYNC_PRESCALER  3
@@ -192,5 +191,6 @@ static const struct pbl_rtc_ops s_ops = {
 };
 
 PBL_DEVICE_STATE_DEFINE(pbl_rtc_stm32f4);
-const struct pbl_rtc pbl_rtc_stm32f4 = PBL_RTC_INIT(pbl_rtc_stm32f4, "rtc", prv_init, nullptr, &s_ops);
+const struct pbl_rtc pbl_rtc_stm32f4 =
+    PBL_RTC_INIT(pbl_rtc_stm32f4, "rtc", prv_init, nullptr, &s_ops);
 PBL_DEVICE_REGISTER(pbl_rtc_stm32f4, &pbl_rtc_stm32f4.dev);

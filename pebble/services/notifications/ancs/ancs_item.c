@@ -114,7 +114,8 @@ static uint8_t *prv_add_action_msg_to_attribute(uint8_t *buffer,
 
 static int prv_set_multimedia_action_msg(char *buffer, size_t length) {
   const char *emoji_str = PBL_IF_RECT_ELSE(" " MULTIMEDIA_EMOJI, "\n" MULTIMEDIA_EMOJI);
-  return snprintf(buffer, length, "%s%s", pbl_i18n_get("sent an attachment", __FILE_NAME__), emoji_str);
+  return snprintf(buffer, length, "%s%s", pbl_i18n_get("sent an attachment", __FILE_NAME__),
+                  emoji_str);
 }
 
 //! @param buffer Pointer to a buffer large enough to hold all attribute strings required by

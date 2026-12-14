@@ -5,6 +5,7 @@
 
 #include "launcher.h"
 
+#include <pbl/kernel/malloc.h>
 #include <pbl/services/battery/battery_state.h>
 #include <pbl/services/bluetooth/bluetooth_ctl.h>
 #include <pbl/services/comm_session/session.h>
@@ -19,7 +20,6 @@
 #include <applib/ui/ui.h>
 #include <apps/system/launcher/launcher.h>
 #include <kernel/events.h>
-#include <pbl/kernel/malloc.h>
 #include <process_management/app_manager.h>
 #include <process_management/app_menu_data_source.h>
 #include <process_state/app_state/app_state.h>

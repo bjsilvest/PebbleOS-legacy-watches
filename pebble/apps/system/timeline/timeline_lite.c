@@ -10,24 +10,24 @@
 #include "timeline.h"
 
 #include <pbl/drivers/rtc.h>
+#include <pbl/i18n/i18n.h>
+#include <pbl/kernel/malloc.h>
+#include <pbl/kernel/time.h>
 #include <pbl/services/blob_db/pin_db.h>
 #include <pbl/services/clock.h>
 #include <pbl/services/evented_timer.h>
-#include <pbl/i18n/i18n.h>
 #include <pbl/services/time.h>
 #include <pbl/services/timeline/timeline_layout.h>
 #include <pbl/services/timeline/timeline_resources.h>
 #include <pbl/util/uuid.h>
 
 #include <applib/app.h>
+#include <applib/app_malloc.h>
 #include <applib/graphics/gdraw_command_image.h>
 #include <applib/graphics/utf8.h>
 #include <applib/ui/app_window_stack.h>
 #include <applib/ui/menu_cell_layer.h>
 #include <applib/ui/ui.h>
-#include <applib/app_malloc.h>
-#include <pbl/kernel/malloc.h>
-#include <pbl/kernel/time.h>
 #include <process_management/app_install_manager.h>
 #include <process_management/app_overlay.h>
 #include <process_management/process_manager.h>

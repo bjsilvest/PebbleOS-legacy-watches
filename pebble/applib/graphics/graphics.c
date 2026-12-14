@@ -634,8 +634,7 @@ bool graphics_frame_buffer_is_captured(GContext *ctx) {
 GBitmap *graphics_capture_frame_buffer_format(GContext *ctx, GBitmapFormat format) {
   PBL_ASSERTN(ctx);
   if (ctx->lock) {
-    APP_LOG(APP_LOG_LEVEL_WARNING,
-            "Frame buffer already captured");
+    APP_LOG(APP_LOG_LEVEL_WARNING, "Frame buffer already captured");
     return nullptr;
   }
   ctx->lock = true;

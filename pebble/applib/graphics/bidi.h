@@ -101,4 +101,4 @@ static inline bool bidi_contains_arabic(const utf8_t *start, const utf8_t *end) 
   return false;
 }
 
-#endif  // CONFIG_TEXT_RTL
+#endif // CONFIG_TEXT_RTL

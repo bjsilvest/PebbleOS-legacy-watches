@@ -37,12 +37,12 @@ extern const struct pbl_vibe_ops pbl_vibe_gpio_ops;
  * @param sym Symbol of the instance; the motor is @c sym.vibe.
  * @param _ctl Motor switch (struct pbl_gpio).
  */
-#define PBL_VIBE_GPIO_DEFINE(sym, _ctl)                                                    \
-  PBL_VIBE_STATE_DEFINE(sym);                                                              \
-  const struct pbl_vibe_gpio sym = {                                                       \
+#define PBL_VIBE_GPIO_DEFINE(sym, _ctl)                                                      \
+  PBL_VIBE_STATE_DEFINE(sym);                                                                \
+  const struct pbl_vibe_gpio sym = {                                                         \
     .vibe = PBL_VIBE_INIT(sym, "vibe_gpio", nullptr, &pbl_vibe_gpio_ops, VIBE_STRENGTH_OFF), \
-    .ctl = _ctl,                                                                           \
-  };                                                                                       \
+    .ctl = _ctl,                                                                             \
+  };                                                                                         \
   PBL_DEVICE_REGISTER(sym, &sym.vibe.dev)
 
 /** @} */

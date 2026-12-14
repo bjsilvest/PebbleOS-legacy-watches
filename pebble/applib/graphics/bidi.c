@@ -85,30 +85,30 @@ static BidiClass prv_ascii_class(Codepoint cp) {
 //! punctuation and presentation form blocks this engine knows about; anything
 //! else is L.
 static const uint16_t s_class_run_starts[] = {
-  0x0080, 0x00A0, 0x00A1, 0x00B0, 0x00B2, 0x00C0, 0x0300, 0x0370, 0x0590, 0x0591, 0x05BE, 0x05BF,
-  0x05C0, 0x05C1, 0x05C3, 0x05C4, 0x05C6, 0x05C7, 0x05C8, 0x0600, 0x0606, 0x0609, 0x060B, 0x060C,
-  0x060D, 0x0610, 0x061B, 0x064B, 0x0660, 0x066A, 0x066B, 0x066D, 0x0670, 0x0671, 0x06D6, 0x06DD,
-  0x06DE, 0x06DF, 0x06E5, 0x06E7, 0x06E9, 0x06EA, 0x06EE, 0x06F0, 0x06FA, 0x0730, 0x074B, 0x07A6,
-  0x07B1, 0x07C0, 0x07EB, 0x07F4, 0x07FD, 0x07FE, 0x0860, 0x0890, 0x0892, 0x0898, 0x08A0, 0x08CA,
-  0x08E2, 0x08E3, 0x0900, 0x1AB0, 0x1B00, 0x1DC0, 0x1E00, 0x2000, 0x200E, 0x200F, 0x2010, 0x20AC,
-  0x20AD, 0x20D0, 0x2100, 0x2212, 0x2213, 0x2C00, 0xFB1D, 0xFB50, 0xFE00, 0xFE10, 0xFE20, 0xFE30,
-  0xFE70, 0xFEFD
+  0x0080, 0x00A0, 0x00A1, 0x00B0, 0x00B2, 0x00C0, 0x0300, 0x0370, 0x0590, 0x0591, 0x05BE,
+  0x05BF, 0x05C0, 0x05C1, 0x05C3, 0x05C4, 0x05C6, 0x05C7, 0x05C8, 0x0600, 0x0606, 0x0609,
+  0x060B, 0x060C, 0x060D, 0x0610, 0x061B, 0x064B, 0x0660, 0x066A, 0x066B, 0x066D, 0x0670,
+  0x0671, 0x06D6, 0x06DD, 0x06DE, 0x06DF, 0x06E5, 0x06E7, 0x06E9, 0x06EA, 0x06EE, 0x06F0,
+  0x06FA, 0x0730, 0x074B, 0x07A6, 0x07B1, 0x07C0, 0x07EB, 0x07F4, 0x07FD, 0x07FE, 0x0860,
+  0x0890, 0x0892, 0x0898, 0x08A0, 0x08CA, 0x08E2, 0x08E3, 0x0900, 0x1AB0, 0x1B00, 0x1DC0,
+  0x1E00, 0x2000, 0x200E, 0x200F, 0x2010, 0x20AC, 0x20AD, 0x20D0, 0x2100, 0x2212, 0x2213,
+  0x2C00, 0xFB1D, 0xFB50, 0xFE00, 0xFE10, 0xFE20, 0xFE30, 0xFE70, 0xFEFD
 };
 
 static const uint8_t s_class_run_classes[] = {
-  BidiClassL, BidiClassCS, BidiClassON, BidiClassET, BidiClassON, BidiClassL, BidiClassNSM,
-  BidiClassL, BidiClassR, BidiClassNSM, BidiClassR, BidiClassNSM, BidiClassR, BidiClassNSM,
-  BidiClassR, BidiClassNSM, BidiClassR, BidiClassNSM, BidiClassR, BidiClassAN, BidiClassAL,
-  BidiClassET, BidiClassAL, BidiClassCS, BidiClassAL, BidiClassNSM, BidiClassAL, BidiClassNSM,
-  BidiClassAN, BidiClassET, BidiClassAN, BidiClassAL, BidiClassNSM, BidiClassAL, BidiClassNSM,
-  BidiClassAN, BidiClassAL, BidiClassNSM, BidiClassAL, BidiClassNSM, BidiClassAL, BidiClassNSM,
-  BidiClassAL, BidiClassEN, BidiClassAL, BidiClassNSM, BidiClassAL, BidiClassNSM, BidiClassAL,
-  BidiClassR, BidiClassNSM, BidiClassR, BidiClassNSM, BidiClassR, BidiClassAL, BidiClassAN,
-  BidiClassAL, BidiClassNSM, BidiClassAL, BidiClassNSM, BidiClassAN, BidiClassNSM, BidiClassL,
-  BidiClassNSM, BidiClassL, BidiClassNSM, BidiClassL, BidiClassON, BidiClassL, BidiClassR,
-  BidiClassON, BidiClassET, BidiClassON, BidiClassNSM, BidiClassON, BidiClassES, BidiClassON,
-  BidiClassL, BidiClassR, BidiClassAL, BidiClassNSM, BidiClassL, BidiClassNSM, BidiClassL,
-  BidiClassAL, BidiClassL
+  BidiClassL,   BidiClassCS,  BidiClassON,  BidiClassET,  BidiClassON,  BidiClassL,   BidiClassNSM,
+  BidiClassL,   BidiClassR,   BidiClassNSM, BidiClassR,   BidiClassNSM, BidiClassR,   BidiClassNSM,
+  BidiClassR,   BidiClassNSM, BidiClassR,   BidiClassNSM, BidiClassR,   BidiClassAN,  BidiClassAL,
+  BidiClassET,  BidiClassAL,  BidiClassCS,  BidiClassAL,  BidiClassNSM, BidiClassAL,  BidiClassNSM,
+  BidiClassAN,  BidiClassET,  BidiClassAN,  BidiClassAL,  BidiClassNSM, BidiClassAL,  BidiClassNSM,
+  BidiClassAN,  BidiClassAL,  BidiClassNSM, BidiClassAL,  BidiClassNSM, BidiClassAL,  BidiClassNSM,
+  BidiClassAL,  BidiClassEN,  BidiClassAL,  BidiClassNSM, BidiClassAL,  BidiClassNSM, BidiClassAL,
+  BidiClassR,   BidiClassNSM, BidiClassR,   BidiClassNSM, BidiClassR,   BidiClassAL,  BidiClassAN,
+  BidiClassAL,  BidiClassNSM, BidiClassAL,  BidiClassNSM, BidiClassAN,  BidiClassNSM, BidiClassL,
+  BidiClassNSM, BidiClassL,   BidiClassNSM, BidiClassL,   BidiClassON,  BidiClassL,   BidiClassR,
+  BidiClassON,  BidiClassET,  BidiClassON,  BidiClassNSM, BidiClassON,  BidiClassES,  BidiClassON,
+  BidiClassL,   BidiClassR,   BidiClassAL,  BidiClassNSM, BidiClassL,   BidiClassNSM, BidiClassL,
+  BidiClassAL,  BidiClassL
 };
 
 static BidiClass prv_class(Codepoint cp) {

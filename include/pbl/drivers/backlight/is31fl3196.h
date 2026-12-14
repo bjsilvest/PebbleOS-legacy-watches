@@ -48,13 +48,13 @@ extern const struct pbl_backlight_ops pbl_is31fl3196_ops;
  * @param ... Designated initializers of the remaining fields: @c sdb and
  *            @c status_led_compensation_mv.
  */
-#define PBL_IS31FL3196_DEFINE(sym, _bus, _addr, ...)                                            \
-  PBL_BACKLIGHT_STATE_DEFINE(sym);                                                              \
-  const struct pbl_is31fl3196 sym = {                                                           \
-    .backlight = PBL_BACKLIGHT_INIT(sym, "is31fl3196", &(_bus)->dev, &pbl_is31fl3196_ops),      \
-    .i2c = PBL_I2C_DEV(_bus, _addr),                                                            \
-    __VA_ARGS__                                                                                 \
-  };                                                                                            \
+#define PBL_IS31FL3196_DEFINE(sym, _bus, _addr, ...)                                       \
+  PBL_BACKLIGHT_STATE_DEFINE(sym);                                                         \
+  const struct pbl_is31fl3196 sym = {                                                      \
+    .backlight = PBL_BACKLIGHT_INIT(sym, "is31fl3196", &(_bus)->dev, &pbl_is31fl3196_ops), \
+    .i2c = PBL_I2C_DEV(_bus, _addr),                                                       \
+    __VA_ARGS__                                                                            \
+  };                                                                                       \
   PBL_DEVICE_REGISTER(sym, &sym.backlight.dev)
 
 /** @} */

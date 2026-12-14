@@ -17,9 +17,8 @@
 #include <pbl/drivers/gpio/stm32.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/delay.h>
-#include <pbl/task_wdt/task_wdt.h>
-
 #include <pbl/soc/stm32/regs.h>
+#include <pbl/task_wdt/task_wdt.h>
 
 #define CMD_WRITE_ENABLE          0x06
 #define CMD_READ_STATUS_REG       0x05
@@ -47,8 +46,8 @@
 #define LOCK_SECTOR_WRITE (1 << 0)
 
 #define N25Q_PAGE_SIZE      256U
-#define N25Q_SECTOR_SIZE     0x10000U
-#define N25Q_SUBSECTOR_SIZE  0x1000U
+#define N25Q_SECTOR_SIZE    0x10000U
+#define N25Q_SUBSECTOR_SIZE 0x1000U
 
 // The ID's last byte: log2 of the size in bytes
 #define ID_CAPACITY_8MB 0x17
@@ -332,8 +331,7 @@ static bool prv_repair(uint32_t addr, size_t count) {
   return false;
 }
 
-static int prv_op_write(const struct pbl_flash *flash, uint32_t addr, const void *buf,
-                        size_t len) {
+static int prv_op_write(const struct pbl_flash *flash, uint32_t addr, const void *buf, size_t len) {
   const uint8_t *in = buf;
 
   prv_use();

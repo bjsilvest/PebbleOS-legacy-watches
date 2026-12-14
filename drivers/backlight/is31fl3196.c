@@ -26,21 +26,21 @@ PBL_LOG_MODULE_DEFINE(driver_backlight_is31fl3196, CONFIG_DRIVER_BACKLIGHT_LOG_L
 // PWM mode, audio off, AGC on (fast)
 #define IS31FL3196_REG_CONFIG1 0x03U
 // Master control, 25 mA, 0 dB gain
-#define IS31FL3196_REG_CONFIG2       0x04U
-#define IS31FL3196_REG_CONFIG2_25MA  0x70U
-#define IS31FL3196_REG_RAMPING_MODE  0x05U
-#define IS31FL3196_REG_BREATHING     0x06U
-#define IS31FL3196_REG_PWM_OUT1      0x07U
-#define IS31FL3196_REG_PWM_OUT4      0x0AU
-#define IS31FL3196_REG_DATA_UPDATE   0x10U
-#define IS31FL3196_REG_RESET         0xFFU
+#define IS31FL3196_REG_CONFIG2      0x04U
+#define IS31FL3196_REG_CONFIG2_25MA 0x70U
+#define IS31FL3196_REG_RAMPING_MODE 0x05U
+#define IS31FL3196_REG_BREATHING    0x06U
+#define IS31FL3196_REG_PWM_OUT1     0x07U
+#define IS31FL3196_REG_PWM_OUT4     0x0AU
+#define IS31FL3196_REG_DATA_UPDATE  0x10U
+#define IS31FL3196_REG_RESET        0xFFU
 // Any value latches the PWM registers or resets the chip
 #define IS31FL3196_LATCH 0xAAU
 
 // Status LED colors (0xRRGGBB, of 255): dim, as the LED stays lit while
 // charging
-#define STATUS_LED_COLOR_CHARGING       0x0F2300U
-#define STATUS_LED_COLOR_FULLY_CHARGED  0x003C00U
+#define STATUS_LED_COLOR_CHARGING      0x0F2300U
+#define STATUS_LED_COLOR_FULLY_CHARGED 0x003C00U
 
 static const struct pbl_is31fl3196 *s_dev;
 static bool s_initialized;

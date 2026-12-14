@@ -52,8 +52,7 @@ void *memset(void *dst, int c, size_t n) {
 }
 
 // ARM EABI entry points, so nothing pulls the C library's copies back in.
-#define PRV_ALIAS(name, target, ...) \
-  void *name(__VA_ARGS__) __attribute__((alias(#target)))
+#define PRV_ALIAS(name, target, ...) void *name(__VA_ARGS__) __attribute__((alias(#target)))
 PRV_ALIAS(__aeabi_memcpy, memcpy, void *restrict, const void *restrict, size_t);
 PRV_ALIAS(__aeabi_memcpy4, memcpy, void *restrict, const void *restrict, size_t);
 PRV_ALIAS(__aeabi_memcpy8, memcpy, void *restrict, const void *restrict, size_t);

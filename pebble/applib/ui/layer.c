@@ -240,8 +240,7 @@ void layer_render_tree(Layer *node, GContext *ctx) {
       // if client has forgotten to release frame buffer
       if (ctx->lock) {
         graphics_release_frame_buffer(ctx, &ctx->dest_bitmap);
-        APP_LOG(APP_LOG_LEVEL_WARNING,
-                "update_proc must call graphics_release_frame_buffer");
+        APP_LOG(APP_LOG_LEVEL_WARNING, "update_proc must call graphics_release_frame_buffer");
       }
       descend = true;
     }

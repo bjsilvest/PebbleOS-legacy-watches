@@ -358,9 +358,7 @@ int pbl_snprintf(char *str, size_t n, const char *format, ...) {
 
   // Return error message if we detected floating point
   if (has_fp) {
-    APP_LOG(APP_LOG_LEVEL_DEBUG,
-            "snprintf has no floating point: '%s'",
-            format);
+    APP_LOG(APP_LOG_LEVEL_DEBUG, "snprintf has no floating point: '%s'", format);
     strncpy(str, fp_msg, n - 1);
     str[n - 1] = 0;
     return strlen(str);

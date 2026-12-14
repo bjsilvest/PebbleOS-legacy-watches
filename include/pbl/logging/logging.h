@@ -580,11 +580,11 @@ static inline void _pbl_log_unused(const char *fmt, ...) {
 #define PBL_LOG_FAULT(fmt, ...) pbl_log_fault(__FILE_NAME__, __LINE__, fmt, ##__VA_ARGS__)
 #else
 // Only the UART backend prints fault messages: without it they go nowhere.
-#define PBL_LOG_FAULT(fmt, ...)                                    \
-  do {                                                             \
-    if (0) {                                                       \
+#define PBL_LOG_FAULT(fmt, ...)                                   \
+  do {                                                            \
+    if (0) {                                                      \
       pbl_log_fault(__FILE_NAME__, __LINE__, fmt, ##__VA_ARGS__); \
-    }                                                              \
+    }                                                             \
   } while (0)
 #endif
 

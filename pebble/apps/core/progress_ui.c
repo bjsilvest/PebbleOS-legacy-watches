@@ -17,7 +17,6 @@
 #include <applib/ui/dialogs/simple_dialog.h>
 #include <applib/ui/layer.h>
 #include <applib/ui/progress_layer.h>
-#include <shell/system_theme.h>
 #include <applib/ui/text_layer.h>
 #include <applib/ui/window_private.h>
 #include <kernel/event_loop.h>
@@ -25,6 +24,7 @@
 #include <process_management/app_manager.h>
 #include <process_state/app_state/app_state.h>
 #include <resource/resource_ids.auto.h>
+#include <shell/system_theme.h>
 
 #define UPDATE_FREQ_MS                      1000
 #define FAIL_SCREEN_VISIBLE_DURATION_MS     10000
@@ -218,7 +218,8 @@ static void prv_window_load_handler(Window *window) {
   text_layer_init_with_parameters(
       percent_done_text_layer, &GRect(0, y_offset_text, window->layer.bounds.size.w, 30),
       data->percent_done_text_buffer, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-      system_theme_get_fg_color(), GColorClear, GTextAlignmentCenter, GTextOverflowModeTrailingEllipsis);
+      system_theme_get_fg_color(), GColorClear, GTextAlignmentCenter,
+      GTextOverflowModeTrailingEllipsis);
   layer_add_child(&window->layer, &percent_done_text_layer->layer);
 
   data->timer = app_timer_register(UPDATE_FREQ_MS, prv_refresh_progress, data);

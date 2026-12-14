@@ -91,4 +91,4 @@ static inline size_t arabic_shape_text(const utf8_t *src, size_t src_len, utf8_t
   return 0;
 }
 
-#endif  // CONFIG_TEXT_RTL
+#endif // CONFIG_TEXT_RTL

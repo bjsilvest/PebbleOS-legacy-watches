@@ -9,6 +9,7 @@
 #include <pbl/drivers/backlight/pwm.h>
 #include <pbl/drivers/pwm/stm32.h>
 #endif
+#include <pbl/board.h>
 #include <pbl/drivers/display/sharp_ls013b7dh01_stm32.h>
 #include <pbl/drivers/flash/n25q.h>
 #include <pbl/drivers/i2c/stm32.h>
@@ -21,20 +22,18 @@
 #include <pbl/kernel/irq.h>
 #include <pbl/util/units.h>
 
-#include <pbl/board.h>
-
 // Buttons
 ///////////////////////////////////////////////////////////////////////////////
 
-PBL_STM32_KEYS_DEFINE(
-    BUTTONS, "buttons",
-    PBL_GPIO_KEYS_KEY("Back", PBL_GPIO(STM32_GPIOC, 3, PBL_GPIO_ACTIVE_LOW), PBL_INPUT_KEY_BACK,
-                      40),
-    PBL_GPIO_KEYS_KEY("Up", PBL_GPIO(STM32_GPIOA, 2, PBL_GPIO_ACTIVE_LOW), PBL_INPUT_KEY_UP, 40),
-    PBL_GPIO_KEYS_KEY("Select", PBL_GPIO(STM32_GPIOC, 6, PBL_GPIO_ACTIVE_LOW), PBL_INPUT_KEY_SELECT,
-                      40),
-    PBL_GPIO_KEYS_KEY("Down", PBL_GPIO(STM32_GPIOA, 1, PBL_GPIO_ACTIVE_LOW), PBL_INPUT_KEY_DOWN,
-                      40));
+PBL_STM32_KEYS_DEFINE(BUTTONS, "buttons",
+                      PBL_GPIO_KEYS_KEY("Back", PBL_GPIO(STM32_GPIOC, 3, PBL_GPIO_ACTIVE_LOW),
+                                        PBL_INPUT_KEY_BACK, 40),
+                      PBL_GPIO_KEYS_KEY("Up", PBL_GPIO(STM32_GPIOA, 2, PBL_GPIO_ACTIVE_LOW),
+                                        PBL_INPUT_KEY_UP, 40),
+                      PBL_GPIO_KEYS_KEY("Select", PBL_GPIO(STM32_GPIOC, 6, PBL_GPIO_ACTIVE_LOW),
+                                        PBL_INPUT_KEY_SELECT, 40),
+                      PBL_GPIO_KEYS_KEY("Down", PBL_GPIO(STM32_GPIOA, 1, PBL_GPIO_ACTIVE_LOW),
+                                        PBL_INPUT_KEY_DOWN, 40));
 
 // Display: Sharp LS013B7DH01 on SPI2, see BOARD_CONFIG_DISPLAY
 ///////////////////////////////////////////////////////////////////////////////
@@ -116,10 +115,11 @@ PBL_IS31FL3196_DEFINE(s_is31fl3196, &s_i2c1.bus, 0x64, .sdb = PBL_GPIO(STM32_GPI
                       .status_led_compensation_mv = 30);
 #else
 // Backlight: TIM3 CH2 (output 1)
-PBL_PWM_STM32_DEFINE(s_tim3, "tim3", TIM3, RCC_APB1Periph_TIM3, false, GPIO_AF_TIM3,
-                     [1] = PBL_GPIO(STM32_GPIOB, 5, 0));
+PBL_PWM_STM32_DEFINE(s_tim3, "tim3", TIM3, RCC_APB1Periph_TIM3, false,
+                     GPIO_AF_TIM3, [1] = PBL_GPIO(STM32_GPIOB, 5, 0));
 
-PBL_BACKLIGHT_PWM_DEFINE(s_backlight, "backlight", {}, PBL_PWM(&s_tim3.ctrl, 1, PBL_PWM_HZ(256), 0));
+PBL_BACKLIGHT_PWM_DEFINE(s_backlight, "backlight", {},
+                         PBL_PWM(&s_tim3.ctrl, 1, PBL_PWM_HZ(256), 0));
 #endif
 
 // I2C2: magnetometer (and the unused MFi chip), on a switched 2.5 V rail

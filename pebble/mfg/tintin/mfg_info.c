@@ -8,11 +8,11 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <pbl/board/partitions.h>
 #include <pbl/drivers/flash.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/logging/logging.h>
 
-#include <pbl/board/partitions.h>
 #include <mfg/mfg_info.h>
 
 // The stock registry: copies of 10 records start on 4 KiB boundaries, the
@@ -38,10 +38,10 @@ static void prv_refuse_write(const char *what) {
 //! A big-endian uint32 system record, or 0 if there is none.
 static uint32_t prv_get_uint32(const char *key) {
   const size_t key_len = strlen(key);
-  const uint32_t size = sizeof(REGISTRY_ACTIVE_HEADER) + REGISTRY_NUM_RECORDS *
-                        sizeof(RegistryRecord);
-  for (uint32_t addr = PART_MFG_INFO_OFFSET; addr + size <= (PART_MFG_INFO_OFFSET + PART_MFG_INFO_SIZE);
-       addr += REGISTRY_STRIDE) {
+  const uint32_t size =
+      sizeof(REGISTRY_ACTIVE_HEADER) + REGISTRY_NUM_RECORDS * sizeof(RegistryRecord);
+  for (uint32_t addr = PART_MFG_INFO_OFFSET;
+       addr + size <= (PART_MFG_INFO_OFFSET + PART_MFG_INFO_SIZE); addr += REGISTRY_STRIDE) {
     uint8_t header[sizeof(REGISTRY_ACTIVE_HEADER)];
     pbl_flash_read(FLASH, addr, header, sizeof(header));
     if (memcmp(header, REGISTRY_ACTIVE_HEADER, sizeof(header)) != 0) {

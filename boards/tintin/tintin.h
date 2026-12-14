@@ -11,10 +11,10 @@
 // controls; bb2 has the vibe on another pin; v1_5 and v2_0 have the debug UART
 // on other pins; v2_0 has its backlight on an I2C LED controller.
 
+#include "../board_stm32.h"
+
 #include <pbl/drivers/i2c.h>
 #include <pbl/services/imu/units.h>
-
-#include "../board_stm32.h"
 
 #define BT_VENDOR_ID   0x0154
 #define BT_VENDOR_NAME "Pebble Technology"
