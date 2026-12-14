@@ -43,6 +43,11 @@ void timeline_peek_get_item_id(TimelineItemId *item_id_out) {
   *item_id_out = UUID_INVALID;
 }
 
+// The peek never shows: it sits below the display
+int16_t timeline_peek_get_origin_y(void) {
+  return PBL_DISPLAY_HEIGHT;
+}
+
 int16_t timeline_peek_get_obstruction_origin_y(void) {
   GSize app_framebuffer_size;
   app_manager_get_framebuffer_size(&app_framebuffer_size);

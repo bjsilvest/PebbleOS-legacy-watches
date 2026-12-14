@@ -9,6 +9,7 @@
 
 #include <pbl/i18n/i18n.h>
 
+#include <applib/ui/action_bar_layer_private.h>
 #include <process_management/app_overlay.h>
 #include <resource/resource_ids.auto.h>
 
@@ -25,8 +26,21 @@ Animation *timeline_animate_back_from_card(void) {
   return nullptr;
 }
 
+// The pin card keeps its text clear of an action bar on the left
+bool timeline_layer_sidebar_is_on_right(void) {
+  return action_bar_layer_is_on_right();
+}
+
 // The pin view of the timeline layouts is only used by the full timeline
 int16_t timeline_layer_get_icon_offset_y(void) {
+  return 0;
+}
+
+int16_t timeline_layer_get_icon_outer_inset(void) {
+  return 0;
+}
+
+int16_t timeline_layer_get_pin_text_origin_x(void) {
   return 0;
 }
 
