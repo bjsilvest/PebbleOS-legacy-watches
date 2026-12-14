@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include "pairability_priv.h"
+#include "pairing_confirm_priv.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -10,6 +11,7 @@
 #include <pbl/bluetooth/clients/gap.h>
 #include <pbl/bluetooth/gap.h>
 #include <pbl/bluetooth/pairing_confirm.h>
+#include <pbl/drivers/rng.h>
 #include <pbl/logging/logging.h>
 
 #include <host/ble_gap.h>
@@ -51,6 +53,7 @@ static void prv_end_pairing(uint16_t conn_handle, bool success) {
   }
 
   s_pairing_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+  pairing_confirm_set_display_conn(BLE_HS_CONN_HANDLE_NONE);
   PBL_ITERABLE_SECTION_FOREACH(const struct pbl_bt_pairing_listener, bt_pairing, listener) {
     if (listener->completed != nullptr) {
       listener->completed(conn_handle, success);
@@ -67,17 +70,61 @@ static int prv_pairing_gap_event(struct ble_gap_event *event, void *arg) {
   return 0;
 }
 
+/* Legacy passkey entry: NimBLE takes a passkey the phone's user types. */
+static int prv_give_passkey(uint16_t conn_handle, uint32_t *passkey) {
+  struct ble_sm_io io = {
+    .action = BLE_SM_IOACT_DISP,
+  };
+  uint32_t random;
+  int rc;
+
+  rc = pbl_rng_read(RNG, &random, sizeof(random));
+  if (rc != 0) {
+    PBL_LOG_ERR("Could not draw a passkey (%d)", rc);
+    return rc;
+  }
+
+  io.passkey = random % 1000000U;
+  rc = ble_sm_inject_io(conn_handle, &io);
+  if (rc != 0) {
+    PBL_LOG_ERR("Could not give the passkey (0x%04x)", (uint16_t)rc);
+    return rc;
+  }
+
+  *passkey = io.passkey;
+  return 0;
+}
+
 static void prv_handle_passkey(const struct ble_gap_event *event) {
+  const uint16_t conn_handle = event->passkey.conn_handle;
+  uint32_t value;
   char passkey[7];
+
+  switch (event->passkey.params.action) {
+    case BLE_SM_IOACT_NUMCMP:
+      value = event->passkey.params.numcmp;
+      pairing_confirm_set_display_conn(BLE_HS_CONN_HANDLE_NONE);
+      break;
+    case BLE_SM_IOACT_DISP:
+      if (prv_give_passkey(conn_handle, &value) != 0) {
+        (void)ble_gap_terminate(conn_handle, BLE_ERR_AUTH_FAIL);
+        return;
+      }
+      pairing_confirm_set_display_conn(conn_handle);
+      break;
+    default:
+      /* No keyboard or out of band data to answer with. */
+      PBL_LOG_WRN("Unsupported pairing action %u", (unsigned)event->passkey.params.action);
+      (void)ble_gap_terminate(conn_handle, BLE_ERR_AUTH_FAIL);
+      return;
+  }
 
   /* Listeners run newest first: the pairing ends before anyone else handles the disconnection. */
   (void)ble_gap_event_listener_unregister(&s_pairing_listener);
   (void)ble_gap_event_listener_register(&s_pairing_listener, prv_pairing_gap_event, nullptr);
 
-  snprintf(
-      passkey, sizeof(passkey), "%06" PRIu32,
-      (event->passkey.params.action == BLE_SM_IOACT_NUMCMP) ? event->passkey.params.numcmp : 0);
-  s_pairing_conn_handle = event->passkey.conn_handle;
+  snprintf(passkey, sizeof(passkey), "%06" PRIu32, value);
+  s_pairing_conn_handle = conn_handle;
   PBL_ITERABLE_SECTION_FOREACH(const struct pbl_bt_pairing_listener, bt_pairing, listener) {
     if (listener->request != nullptr) {
       listener->request(event->passkey.conn_handle,
