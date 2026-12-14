@@ -581,7 +581,10 @@ def _load_platforms():
 
     kconfig = os.path.join(os.path.dirname(here), "pebble", "Kconfig.platform")
     if os.path.isfile(kconfig):
-        descriptors += kconfig_descriptors(kconfig)
+        # A firmware may still be built for a frozen platform: its SDK stays
+        # the frozen one.
+        frozen = {desc["name"] for desc in FROZEN_DESCRIPTORS}
+        descriptors += [d for d in kconfig_descriptors(kconfig) if d["name"] not in frozen]
     else:
         # In an SDK this is <sdk>/common/tools.
         descriptors += sdk_descriptors(os.path.dirname(os.path.dirname(here)))

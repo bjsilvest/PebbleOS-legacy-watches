@@ -21,8 +21,8 @@ set(PBL_PLATFORM_NAME ${CONFIG_PLATFORM_NAME})
 message(STATUS "Platform: ${PBL_PLATFORM_NAME}")
 
 # The oldest SDK whose apps run: 2.x apps are black and white, and
-# rectangular.
-if(CONFIG_PLATFORM_COLOR OR CONFIG_PLATFORM_ROUND)
+# rectangular. Basalt, the Pebble Time, runs them in colour too.
+if((CONFIG_PLATFORM_COLOR AND NOT CONFIG_PLATFORM_BASALT) OR CONFIG_PLATFORM_ROUND)
   set(PBL_MIN_SDK_VERSION 3)
 else()
   set(PBL_MIN_SDK_VERSION 2)

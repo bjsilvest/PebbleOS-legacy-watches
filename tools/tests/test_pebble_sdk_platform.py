@@ -41,6 +41,17 @@ class TestPlatformTable(unittest.TestCase):
         for name in ("aplite", "basalt", "chalk", "diorite"):
             self.assertIn("FROZEN_AT_REVISION", pebble_platforms[name])
 
+    def test_kconfig_frozen_platforms_match_their_sdk(self):
+        # A frozen platform a firmware is built for keeps its frozen SDK, so
+        # the firmware must describe it as that SDK does.
+        frozen = {d["name"]: d for d in sdk_platform.FROZEN_DESCRIPTORS}
+        for desc in sdk_platform.kconfig_descriptors(KCONFIG):
+            if desc["name"] in frozen:
+                expected = dict(frozen[desc["name"]])
+                del expected["frozen_at_revision"]
+                expected["version"] = desc["version"]
+                self.assertEqual(desc, expected)
+
     def test_emery(self):
         emery = pebble_platforms["emery"]
         self.assertEqual(

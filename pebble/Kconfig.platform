@@ -12,6 +12,10 @@
 
 choice
     prompt "SDK platform"
+config PLATFORM_BASALT
+    bool "Basalt"
+config PLATFORM_CHALK
+    bool "Chalk"
 config PLATFORM_EMERY
     bool "Emery"
 config PLATFORM_FLINT
