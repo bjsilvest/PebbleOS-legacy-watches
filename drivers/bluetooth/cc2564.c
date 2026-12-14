@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <pbl/board.h>
 #include <pbl/drivers/bluetooth/cc2564.h>
 #include <pbl/drivers/exti.h>
 #include <pbl/drivers/gpio/stm32f4.h>
@@ -30,11 +31,9 @@
 #include <pbl/kernel/sem.h>
 #include <pbl/kernel/thread.h>
 #include <pbl/logging/logging.h>
+#include <pbl/soc/stm32/regs.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/math.h>
-
-#include <pbl/board.h>
-#include <pbl/soc/stm32/regs.h>
 
 // Start failures and stalls belong in the flash log; NimBLE's own logging is too noisy.
 PBL_LOG_MODULE_DECLARE(bt, CONFIG_BT_LOG_LEVEL);
@@ -173,7 +172,7 @@ static int prv_wait_complete(uint16_t opcode, uint8_t *ret, size_t ret_len) {
     if (code == EVT_COMMAND_COMPLETE && s_evt_len >= 7U && (s_evt[4] | (s_evt[5] << 8)) == opcode) {
       status = s_evt[6];
       if (ret) {
-        memcpy(ret, &s_evt[6], MIN(ret_len, (size_t)(s_evt_len - 6U)));
+        memcpy(ret, &s_evt[6], PBL_MIN(ret_len, (size_t)(s_evt_len - 6U)));
       }
     } else if (code == EVT_COMMAND_STATUS && s_evt_len >= 7U &&
                (s_evt[5] | (s_evt[6] << 8)) == opcode && s_evt[3] != 0U) {
@@ -238,8 +237,8 @@ static bool prv_read_version(void) {
   const uint16_t manufacturer = ret[5] | (ret[6] << 8);
   const uint16_t subversion = ret[7] | (ret[8] << 8);
 #ifdef CONFIG_BT_CONTROLLER_DIAGNOSTICS
-  sniprintf(s_chip_id, sizeof(s_chip_id), "HCI %u mfr %04x sub %04x", ret[1], manufacturer,
-            subversion);
+  snprintf(s_chip_id, sizeof(s_chip_id), "HCI %u mfr %04x sub %04x", ret[1], manufacturer,
+           subversion);
 #endif
   PBL_LOG_INFO("CC2564: HCI %u mfr %04x sub %04x", ret[1], manufacturer, subversion);
   return true;
@@ -253,7 +252,7 @@ static bool prv_run_bts(void) {
 
   if ((size_t)(end - p) < BTS_HEADER_SIZE ||
       (p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24)) != BTS_MAGIC) {
-    sniprintf(s_status, sizeof(s_status), "Bad init script");
+    snprintf(s_status, sizeof(s_status), "Bad init script");
     return false;
   }
   p += BTS_HEADER_SIZE;
@@ -279,7 +278,7 @@ static bool prv_run_bts(void) {
 
     const uint16_t opcode = data[1] | (data[2] << 8);
     uint8_t pkt[260];
-    memcpy(pkt, data, MIN((size_t)len, sizeof(pkt)));
+    memcpy(pkt, data, PBL_MIN((size_t)len, sizeof(pkt)));
 
     if (opcode == OP_VS_UPDATE_BAUDRATE && len >= 8U) {
       const uint32_t baud = CONFIG_BT_CC2564_HCI_BAUD;
@@ -292,9 +291,9 @@ static bool prv_run_bts(void) {
     }
 #endif
 
-    const int status = prv_command(pkt, MIN((size_t)len, sizeof(pkt)), nullptr, 0U);
+    const int status = prv_command(pkt, PBL_MIN((size_t)len, sizeof(pkt)), nullptr, 0U);
     if (status != 0) {
-      sniprintf(s_status, sizeof(s_status), "Init %u %04x:%d", commands, opcode, status);
+      snprintf(s_status, sizeof(s_status), "Init %u %04x:%d", commands, opcode, status);
       return false;
     }
     commands++;
@@ -324,7 +323,7 @@ bool cc2564_boot(void) {
     prv_power_cycle(attempt);
 
     if (!prv_wait_cts(POWER_UP_TIMEOUT_MS)) {
-      sniprintf(s_status, sizeof(s_status), "No CTS (try %d)", attempt);
+      snprintf(s_status, sizeof(s_status), "No CTS (try %d)", attempt);
       continue;
     }
     if (!prv_read_version()) {
@@ -332,36 +331,35 @@ bool cc2564_boot(void) {
       s_rx_count[attempt - 1] = s_rx_head;
 #ifdef CONFIG_BT_CONTROLLER_DIAGNOSTICS
       if (attempt == 1) {
-        s_rx_first_len = MIN(s_rx_head, sizeof(s_rx_first));
+        s_rx_first_len = PBL_MIN(s_rx_head, sizeof(s_rx_first));
         memcpy(s_rx_first, s_rx_ring, s_rx_first_len);
       }
 #endif
-      sniprintf(s_status, sizeof(s_status), "No version t%d rx %lu,%lu,%lu c%d%d", attempt,
-                (unsigned long)s_rx_count[0], (unsigned long)s_rx_count[1],
-                (unsigned long)s_rx_count[2], s_cts_shut, s_cts_up);
+      snprintf(s_status, sizeof(s_status), "No version t%d rx %lu,%lu,%lu c%d%d", attempt,
+               (unsigned long)s_rx_count[0], (unsigned long)s_rx_count[1],
+               (unsigned long)s_rx_count[2], s_cts_shut, s_cts_up);
 #ifdef CONFIG_BT_CONTROLLER_DIAGNOSTICS
       char *p = s_chip_id;
       const char *end = s_chip_id + sizeof(s_chip_id);
-      p += sniprintf(p, end - p, "a1");
+      p += snprintf(p, end - p, "a1");
       for (uint32_t i = 0U; i < s_rx_first_len; i++) {
-        p += sniprintf(p, end - p, "%02x", s_rx_first[i]);
+        p += snprintf(p, end - p, "%02x", s_rx_first[i]);
       }
       // Line levels (RX, TX, CTS, RTS on PA10, PA9, PA11, PA12) and the
       // USART status: an idle RX is high if the chip drives its TX.
       const uint32_t idr = GPIOA->IDR;
-      sniprintf(p, end - p, " L%lu%lu%lu%lu s%03lx", (unsigned long)((idr >> 10) & 1U),
-                (unsigned long)((idr >> 9) & 1U), (unsigned long)((idr >> 11) & 1U),
-                (unsigned long)((idr >> 12) & 1U),
-                (unsigned long)(BOARD_BT_HCI_USART->SR & 0x3ffU));
+      snprintf(p, end - p, " L%lu%lu%lu%lu s%03lx", (unsigned long)((idr >> 10) & 1U),
+               (unsigned long)((idr >> 9) & 1U), (unsigned long)((idr >> 11) & 1U),
+               (unsigned long)((idr >> 12) & 1U), (unsigned long)(BOARD_BT_HCI_USART->SR & 0x3ffU));
       // Slow clock: LSE ready and bypass, MCO1 source (1 is LSE), PA8 in
       // alternate function mode, and STOP entries during the start.
       p += strlen(p);
-      sniprintf(p, end - p, " k%lu%lu%lu%lu %lu",
-                (unsigned long)((RCC->BDCR & RCC_BDCR_LSERDY) != 0U),
-                (unsigned long)((RCC->BDCR & RCC_BDCR_LSEBYP) != 0U),
-                (unsigned long)((RCC->CFGR >> 21) & 3U),
-                (unsigned long)(((GPIOA->MODER >> 16) & 3U) == 2U),
-                (unsigned long)(soc_stm32_stop_entries() - stops_before));
+      snprintf(p, end - p, " k%lu%lu%lu%lu %lu",
+               (unsigned long)((RCC->BDCR & RCC_BDCR_LSERDY) != 0U),
+               (unsigned long)((RCC->BDCR & RCC_BDCR_LSEBYP) != 0U),
+               (unsigned long)((RCC->CFGR >> 21) & 3U),
+               (unsigned long)(((GPIOA->MODER >> 16) & 3U) == 2U),
+               (unsigned long)(soc_stm32_stop_entries() - stops_before));
 #endif
       continue;
     }
@@ -375,7 +373,7 @@ bool cc2564_boot(void) {
     // and releases it.
     soc_stm32_stop_block();
 #endif
-    sniprintf(s_status, sizeof(s_status), "Running (try %d) c%d%d", attempt, s_cts_shut, s_cts_up);
+    snprintf(s_status, sizeof(s_status), "Running (try %d) c%d%d", attempt, s_cts_shut, s_cts_up);
     return true;
   }
 
@@ -438,8 +436,8 @@ void cc2564_shutdown(void) {
 }
 
 void cc2564_report_stall(bool rx_paused, bool evt_waiting) {
-  sniprintf(s_status, sizeof(s_status), "Stalled cts%d rxp%d evw%d", pbl_gpio_get(&BOARD_BT_CTS),
-            rx_paused, evt_waiting);
+  snprintf(s_status, sizeof(s_status), "Stalled cts%d rxp%d evw%d", pbl_gpio_get(&BOARD_BT_CTS),
+           rx_paused, evt_waiting);
   PBL_LOG_ERR("CC2564 stalled: %s", s_status);
 }
 
