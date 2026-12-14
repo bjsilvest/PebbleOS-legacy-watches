@@ -12,10 +12,9 @@
 #include <stdint.h>
 
 #include <pbl/drivers/rtc/stm32f4.h>
-#include <pbl/drivers/timer.h>
+#include <pbl/drivers/timer/stm32_rtc.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/kernel/types.h>
-
 #include <pbl/soc/stm32/regs.h>
 
 #define PREDIV_S STM32_RTC_PREDIV_S
@@ -96,15 +95,14 @@ static const struct pbl_clocksource_ops s_ops = {
   .read = prv_read,
 };
 
-PBL_DEVICE_STATE_DEFINE(s_rtc_cs);
-static const struct pbl_clocksource s_rtc_cs =
-    PBL_CLOCKSOURCE_INIT(s_rtc_cs, "rtc", prv_init, &s_ops, 32);
-
-const struct pbl_clocksource *const pbl_system_clocksource = &s_rtc_cs;
+PBL_DEVICE_STATE_DEFINE(pbl_timer_stm32_rtc_cs);
+const struct pbl_clocksource pbl_timer_stm32_rtc_cs =
+    PBL_CLOCKSOURCE_INIT(pbl_timer_stm32_rtc_cs, "rtc", prv_init, nullptr, &s_ops, 32);
+PBL_DEVICE_REGISTER(pbl_timer_stm32_rtc_cs, &pbl_timer_stm32_rtc_cs.dev);
 
 static int prv_init(const struct pbl_device *dev) {
   stm32_rtc_start();
-  pbl_clocksource_set_hz(&s_rtc_cs, STM32_RTC_COUNTER_HZ);
+  pbl_clocksource_set_hz(&pbl_timer_stm32_rtc_cs, STM32_RTC_COUNTER_HZ);
 
   return 0;
 }

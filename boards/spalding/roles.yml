@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Brian Silvestri
 # SPDX-License-Identifier: Apache-2.0
 
-# No devicetree: the devices are defined in snowy.c (shared with spalding) and declared in
-# snowy_devices.h.
+# The tree only has the NVIC and SysTick: the devices are defined in snowy.c
+# (shared with spalding) and declared in snowy_devices.h.
 
 console_uart:
   symbol: "&s_dbg_uart.uart"
@@ -37,3 +37,7 @@ die_temp:
 rtc:
   symbol: STM32_RTC
   include: pbl/drivers/rtc/stm32f4.h
+system_clocksource:
+  symbol: STM32_RTC_CLOCKSOURCE
+  include: pbl/drivers/timer/stm32_rtc.h
+system_clockevent: systick

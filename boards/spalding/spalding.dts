@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Brian Silvestri
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+
+/dts-v1/;
+
+#include "st/stm32f439.dtsi"
+
+/ {
+	model = "Pebble Time Round";
+	compatible = "pebble,spalding", "st,stm32f439";
+};
