@@ -107,6 +107,9 @@ CONFIG_KERNEL_SYS_WORKQ_HIGH_STACK_SIZE=768
 # errors only in the log, and whole-program LTO.
 CONFIG_DEFAULT_LOG_LEVEL_ERROR=y
 CONFIG_COREDUMP=y
+# A dump to flash goes 444 B deep (measured in QEMU). The other 384 B of the
+# 1 KiB default go to the kernel heap.
+CONFIG_COREDUMP_STACK_SIZE=640
 # No serial console (also drops UART logs, serial screenshots and PP over serial).
 CONFIG_CONSOLE=n
 CONFIG_LTO_WHOLE_PROGRAM=y
