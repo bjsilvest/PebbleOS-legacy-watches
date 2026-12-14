@@ -17,11 +17,10 @@
 #include <pbl/kernel/idle.h>
 #include <pbl/kernel/time.h>
 #include <pbl/logging/logging.h>
+#include <pbl/soc/stm32/regs.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
-
-#include <pbl/soc/stm32/regs.h>
 
 //! Shortest STOP worth the PLL restart and RTC resynchronization after it.
 #define MIN_STOP_US 5000U
@@ -99,14 +98,14 @@ static void prv_stop_enter(void) {
   const pbl_tick_t ticks = timeout_ticks_until_next();
   uint32_t us = (ticks == PBL_TICK_FOREVER)
                     ? MAX_STOP_US
-                    : (uint32_t)MIN(((uint64_t)ticks * 1000000U) / PBL_TICK_HZ, MAX_STOP_US);
+                    : (uint32_t)PBL_MIN(((uint64_t)ticks * 1000000U) / PBL_TICK_HZ, MAX_STOP_US);
 
   if (us < MIN_STOP_US || !soc_stm32_stop_is_allowed()) {
     prv_do_wfi();
     return;
   }
 
-  us = MIN(us - EARLY_WAKEUP_US, MIN(MAX_STOP_US, stm32_rtc_wakeup_max_us()));
+  us = PBL_MIN(us - EARLY_WAKEUP_US, PBL_MIN(MAX_STOP_US, stm32_rtc_wakeup_max_us()));
   stm32_rtc_wakeup_set(us);
   pbl_flash_power_down(FLASH, prv_enter_stop, nullptr);
   stm32_rtc_wakeup_stop();
@@ -117,7 +116,7 @@ const struct pbl_idle_state pbl_soc_idle_states[] = {
   [IDLE_WFI] = {.name = "wfi", .min_ticks = 1, .exit_ticks = 0, .enter = prv_wfi_enter},
   [IDLE_STOP] = {.name = "stop", .min_ticks = 6, .exit_ticks = 2, .enter = prv_stop_enter},
 };
-const size_t pbl_soc_num_idle_states = ARRAY_LENGTH(pbl_soc_idle_states);
+const size_t pbl_soc_num_idle_states = PBL_ARRAY_SIZE(pbl_soc_idle_states);
 
 int pbl_soc_idle_state_limit(void) {
   return soc_stm32_stop_is_allowed() ? IDLE_STOP : IDLE_WFI;
@@ -127,13 +126,14 @@ int pbl_soc_idle_state_limit(void) {
 static uint64_t s_last_us[3];
 
 static void prv_collect_sleep_stats(void) {
-  const uint64_t now[3] = {pbl_uptime_ms() * 1000U, pbl_idle_residency_us(IDLE_WFI),
-                           pbl_idle_residency_us(IDLE_STOP)};
+  const uint64_t now[3] = {
+    pbl_uptime_ms() * 1000U, pbl_idle_residency_us(IDLE_WFI), pbl_idle_residency_us(IDLE_STOP)
+  };
   const uint64_t total = now[0] - s_last_us[0];
   const uint64_t wfi = now[1] - s_last_us[1];
   const uint64_t stop = now[2] - s_last_us[2];
 
-  for (size_t i = 0; i < ARRAY_LENGTH(now); i++) {
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(now); i++) {
     s_last_us[i] = now[i];
   }
   if (total == 0U) {
@@ -144,8 +144,7 @@ static void prv_collect_sleep_stats(void) {
   static char s_buf[112];
   const uint64_t run = (total > wfi + stop) ? total - wfi - stop : 0U;
   PBL_LOG_ALWAYS("Sleep: run %lu wfi %lu stop %lu", (unsigned long)((run * 10000U) / total),
-                 (unsigned long)((wfi * 10000U) / total),
-                 (unsigned long)((stop * 10000U) / total));
+                 (unsigned long)((wfi * 10000U) / total), (unsigned long)((stop * 10000U) / total));
   soc_stm32_sleep_stats_take(s_buf, sizeof(s_buf));
   PBL_LOG_ALWAYS("Sleep: blocked %s", s_buf);
 #ifdef CONFIG_NIMBLE_HCI_UART_STM32

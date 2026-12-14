@@ -31,4 +31,8 @@ config NUM_IRQS
     default 91 if HAL_STM32_STM32F439
     default 97
 
+# The RTC counter runs at 256 Hz with the stock prescalers: a tick rate it divides.
+config KERNEL_TICK_HZ
+    default 1024
+
 endif # SOC_STM32F4
