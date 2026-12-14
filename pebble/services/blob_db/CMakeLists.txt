@@ -8,6 +8,7 @@ set(sources
   endpoint.c
   endpoint2.c
   endpoint_private.c
+  faithful.c
   ios_notif_pref_db.c
   notif_db.c
   pin_db.c

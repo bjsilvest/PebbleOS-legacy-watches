@@ -7,23 +7,22 @@
 //! Reads are polled through the FIFO for now (no DMA or memory mapping).
 //! Callers (flash_api) serialize access.
 
+#include <errno.h>
 #include <inttypes.h>
 #include <string.h>
 
-#include <pbl/drivers/flash/qspi_flash.h>
-#include <pbl/drivers/flash/qspi_flash_definitions.h>
-#include <pbl/drivers/gpio/stm32.h>
-#include <pbl/logging/logging.h>
-#include <pbl/util/math.h>
-#include <pbl/util/size.h>
-
 #include <pbl/board.h>
 #include <pbl/board/partitions.h>
-#include <pbl/kernel/delay.h>
-#include <pbl/soc/stm32/regs.h>
+#include <pbl/drivers/flash/qspi_flash.h>
+#include <pbl/drivers/flash/qspi_flash_definitions.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/kernel/assert.h>
+#include <pbl/kernel/delay.h>
 #include <pbl/kernel/fatal.h>
-#include <system/status_codes.h>
+#include <pbl/logging/logging.h>
+#include <pbl/soc/stm32/regs.h>
+#include <pbl/util/math.h>
+#include <pbl/util/size.h>
 
 //! Address value which signifies no address being sent
 #define QSPI_ADDR_NO_ADDR (UINT32_MAX)
@@ -41,10 +40,10 @@ static void prv_port_init(QSPIPort *dev) {
     return;
   }
 
-  pbl_gpio_stm32_af(&dev->cs_gpio, dev->cs_af, 0, GPIO_Speed_100MHz);
-  pbl_gpio_stm32_af(&dev->clk_gpio, dev->clk_af, 0, GPIO_Speed_100MHz);
+  pbl_gpio_stm32f4_af(&dev->cs_gpio, dev->cs_af, 0, GPIO_Speed_100MHz);
+  pbl_gpio_stm32f4_af(&dev->clk_gpio, dev->clk_af, 0, GPIO_Speed_100MHz);
   for (int i = 0; i < QSPI_NUM_DATA_PINS; i++) {
-    pbl_gpio_stm32_af(&dev->data_gpio[i], dev->data_af, 0, GPIO_Speed_100MHz);
+    pbl_gpio_stm32f4_af(&dev->data_gpio[i], dev->data_af, 0, GPIO_Speed_100MHz);
   }
 
   // Never clock the flash faster than asked for.
@@ -284,21 +283,21 @@ void qspi_flash_init(QSPIFlash *dev, QSPIFlashPart *part, bool coredump_mode) {
   }
 }
 
-status_t qspi_flash_is_erase_complete(QSPIFlash *dev) {
+int qspi_flash_is_erase_complete(QSPIFlash *dev) {
   uint8_t status_reg;
   uint8_t flag_status_reg;
   prv_read_register(dev, dev->state->part->instructions.rdsr1, &status_reg, 1);
   prv_read_register(dev, dev->state->part->instructions.rdsr2, &flag_status_reg, 1);
 
   if (status_reg & dev->state->part->status_bit_masks.busy) {
-    return E_BUSY;
+    return -EBUSY;
   } else if (flag_status_reg & dev->state->part->flag_status_bit_masks.erase_suspend) {
-    return E_AGAIN;
+    return -EAGAIN;
   }
-  return S_SUCCESS;
+  return 0;
 }
 
-status_t qspi_flash_erase_begin(QSPIFlash *dev, uint32_t addr, bool is_subsector) {
+int qspi_flash_erase_begin(QSPIFlash *dev, uint32_t addr, bool is_subsector) {
   const uint8_t instruction = is_subsector ? dev->state->part->instructions.erase_sector_4k
                                            : dev->state->part->instructions.erase_block_64k;
 
@@ -309,14 +308,14 @@ status_t qspi_flash_erase_begin(QSPIFlash *dev, uint32_t addr, bool is_subsector
   const bool result = prv_poll_bit(dev->qspi, dev->state->part->instructions.rdsr1,
                                    dev->state->part->status_bit_masks.busy, true, 500);
 
-  return result ? S_SUCCESS : E_ERROR;
+  return result ? 0 : -EIO;
 }
 
-status_t qspi_flash_erase_suspend(QSPIFlash *dev, uint32_t addr) {
+int qspi_flash_erase_suspend(QSPIFlash *dev, uint32_t addr) {
   uint8_t status_reg;
   prv_read_register(dev, dev->state->part->instructions.rdsr1, &status_reg, 1);
   if (!(status_reg & dev->state->part->status_bit_masks.busy)) {
-    return S_NO_ACTION_REQUIRED;
+    return 1;
   }
 
   prv_write_cmd_no_addr(dev, dev->state->part->instructions.erase_suspend);
@@ -325,7 +324,7 @@ status_t qspi_flash_erase_suspend(QSPIFlash *dev, uint32_t addr) {
     pbl_busy_wait_us(dev->state->part->suspend_to_read_latency_us);
   }
 
-  return S_SUCCESS;
+  return 0;
 }
 
 void qspi_flash_erase_resume(QSPIFlash *dev, uint32_t addr) {
@@ -342,7 +341,7 @@ void qspi_flash_read_blocking(QSPIFlash *dev, uint32_t addr, void *buffer, uint3
 int qspi_flash_write_page_begin(QSPIFlash *dev, const void *buffer, uint32_t addr,
                                 uint32_t length) {
   const uint32_t offset_in_page = addr % PAGE_SIZE_BYTES;
-  const uint32_t bytes_in_page = MIN(PAGE_SIZE_BYTES - offset_in_page, length);
+  const uint32_t bytes_in_page = PBL_MIN(PAGE_SIZE_BYTES - offset_in_page, length);
 
   prv_write_enable(dev);
   prv_indirect_write(dev->state->part->instructions.pp, addr, buffer, bytes_in_page);
@@ -352,10 +351,10 @@ int qspi_flash_write_page_begin(QSPIFlash *dev, const void *buffer, uint32_t add
   return bytes_in_page;
 }
 
-status_t qspi_flash_get_write_status(QSPIFlash *dev) {
+int qspi_flash_get_write_status(QSPIFlash *dev) {
   uint8_t status_reg;
   prv_read_register(dev, dev->state->part->instructions.rdsr1, &status_reg, 1);
-  return (status_reg & dev->state->part->status_bit_masks.busy) ? E_BUSY : S_SUCCESS;
+  return (status_reg & dev->state->part->status_bit_masks.busy) ? -EBUSY : 0;
 }
 
 void qspi_flash_set_lower_power_mode(QSPIFlash *dev, bool active) {
@@ -374,20 +373,20 @@ void qspi_flash_set_lower_power_mode(QSPIFlash *dev, bool active) {
   }
 }
 
-status_t qspi_flash_blank_check(QSPIFlash *dev, uint32_t addr, bool is_subsector) {
+bool qspi_flash_blank_check(QSPIFlash *dev, uint32_t addr, bool is_subsector) {
   const uint32_t size_bytes = is_subsector ? SUBSECTOR_SIZE_BYTES : SECTOR_SIZE_BYTES;
   uint32_t buffer[32];
 
   for (uint32_t offset = 0; offset < size_bytes; offset += sizeof(buffer)) {
     qspi_flash_read_blocking(dev, addr + offset, buffer, sizeof(buffer));
-    for (uint32_t i = 0; i < ARRAY_LENGTH(buffer); ++i) {
+    for (uint32_t i = 0; i < PBL_ARRAY_SIZE(buffer); ++i) {
       if (buffer[i] != FLASH_RESET_WORD_VALUE) {
-        return S_FALSE;
+        return false;
       }
     }
   }
 
-  return S_TRUE;
+  return true;
 }
 
 // Block protection
@@ -402,11 +401,11 @@ bool qspi_flash_protection_is_enabled(QSPIFlash *dev) {
 // Enabling the flash's write protection mode is irreversible (an OTP bit on
 // MX25U), so this firmware never does it. It only uses block locks when the
 // mode is already enabled.
-status_t qspi_flash_write_protection_enable(QSPIFlash *dev) {
-  return qspi_flash_protection_is_enabled(dev) ? S_NO_ACTION_REQUIRED : E_INVALID_OPERATION;
+int qspi_flash_write_protection_enable(QSPIFlash *dev) {
+  return qspi_flash_protection_is_enabled(dev) ? 1 : -EPERM;
 }
 
-status_t qspi_flash_lock_sector(QSPIFlash *dev, uint32_t addr) {
+int qspi_flash_lock_sector(QSPIFlash *dev, uint32_t addr) {
   prv_write_enable(dev);
 
   const uint8_t instruction = dev->state->part->instructions.block_lock;
@@ -423,12 +422,11 @@ status_t qspi_flash_lock_sector(QSPIFlash *dev, uint32_t addr) {
   prv_indirect_read(dev->state->part->instructions.block_lock_status, addr, 0, &status,
                     sizeof(status));
 
-  return (status == dev->state->part->block_lock.locked_check) ? S_SUCCESS : E_ERROR;
+  return (status == dev->state->part->block_lock.locked_check) ? 0 : -EIO;
 }
 
-status_t qspi_flash_unlock_all(QSPIFlash *dev) {
+int qspi_flash_unlock_all(QSPIFlash *dev) {
   prv_write_enable(dev);
   prv_write_cmd_no_addr(dev, dev->state->part->instructions.block_unlock_all);
-  return S_SUCCESS;
+  return 0;
 }
-

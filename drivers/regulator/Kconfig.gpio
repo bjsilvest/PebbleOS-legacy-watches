@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+config REGULATOR_GPIO
+    bool "GPIO switched regulators"
+    select REGULATOR
+    help
+      Support for rails switched by a single enable output.

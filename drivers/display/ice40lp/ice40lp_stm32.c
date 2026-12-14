@@ -25,7 +25,7 @@
 #include <pbl/drivers/display/ice40lp.h>
 #include <pbl/drivers/dma/stm32.h>
 #include <pbl/drivers/exti.h>
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/kernel/timer.h>
 #include <pbl/logging/logging.h>
@@ -240,7 +240,7 @@ static void prv_power_enable(void) {
 }
 
 static void prv_mco1_enable(void) {
-  pbl_gpio_stm32_af(&BOARD_MCO1, GPIO_AF_MCO, 0, GPIO_Speed_2MHz);
+  pbl_gpio_stm32f4_af(&BOARD_MCO1, GPIO_AF_MCO, 0, GPIO_Speed_2MHz);
   RCC_MCO1Config(RCC_MCO1Source_LSE, RCC_MCO1Div_1);
 }
 
@@ -297,8 +297,8 @@ static int prv_init(const struct pbl_display *disp) {
   prv_mco1_enable();
 
   RCC_APB2PeriphClockCmd(cfg->spi_rcc, ENABLE);
-  pbl_gpio_stm32_af(&cfg->sclk, cfg->spi_af, 0, GPIO_Speed_50MHz);
-  pbl_gpio_stm32_af(&cfg->mosi, cfg->spi_af, 0, GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&cfg->sclk, cfg->spi_af, 0, GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&cfg->mosi, cfg->spi_af, 0, GPIO_Speed_50MHz);
   pbl_gpio_configure(&cfg->scs, PBL_GPIO_OUTPUT_INACTIVE);
   pbl_gpio_configure(&cfg->creset, PBL_GPIO_OUTPUT_ACTIVE);
   pbl_gpio_configure(&cfg->cdone, PBL_GPIO_INPUT);

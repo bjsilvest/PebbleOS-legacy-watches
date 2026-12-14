@@ -1,19 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Core Devices LLC
 # SPDX-License-Identifier: Apache-2.0
 
-set(excludes)
-if(NOT CONFIG_BT_ID_ADDR_SF32LB52_EFUSE)
-  list(APPEND excludes id_addr_sf32lb52.c)
-endif()
-if(NOT CONFIG_BT_ID_ADDR_STORAGE)
-  list(APPEND excludes id_addr_storage.c)
-endif()
-if(NOT CONFIG_BT_ID_ADDR_SERIAL)
-  list(APPEND excludes id_addr_serial.c)
-endif()
-file(GLOB sources CONFIGURE_DEPENDS *.c)
-pbl_filter_sources(sources EXCLUDE ${excludes})
-pbl_library()
-pbl_library_sources(${sources})
-
+pbl_add_subdirectory_ifdef(CONFIG_BT_ADV adv)
+add_subdirectory(clients)
 add_subdirectory(services)
+pbl_add_subdirectory_ifdef(CONFIG_BT_PRF_STORE prf_store)
+
+if(CONFIG_BT)
+  file(GLOB sources CONFIGURE_DEPENDS *.c)
+  pbl_library()
+  pbl_library_sources(${sources})
+  pbl_iterable_section(bt_bond)
+  pbl_iterable_section(bt_pairing)
+endif()

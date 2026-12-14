@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include <pbl/devicetree.h>
-#include <pbl/drivers/backlight.h>
+#include <pbl/drivers/backlight/driver.h>
 #include <pbl/drivers/backlight/qemu.h>
 #include <pbl/kernel/mmio.h>
 #include <pbl/util/misc.h>
@@ -20,7 +20,7 @@
 #define BACKLIGHT_ON_LEVEL  255
 
 static uintptr_t prv_base(const struct pbl_backlight *bl) {
-  return container_of(bl, const struct pbl_backlight_qemu, bl)->base;
+  return PBL_CONTAINER_OF(bl, const struct pbl_backlight_qemu, bl)->base;
 }
 
 #ifdef CONFIG_BACKLIGHT_QEMU_COLOR

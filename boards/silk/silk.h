@@ -9,32 +9,9 @@
 #ifdef CONFIG_HRM
 #include <pbl/drivers/hrm/as7000.h>
 #endif
-#include <pbl/services/imu/units.h>
 
 #define BT_VENDOR_ID   0x0154
 #define BT_VENDOR_NAME "Pebble Technology"
-
-static const BoardConfigAccel BOARD_CONFIG_ACCEL = {
-  .accel_config =
-      {
-        .axes_offsets[AXIS_X] = 0,
-        .axes_offsets[AXIS_Y] = 1,
-        .axes_offsets[AXIS_Z] = 2,
-        .axes_inverts[AXIS_X] = true,
-        .axes_inverts[AXIS_Y] = true,
-        .axes_inverts[AXIS_Z] = true,
-        // Tuned for the BMA255 locked at 125 Hz.
-        .shake_thresholds[AccelThresholdHigh] = 64,
-        .shake_thresholds[AccelThresholdLow] = 0xf,
-        .double_tap_threshold = 12500,
-      },
-  .accel_int_gpios =
-      {
-        PBL_GPIO(STM32_GPIOA, 6, 0),
-        PBL_GPIO(STM32_GPIOA, 3, 0),
-      },
-  .default_motion_sensitivity = 55U, // Medium
-};
 
 static const BoardConfigSharpDisplay BOARD_CONFIG_DISPLAY = {
   .spi = SPI2,
@@ -46,8 +23,7 @@ static const BoardConfigSharpDisplay BOARD_CONFIG_DISPLAY = {
   .on_ctrl = PBL_GPIO(STM32_GPIOA, 0, 0),
 };
 
-
-#ifdef CONFIG_BT_HCI_UART_STM32
+#ifdef CONFIG_NIMBLE_HCI_UART_STM32
 // DA14681 HCI: the bootrom UART pins, RX on USART6 and TX on USART2.
 extern UARTDevice *const BT_HCI_USART;
 extern UARTDevice *const BT_HCI_TX_UART;

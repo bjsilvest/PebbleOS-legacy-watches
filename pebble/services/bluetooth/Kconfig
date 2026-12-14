@@ -3,57 +3,68 @@
 
 config SERVICE_BLUETOOTH
     bool "Bluetooth"
+    select BT_ADV
     help
       Core Bluetooth service (pairing, bonding, local id, ...).
 
 config SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS
     bool "Always use the pinned address"
+    depends on SERVICE_BLUETOOTH
+    depends on BT_PRF_STORE_IMPORT_STOCK
+    depends on NIMBLE_HCI_UART_STM32
     help
-      Advertise and connect from the pinned address at all times, as the
-      recovery firmware does, instead of only while a bonding needs it. Use
-      when the recovery firmware is the stock one, so phones see the same
-      address in both.
+      Advertise and connect from the stock firmware's pinned resolvable
+      private address, imported with its pairing, as the stock recovery
+      firmware does, so phones see the same address in both. The identity
+      address stays the one NimBLE knows; the HCI UART transport puts the
+      pinned address on the air.
 
-config BLE_GATT_NOTIF_WRITE_TIMEOUT_MS
-    int "GATT notification handoff timeout (ms)"
-    default 5 if SOC_SF32LB52
-    default 100
-    help
-      Max time the BT host task blocks for the client to drain the per-client
-      GATT subscription buffer before dropping a notification. Must stay below
-      the HCI transport's tolerance for a stalled host.
-
-config BLE_GATT_SUBSCRIPTION_DEPTH
-    int "GATT subscription buffer depth (notifications)"
-    default 8 if SOC_SF32LB52
-    default 4
-    help
-      Per-client GATT subscription buffer depth, in max-size notifications.
-      Deeper absorbs notification bursts (fewer drops) at the cost of RAM.
-
+# iOS notifications. Off in the recovery firmware, which has no notification UI.
 config BT_ANCS_CLIENT
-    bool "ANCS (Apple Notification Center Service) client"
     default y if !RECOVERY_FW
-    help
-      Build the ANCS GATT client (iOS notifications). Off in the recovery
-      firmware, which has no notification UI.
 
-config SERVICE_BLE_HRM
-    bool "Heart rate sharing over BLE"
-    default y
-    depends on HRM && BT_HRM_SERVICE && !RECOVERY_FW
-    help
-      Share heart rate measurements with paired devices through the GATT
-      Heart Rate Service, with the sharing permission popups and settings.
-
+# iOS music control. Off in the recovery firmware, which has no music UI.
 config BT_AMS_CLIENT
-    bool "AMS (Apple Media Service) client"
     default y if !RECOVERY_FW
-    help
-      Build the AMS GATT client (iOS music control). Off in the recovery
-      firmware, which has no music UI.
+
+# What the phone app talks to.
+config BT_SERVICE_PPS
+    default y
+
+config PP_TRANSPORT_GATT_REVERSED
+    default y
 
 if SERVICE_BLUETOOTH
+
+config SERVICE_BLUETOOTH_VENDOR_ID
+    hex "Vendor ID"
+    default 0x0EEA
+    help
+      Company identifier in the manufacturer data of advertisements.
+
+config SERVICE_BLUETOOTH_VENDOR_NAME
+    string "Vendor name"
+    default "Core Devices LLC"
+    help
+      Manufacturer name in the Device Information Service.
+
+config SERVICE_BLUETOOTH_ADV_RECONNECT
+    bool "Advertise for the bonded phone to reconnect"
+    help
+      Advertise an empty payload while there is a bond and nothing asks for
+      discovery. Without it, only discovery is advertised, so that a phone
+      can always find and pair the device, bonded or not.
+
+config BT_OWN_SERVICE_CHANGED
+    bool "Service Changed with a reconnect"
+    default y if BT_CONTROLLER_CC2564 || BT_CONTROLLER_DA1468X
+    depends on SETTINGS
+    help
+      Indicate Service Changed after pairing, after an update that changed
+      the attribute layout and after importing the stock pairing, then
+      drop the link so the phone app reconnects with the new layout. The
+      watches that share the filesystem with the stock firmware need it:
+      phones keep the stock firmware's attribute cache otherwise.
 
 module = SERVICE_BLUETOOTH
 module-str = Bluetooth

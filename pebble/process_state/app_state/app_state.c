@@ -4,7 +4,6 @@
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/kernel/mpu.h>
-#include <pbl/services/touch/touch.h>
 
 #include <applib/app_message/app_message_internal.h>
 #include <applib/event_service_client.h>
@@ -22,6 +21,7 @@
 #include <applib/ui/recognizer/touch_nav.h>
 #include <applib/ui/window_stack.h>
 #include <kernel/util/segment.h>
+#include <pebble/services/touch/touch.h>
 #include <process_management/app_install_types.h>
 #include <process_management/app_manager.h>
 #include <process_management/process_loader.h>
@@ -79,6 +79,8 @@ typedef struct {
 #ifdef CONFIG_DARK_MODE
   DarkModeServiceState dark_mode_service_state;
 #endif
+
+  NotificationServiceState notification_service_state;
 
   BacklightServiceState backlight_service_state;
 
@@ -152,13 +154,7 @@ typedef struct {
   ContentIndicatorsBuffer content_indicators_buffer;
 } AppState;
 
-// On aplite, AppState must fit the app RAM left over by the app segment.
-#ifdef CONFIG_PLATFORM_APLITE
-static_assert(sizeof(AppState) <= CONFIG_APP_RAM_APLITE_RUNTIME_SIZE,
-              "AppState does not fit the aplite app runtime RAM");
-#endif
-
-KERNEL_READONLY_DATA static AppState *s_app_state_ptr;
+PBL_KERNEL_READONLY_DATA static AppState *s_app_state_ptr;
 
 // Native apps get the 4.x runtime: AppState, with the native framebuffer, must fit.
 _Static_assert(sizeof(AppState) <= CONFIG_APP_RAM_4X_RUNTIME_SIZE,
@@ -166,8 +162,8 @@ _Static_assert(sizeof(AppState) <= CONFIG_APP_RAM_4X_RUNTIME_SIZE,
 
 bool app_state_configure(MemorySegment *app_state_ram, ProcessAppSDKType sdk_type,
                          int16_t obstruction_origin_y) {
-  KERNEL_READONLY_DATA_SET(s_app_state_ptr,
-                           memory_segment_split(app_state_ram, nullptr, sizeof(AppState)));
+  PBL_KERNEL_READONLY_DATA_SET(s_app_state_ptr,
+                               memory_segment_split(app_state_ram, nullptr, sizeof(AppState)));
   if (!s_app_state_ptr) {
     return false;
   }
@@ -337,6 +333,8 @@ PBL_NOINLINE void app_state_init(void) {
   dark_mode_service_state_init(app_state_get_dark_mode_service_state());
 #endif
 
+  notification_service_state_init(app_state_get_notification_service_state());
+
   backlight_service_state_init(app_state_get_backlight_service_state());
 
   connection_service_state_init(app_state_get_connection_service_state());
@@ -472,6 +470,10 @@ DarkModeServiceState *app_state_get_dark_mode_service_state(void) {
   return &s_app_state_ptr->dark_mode_service_state;
 }
 #endif
+
+NotificationServiceState *app_state_get_notification_service_state(void) {
+  return &s_app_state_ptr->notification_service_state;
+}
 
 BacklightServiceState *app_state_get_backlight_service_state(void) {
   return &s_app_state_ptr->backlight_service_state;

@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Brian Silvestri
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+
+/dts-v1/;
+
+#include "st/stm32f412.dtsi"
+
+/ {
+	model = "Pebble 2";
+	compatible = "pebble,silk", "st,stm32f412";
+};

@@ -6,9 +6,11 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <pbl/console/console.h>
 #include <pbl/device.h>
 #include <pbl/kernel/init.h>
 #include <pbl/kernel/malloc.h>
+#include <pbl/kernel/print.h>
 #include <pbl/logging/backend.h>
 #include <pbl/logging/logging.h>
 #include <pbl/task_wdt/task_wdt.h>
@@ -32,15 +34,18 @@ static void prv_main_entry(void *arg) {
 }
 
 void kernel_init(int (*entry)(void)) {
+#ifdef CONFIG_MPU
   mpu_init();
+#endif
   arch_early_init();
   pbl_soc_early_init();
   pbl_irq_init();
-  arch_init();
   pbl_malloc_init();
-  pbl_log_early_init();
+#ifdef CONFIG_CONSOLE
+  pbl_console_early_init();
+#endif
 
-  PBL_LOG_ALWAYS("*** Booting PebbleOS %s ***", PBL_VERSION_TAG);
+  pbl_print("*** Booting PebbleOS %s ***\n", PBL_VERSION_TAG);
 
   const struct pbl_thread_attr attr = {
     .name = "KernelMain",
@@ -71,6 +76,10 @@ extern uint8_t __data_start[];
 extern uint8_t __data_end[];
 extern uint8_t __bss_start[];
 extern uint8_t __bss_end[];
+#ifdef CONFIG_KERNEL_NOCACHE
+extern uint8_t __nocache_start[];
+extern uint8_t __nocache_end[];
+#endif
 #if CONFIG_CCM_SIZE
 extern uint8_t __ccm_bss_start[];
 extern uint8_t __ccm_bss_end[];
@@ -102,6 +111,7 @@ static void prv_inflate_data(void) {
 #endif
 
 void kernel_prep_c(void) {
+#ifdef CONFIG_XIP
 #ifdef CONFIG_COMPRESSED_DATA
   prv_inflate_data();
 #else
@@ -110,7 +120,11 @@ void kernel_prep_c(void) {
 #ifdef CONFIG_RAMFUNC
   memcpy(__ramfunc_start, __ramfunc_load_start, __ramfunc_end - __ramfunc_start);
 #endif
+#endif
   memset(__bss_start, 0, __bss_end - __bss_start);
+#ifdef CONFIG_KERNEL_NOCACHE
+  memset(__nocache_start, 0, __nocache_end - __nocache_start);
+#endif
 #if CONFIG_CCM_SIZE
   memset(__ccm_bss_start, 0, __ccm_bss_end - __ccm_bss_start);
 #endif

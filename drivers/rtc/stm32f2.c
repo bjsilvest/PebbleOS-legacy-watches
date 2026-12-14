@@ -18,7 +18,7 @@
 #include <errno.h>
 
 #include <pbl/drivers/rtc.h>
-#include <pbl/drivers/rtc/stm32.h>
+#include <pbl/drivers/rtc/stm32f4.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/kernel/types.h>
 #include <pbl/services/time.h>
@@ -191,6 +191,6 @@ static const struct pbl_rtc_ops s_ops = {
   .set_time = prv_set_time,
 };
 
-PBL_DEVICE_STATE_DEFINE(pbl_rtc_stm32);
-const struct pbl_rtc pbl_rtc_stm32 = PBL_RTC_INIT(pbl_rtc_stm32, "rtc", prv_init, &s_ops);
-PBL_DEVICE_REGISTER(pbl_rtc_stm32, &pbl_rtc_stm32.dev);
+PBL_DEVICE_STATE_DEFINE(pbl_rtc_stm32f4);
+const struct pbl_rtc pbl_rtc_stm32f4 = PBL_RTC_INIT(pbl_rtc_stm32f4, "rtc", prv_init, nullptr, &s_ops);
+PBL_DEVICE_REGISTER(pbl_rtc_stm32f4, &pbl_rtc_stm32f4.dev);

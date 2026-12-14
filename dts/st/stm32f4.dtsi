@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 Brian Silvestri
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+
+// STM32F4 (and F2) SoCs of the Pebble Time, Time Round and Pebble 2. Only
+// what the kernel and the SoC information take from the tree: their devices
+// are defined in C by the boards and named in their roles.yml.
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	nvic: interrupt-controller@e000e100 {
+		compatible = "arm,v7m-nvic";
+		reg = <0xe000e100 0xc00>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		#address-cells = <0>;
+		arm,num-irq-priority-bits = <4>;
+	};
+
+	// The OTP area, its lock bytes and the unique ID, in system memory
+	romem: efuse@1fff7800 {
+		compatible = "st,stm32f4-otp";
+		reg = <0x1fff7800 0x21c>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		unique_id: unique-id@210 {
+			reg = <0x210 0xc>;
+		};
+	};
+
+	// It counts the CPU clock, which soc/stm32/stm32f4 runs from the PLL
+	// at 96 MHz.
+	systick: timer@e000e010 {
+		compatible = "arm,armv7m-systick";
+		reg = <0xe000e010 0x10>;
+		clock-frequency = <96000000>;
+	};
+};

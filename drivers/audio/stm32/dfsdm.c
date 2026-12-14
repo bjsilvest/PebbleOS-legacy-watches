@@ -8,7 +8,7 @@
 #include <errno.h>
 
 #include <pbl/drivers/audio/stm32/dfsdm_definitions.h>
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/math.h>
@@ -21,18 +21,18 @@
 static void prv_dma_handler(void *context, bool is_complete);
 
 static const struct pbl_audio_stm32_dfsdm *prv_dev(const struct pbl_audio_dai *dai) {
-  return container_of(dai, const struct pbl_audio_stm32_dfsdm, dai);
+  return PBL_CONTAINER_OF(dai, const struct pbl_audio_stm32_dfsdm, dai);
 }
 
 static void prv_enable_gpio(const struct pbl_audio_stm32_dfsdm *this) {
-  pbl_gpio_stm32_af(&this->ck_gpio, this->gpio_af, 0, GPIO_Medium_Speed);
-  pbl_gpio_stm32_af(&this->sd_gpio, this->gpio_af, 0, GPIO_Medium_Speed);
+  pbl_gpio_stm32f4_af(&this->ck_gpio, this->gpio_af, 0, GPIO_Medium_Speed);
+  pbl_gpio_stm32f4_af(&this->sd_gpio, this->gpio_af, 0, GPIO_Medium_Speed);
 }
 
 static void prv_disable_gpio(const struct pbl_audio_stm32_dfsdm *this) {
   // Clock held low, data floating in analog mode, for the lowest power.
   pbl_gpio_configure(&this->ck_gpio, PBL_GPIO_OUTPUT_LOW);
-  pbl_gpio_stm32_analog(&this->sd_gpio);
+  pbl_gpio_stm32f4_analog(&this->sd_gpio);
 }
 
 static void prv_dfsdm_configure(const struct pbl_audio_stm32_dfsdm *this) {
@@ -45,7 +45,7 @@ static void prv_dfsdm_configure(const struct pbl_audio_stm32_dfsdm *this) {
   // Keep the filter output within 24 bits.
   int num_bits = ceil_log_two(oversampling_ratio);
   num_bits *= (sinc_order == DFSDM_SincOrder_Sinc4) ? 4 : 3;
-  const uint32_t right_shift = MAX(num_bits - 24, 0);
+  const uint32_t right_shift = PBL_MAX(num_bits - 24, 0);
 
   RCC_ClocksTypeDef clocks;
   RCC_GetClocksFreq(&clocks);
@@ -86,7 +86,12 @@ static int prv_init(const struct pbl_audio_dai *dai) {
   return 0;
 }
 
-static void prv_get_caps(const struct pbl_audio_dai *dai, struct pbl_audio_caps *caps) {
+static void prv_get_caps(const struct pbl_audio_dai *dai, enum pbl_audio_dir dir,
+                         struct pbl_audio_caps *caps) {
+  if (dir != PBL_AUDIO_CAPTURE) {
+    return;
+  }
+
   caps->rates = PBL_AUDIO_RATE_16000;
   caps->min_channels = 1U;
   caps->max_channels = 1U;
@@ -97,16 +102,17 @@ static void prv_get_caps(const struct pbl_audio_dai *dai, struct pbl_audio_caps 
   caps->gain_default_mdb = 0;
 }
 
-static int prv_start(const struct pbl_audio_dai *dai, const struct pbl_audio_stream *stream,
-                     int32_t gain_mdb, bool mute) {
+static int prv_start(const struct pbl_audio_dai *dai, enum pbl_audio_dir dir,
+                     const struct pbl_audio_stream *stream, int32_t gain_mdb, bool mute) {
   const struct pbl_audio_stm32_dfsdm *this = prv_dev(dai);
   struct pbl_audio_stm32_dfsdm_state *state = this->state;
 
-  if (stream->rate != DFSDM_SAMPLE_RATE || stream->channels != 1U) {
+  if (dir != PBL_AUDIO_CAPTURE || stream->rate != DFSDM_SAMPLE_RATE || stream->channels != 1U) {
     return -EINVAL;
   }
 
   state->fill = 0U;
+  state->idx = 0U;
   state->bytes_received = 0;
   state->samples_to_discard = (DFSDM_SAMPLE_RATE * this->settling_delay_ms) / 1000;
   state->hpf_y1 = 0;
@@ -135,7 +141,7 @@ static int prv_start(const struct pbl_audio_dai *dai, const struct pbl_audio_str
   return 0;
 }
 
-static int prv_stop(const struct pbl_audio_dai *dai) {
+static int prv_stop(const struct pbl_audio_dai *dai, enum pbl_audio_dir dir) {
   const struct pbl_audio_stm32_dfsdm *this = prv_dev(dai);
 
   pbl_dma_stm32_stop(this->dma);
@@ -159,7 +165,7 @@ static void prv_dma_handler(void *context, bool is_complete) {
   const struct pbl_audio_stm32_dfsdm *this = context;
   struct pbl_audio_stm32_dfsdm_state *state = this->state;
   const struct pbl_audio *card = pbl_audio_dai_card(&this->dai);
-  const struct pbl_audio_stream *stream = &card->state->stream;
+  const struct pbl_audio_stream *stream = pbl_audio_stream(card, PBL_AUDIO_CAPTURE);
   const int32_t *dfsdm_buffer = state->in_buffer[is_complete ? 1 : 0];
 
   if (state->bytes_received == 0) {
@@ -197,11 +203,12 @@ static void prv_dma_handler(void *context, bool is_complete) {
       continue;
     }
 
-    int16_t *period = pbl_audio_period(card, card->state->hw);
+    int16_t *period = pbl_audio_period(card, PBL_AUDIO_CAPTURE, state->idx);
     period[state->fill++] = (int16_t)sample;
     if (state->fill == stream->period_frames) {
       state->fill = 0U;
-      pbl_audio_period_elapsed(card);
+      state->idx = (state->idx + 1U) % stream->periods;
+      pbl_audio_period_elapsed(card, PBL_AUDIO_CAPTURE);
     }
   }
 }

@@ -7,24 +7,24 @@
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/compiler.h>
 #include <pbl/kernel/mutex.h>
-#include <pbl/drivers/audio.h>
 #include <pbl/kernel/syscall.h>
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
 #include <pbl/pp/session.h>
-#include <pbl/services/audio_endpoint.h>
-#include <pbl/services/mic_manager.h>
+
+#include <pebble/services/audio_endpoint.h>
+#include <pebble/services/mic_manager.h>
 #ifdef CONFIG_SERVICE_MIC_STREAM
-#include <pbl/services/mic_stream.h>
+#include <pebble/services/mic_stream.h>
 #endif
 #include <pbl/kernel/malloc.h>
-#include <pbl/services/voice/transcription.h>
-#include <pbl/services/voice/voice.h>
-#include <pbl/services/voice/voice_speex.h>
-#include <pbl/services/voice_endpoint.h>
 #include <pbl/util/uuid.h>
 
 #include <kernel/events.h>
+#include <pebble/services/voice/transcription.h>
+#include <pebble/services/voice/voice.h>
+#include <pebble/services/voice/voice_speex.h>
+#include <pebble/services/voice_endpoint.h>
 #include <process_management/app_manager.h>
 
 PBL_LOG_MODULE_DEFINE(service_voice, CONFIG_SERVICE_VOICE_LOG_LEVEL);
@@ -107,13 +107,19 @@ static void prv_audio_data_handler(int16_t *samples, size_t sample_count, void *
   }
 }
 
+// The encoder is only kept for a session, not to hold its buffers forever after the first one
+static bool s_has_encoder;
+
+static void prv_release_encoder(void) {
+  if (s_has_encoder) {
+    voice_speex_deinit();
+    s_has_encoder = false;
+  }
+}
+
 static void prv_teardown_session(void) {
   // Reset communication session responsiveness to default after voice session ends
-  struct pbl_pp_session *comm_session = pbl_pp_session_get_system();
-  if (comm_session) {
-    pbl_pp_session_set_responsiveness(comm_session, PBL_BT_CONSUMER_PP_VOICE_ENDPOINT,
-                                      PBL_BT_RESPONSE_TIME_MAX, 0, nullptr);
-  }
+  voice_endpoint_set_fast_link(false);
 }
 
 static void prv_stop_recording(void) {
@@ -130,12 +136,14 @@ static void prv_stop_recording(void) {
 
   prv_teardown_session();
 
-  // The Speex encoder is freed once the session goes idle, in prv_reset()
+  // The microphone is stopped, so it no longer touches the encoder
+  prv_release_encoder();
 }
 
 static void prv_cancel_recording(void) {
   PBL_LOG_DBG("prv_cancel_recording called - cancelling mic and audio endpoint transfer");
   mic_manager_release(MicClientVoiceDictation);
+  prv_release_encoder();
 
   audio_endpoint_cancel_transfer(s_session_id);
   prv_teardown_session();
@@ -149,14 +157,9 @@ static void prv_cancel_early_session(void) {
 }
 
 static void prv_reset(void) {
+  prv_release_encoder();
   s_state = SessionState_Idle;
   s_session_id = AUDIO_ENDPOINT_SESSION_INVALID_ID;
-  // The encoder takes over 8 KB of kernel heap: give it back between sessions
-  // rather than keep it from the first dictation on. voice_start_dictation()
-  // sets it up again. Not while the mic still feeds its frame buffer.
-  if (!pbl_audio_is_running(MIC)) {
-    voice_speex_deinit();
-  }
   mic_manager_set_dictation_active(false);
 }
 
@@ -388,15 +391,14 @@ VoiceSessionId voice_start_dictation(VoiceEndpointSessionType session_type) {
   }
   mic_manager_set_dictation_active(true);
 
-  // Lazily initialize Speex encoder to avoid baseline memory usage when voice not used
-  if (!voice_speex_is_initialized()) {
-    if (!voice_speex_init()) {
-      PBL_LOG_ERR("Failed to initialize Speex encoder");
-      prv_reset();
-      pbl_mutex_unlock(&s_lock);
-      return VOICE_SESSION_ID_INVALID;
-    }
+  // Released when the session ends
+  if (!voice_speex_init()) {
+    PBL_LOG_ERR("Failed to initialize Speex encoder");
+    prv_reset();
+    pbl_mutex_unlock(&s_lock);
+    return VOICE_SESSION_ID_INVALID;
   }
+  s_has_encoder = true;
 
   // Start new session generation and clear teardown guard
   s_session_generation++;
@@ -421,12 +423,7 @@ VoiceSessionId voice_start_dictation(VoiceEndpointSessionType session_type) {
   }
 
   // Set up communication session responsiveness for voice session
-  struct pbl_pp_session *comm_session = pbl_pp_session_get_system();
-  if (comm_session) {
-    pbl_pp_session_set_responsiveness(comm_session, PBL_BT_CONSUMER_PP_VOICE_ENDPOINT,
-                                      PBL_BT_RESPONSE_TIME_MIN,
-                                      PBL_BT_MIN_LATENCY_MODE_TIMEOUT_VOICE_SECS, nullptr);
-  }
+  voice_endpoint_set_fast_link(true);
 
   // Get Speex transfer info
   AudioTransferInfoSpeex transfer_info;

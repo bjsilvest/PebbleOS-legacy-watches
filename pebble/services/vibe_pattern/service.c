@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 #include <pbl/analytics/analytics.h>
-#include <pbl/drivers/accel.h>
+#include <pbl/drivers/sensor.h>
 #include <pbl/drivers/vibe.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/malloc.h>
@@ -14,14 +14,14 @@
 #include <pbl/kernel/time.h>
 #include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/accel_manager.h>
-#include <pbl/services/time.h>
-#include <pbl/services/vibe_pattern.h>
 #include <pbl/util/list.h>
 #include <pbl/util/math.h>
 
 #include <kernel/events.h>
 #include <kernel/pebble_tasks.h>
+#include <pebble/services/accel_manager.h>
+#include <pebble/services/time.h>
+#include <pebble/services/vibe_pattern.h>
 #include <syscall/syscall.h>
 
 PBL_LOG_MODULE_DEFINE(service_vibe_pattern, CONFIG_SERVICE_VIBE_PATTERN_LOG_LEVEL);
@@ -32,11 +32,19 @@ typedef struct {
   uint64_t time_end;
 } VibeHistory;
 
+#define END_NOT_SET       0
+#define HISTORY_CLEAR_ALL 0
+
 // The maximum history we need to keep is based on the maximum time between accel samples (the
 // lowest sampling rate) in milliseconds and the maximum number of accel samples per update.
-#define MAX_HISTORY_MS (pbl_accel_get_max_num_samples(ACCEL) * 1000 / ACCEL_MINIMUM_SAMPLING_RATE)
-#define END_NOT_SET    0
-#define HISTORY_CLEAR_ALL 0
+// Takes the accelerometer lock, so it must not be called with the history mutex held.
+static uint32_t prv_max_history_ms(void) {
+  int32_t val = 0;
+
+  (void)pbl_sensor_attr_get(ACCEL, PBL_SENSOR_ACCEL, PBL_SENSOR_ATTR_BATCH_MAX, &val);
+
+  return (uint32_t)val * 1000 / ACCEL_MINIMUM_SAMPLING_RATE;
+}
 
 static PBL_MUTEX_DEFINE(s_vibe_history_mutex);
 static VibeHistory *s_vibe_history = nullptr;
@@ -91,6 +99,8 @@ PBL_SYSCALL(void, sys_vibe_history_stop_collecting) {
 }
 
 static void prv_vibe_history_start_event(void) {
+  const uint32_t max_history_ms = prv_max_history_ms();
+
   pbl_mutex_lock(&s_vibe_history_mutex, PBL_FOREVER);
   if (!s_vibe_history_enabled) {
     pbl_mutex_unlock(&s_vibe_history_mutex);
@@ -111,7 +121,7 @@ static void prv_vibe_history_start_event(void) {
   } else {
     list_append((ListNode *)s_vibe_history, (ListNode *)vibe);
   }
-  prv_vibe_history_clear(vibe->time_start - MAX_HISTORY_MS);
+  prv_vibe_history_clear(vibe->time_start - max_history_ms);
   pbl_mutex_unlock(&s_vibe_history_mutex);
 }
 
@@ -221,7 +231,7 @@ static void prv_vibes_set_vibe_strength(int32_t new_strength) {
 
   // Track strength for analytics (convert to percentage: -100..100 -> 0..100%)
   // Take absolute value since we care about vibration intensity, not direction
-  uint8_t new_strength_pct = (ABS(new_strength) * 100) / VIBE_STRENGTH_MAX;
+  uint8_t new_strength_pct = (PBL_ABS(new_strength) * 100) / VIBE_STRENGTH_MAX;
   prv_update_strength_analytics(new_strength_pct);
 
   if (new_strength != VIBE_STRENGTH_OFF) {
@@ -345,8 +355,8 @@ bool prv_vibe_pattern_enqueue_step_raw(uint32_t duration_ms, int32_t strength) {
   }
 
   list_init((ListNode *)step);
-  step->duration_ms = MIN(duration_ms, MAX_VIBE_DURATION_MS);
-  step->strength = CLIP(strength, VIBE_STRENGTH_MIN, VIBE_STRENGTH_MAX);
+  step->duration_ms = PBL_MIN(duration_ms, MAX_VIBE_DURATION_MS);
+  step->strength = PBL_CLAMP(strength, VIBE_STRENGTH_MIN, VIBE_STRENGTH_MAX);
 
   if (s_vibe_queue_head == nullptr) {
     // Fresh queue: take the explicitly-set owner, else default by task.
@@ -473,7 +483,7 @@ static void prv_collect_vibe_stats(void) {
   pbl_mutex_lock(&s_vibe_pattern_mutex, PBL_FOREVER);
 
   // Capture one final sample to account for time since last strength change
-  uint8_t current_strength_pct = (ABS(s_vibe_strength) * 100) / VIBE_STRENGTH_MAX;
+  uint8_t current_strength_pct = (PBL_ABS(s_vibe_strength) * 100) / VIBE_STRENGTH_MAX;
   prv_update_strength_analytics(current_strength_pct);
 
   // Calculate time-weighted average strength using internally tracked on-time

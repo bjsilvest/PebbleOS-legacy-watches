@@ -7,8 +7,9 @@
 
 #include <stdint.h>
 
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/input/input.h>
+#include <pbl/util/misc.h>
 
 #include <pbl/soc/stm32/regs.h>
 // clang-format on
@@ -25,7 +26,7 @@ typedef struct {
 //! EXTI line of a pin on an STM32 port.
 static inline ExtiConfig pbl_exti_stm32_config(const struct pbl_gpio *gpio) {
   return (ExtiConfig){
-    .exti_port_source = container_of(gpio->port, const struct pbl_gpio_stm32, port)->index,
+    .exti_port_source = PBL_CONTAINER_OF(gpio->port, const struct pbl_gpio_stm32f4, port)->index,
     .exti_line = gpio->pin,
   };
 }
@@ -63,26 +64,6 @@ typedef struct {
   const uint32_t vbat_scale_numerator;
   const uint32_t vbat_scale_denominator;
 } BoardConfigPower;
-
-typedef enum {
-  AccelThresholdLow,  ///< A sensitive state used for stationary mode
-  AccelThresholdHigh, ///< The accelerometer's default sensitivity
-  AccelThreshold_Num,
-} AccelThreshold;
-
-typedef struct {
-  int axes_offsets[3];
-  bool axes_inverts[3];
-  uint32_t shake_thresholds[AccelThreshold_Num];
-  uint32_t double_tap_threshold;
-} AccelConfig;
-
-typedef struct {
-  const AccelConfig accel_config;
-  const struct pbl_gpio accel_int_gpios[2];
-  uint8_t default_motion_sensitivity;
-} BoardConfigAccel;
-
 
 typedef struct {
   SPI_TypeDef *spi;
@@ -150,4 +131,3 @@ typedef const struct AudioDevice AudioDevice;
 
 void board_early_init(void);
 void board_init(void);
-

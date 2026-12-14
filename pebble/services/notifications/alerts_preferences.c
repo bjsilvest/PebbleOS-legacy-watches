@@ -8,15 +8,15 @@
 #include <pbl/kernel/fatal.h>
 #include <pbl/kernel/mutex.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/clock.h>
-#include <pbl/services/notifications/alerts_preferences.h>
-#include <pbl/services/notifications/alerts_preferences_private.h>
-#include <pbl/services/notifications/do_not_disturb.h>
-#include <pbl/services/vibes/vibe_intensity.h>
 #include <pbl/settings/settings.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
+#include <pebble/services/clock.h>
+#include <pebble/services/notifications/alerts_preferences.h>
+#include <pebble/services/notifications/alerts_preferences_private.h>
+#include <pebble/services/notifications/do_not_disturb.h>
+#include <pebble/services/vibes/vibe_intensity.h>
 #include <shell/prefs_private.h>
 
 PBL_LOG_MODULE_DECLARE(service_notifications, CONFIG_SERVICE_NOTIFICATIONS_LOG_LEVEL);
@@ -88,7 +88,7 @@ static bool s_do_not_disturb_manually_enabled = false;
 static bool s_do_not_disturb_smart_dnd_enabled = false;
 
 static const char *const s_dnd_schedule_slot_keys[] = {DND_SCHEDULE_SLOT_KEYS};
-static_assert(ARRAY_LENGTH(s_dnd_schedule_slot_keys) == DND_NUM_SCHEDULE_SLOTS);
+static_assert(PBL_ARRAY_SIZE(s_dnd_schedule_slot_keys) == DND_NUM_SCHEDULE_SLOTS);
 static DoNotDisturbScheduleSlot s_dnd_schedule_slots[DND_NUM_SCHEDULE_SLOTS];
 
 #define PREF_KEY_FIRST_USE_COMPLETE "firstUseComplete"
@@ -203,8 +203,8 @@ static const PrefVar s_pref_vars[] = {
   PREF_VAR(PREF_KEY_VIBE_SCORE_NOTIFICATIONS, s_vibe_score_notifications, true),
   PREF_VAR(PREF_KEY_VIBE_SCORE_INCOMING_CALLS, s_vibe_score_incoming_calls, true),
   PREF_VAR(PREF_KEY_VIBE_SCORE_ALARMS, s_vibe_score_alarms, true),
-  PREF_VAR(PREF_KEY_VIBE_SCORE_HOURLY, s_vibe_score_hourly, false),
-  PREF_VAR(PREF_KEY_VIBE_SCORE_ON_DISCONNECT, s_vibe_score_on_disconnect, false),
+  PREF_VAR(PREF_KEY_VIBE_SCORE_HOURLY, s_vibe_score_hourly, true),
+  PREF_VAR(PREF_KEY_VIBE_SCORE_ON_DISCONNECT, s_vibe_score_on_disconnect, true),
   PREF_VAR(PREF_KEY_DND_MANUALLY_ENABLED, s_do_not_disturb_manually_enabled, true),
   PREF_VAR(PREF_KEY_DND_SMART_ENABLED, s_do_not_disturb_smart_dnd_enabled, true),
   PREF_VAR(PREF_KEY_DND_INTERRUPTIONS_MASK, s_dnd_interruptions_mask, true),
@@ -497,7 +497,7 @@ void alerts_preferences_init(void) {
   // canonicalised the key length). Settings file lookups match key_len exactly,
   // so probe both lengths to remain backwards compatible with records written
   // by older firmware.
-  for (size_t i = 0; i < ARRAY_LENGTH(s_pref_vars); i++) {
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_pref_vars); i++) {
     const PrefVar *pref = &s_pref_vars[i];
     const int len = (int)strlen(pref->key);
     if (!prv_read_pref_var(&file, pref, pref->key, len)) {
@@ -577,7 +577,7 @@ void alerts_preferences_set_alert_mask(AlertMask mask) {
 }
 
 uint32_t alerts_preferences_get_notification_window_timeout_ms(void) {
-  return MAX(s_notif_window_timeout_ms, NOTIF_WINDOW_TIMEOUT_MIN);
+  return PBL_MAX(s_notif_window_timeout_ms, NOTIF_WINDOW_TIMEOUT_MIN);
 }
 
 void alerts_preferences_set_notification_window_timeout_ms(uint32_t timeout_ms) {
@@ -995,7 +995,7 @@ void alerts_preferences_handle_blob_db_event(PebbleBlobDBEvent *event) {
   // key_len may or may not include the null terminator depending on BlobDB protocol.
   // pbl_settings_get matches key_len exactly, so read back with the event's key_len,
   // which is what the record was written with.
-  for (size_t i = 0; i < ARRAY_LENGTH(s_pref_vars); i++) {
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_pref_vars); i++) {
     const PrefVar *pref = &s_pref_vars[i];
     const int len = (int)strlen(pref->key);
     if (pref->synced && (key_len == len || key_len == len + 1) &&

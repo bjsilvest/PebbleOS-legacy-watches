@@ -13,17 +13,17 @@ config RESOURCES_BOARD
 
 # The DA14681 controller only has the SDK's placeholder public address. Derive
 # a random static one from the serial number like the legacy firmware.
-choice BT_ID_ADDR_SOURCE
-    default BT_ID_ADDR_SERIAL
+choice NIMBLE_ID_ADDR_SOURCE
+    default NIMBLE_ID_ADDR_SERIAL
 endchoice
 
 # The recovery firmware is the stock one, with its own shared PRF storage and
 # pinned address. Import both so phones see one watch in either firmware.
-config SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK
+config BT_PRF_STORE_IMPORT_STOCK
     default y
 
 config SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS
-    default y
+    default y if NIMBLE_HCI_UART_STM32
 
 # The DA14681 completes each 27-byte ACL fragment with its own event, and the
 # HCI thread blocks when the pool runs out, so give it room.

@@ -1,54 +1,67 @@
-/* SPDX-FileCopyrightText: 2026 Brian Silvestri */
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #pragma once
 
 #include <stdint.h>
 
-#include <pbl/drivers/rtc.h>
+#include <pbl/drivers/clk.h>
+#include <pbl/drivers/intc.h>
+#include <pbl/drivers/rtc/driver.h>
 
-/** @brief The STM32F4 calendar RTC, or the STM32F2 one in fast mode. */
-extern const struct pbl_rtc pbl_rtc_stm32;
+/**
+ * @defgroup drivers_rtc_stm32 STM32 RTC
+ * @ingroup drivers_rtc
+ * @brief @ref drivers_rtc driver for the calendar RTC of the STM32H7, in the backup domain: it
+ * keeps counting across resets and in Standby.
+ * @{
+ */
 
-#define STM32_RTC (&pbl_rtc_stm32)
+/** @brief STM32 RTC state. */
+struct pbl_rtc_stm32_state {
+  /** Alarm callback, or @c nullptr. */
+  pbl_rtc_alarm_callback_t alarm_cb;
+  /** Data passed to @ref alarm_cb. */
+  void *alarm_user_data;
+};
+
+/** @brief STM32 RTC. */
+struct pbl_rtc_stm32 {
+  /** RTC. */
+  struct pbl_rtc rtc;
+  /** Registers. */
+  uintptr_t base;
+  /** Bus clock, from PBL_CLK(). */
+  struct pbl_clk pclk;
+  /** Kernel clock, from PBL_CLK(). */
+  struct pbl_clk clk;
+  /** Alarm interrupt. */
+  struct pbl_irq_spec irq;
+  /** State. */
+  struct pbl_rtc_stm32_state *state;
+};
 
 /** @cond INTERNAL_HIDDEN */
-// Shared with the clock source on the same RTC (drivers/timer/stm32_rtc.c).
-
-//! Prescalers of the stock bootloader, firmware and PRF: a 1 Hz calendar in 256 sub-second
-//! steps. The stock PRF takes its milliseconds from the sub-second counter and resets in a loop
-//! with any other set-up, which the RTC keeps across resets.
-#define STM32_RTC_PREDIV_A 127U
-#define STM32_RTC_PREDIV_S 255U
-#ifdef CONFIG_RTC_STM32F2
-//! Rate of the clock source: the F2 fast-mode calendar "seconds" (rtc/stm32f2.c).
-#define STM32_RTC_COUNTER_HZ 1024U
-#else
-//! Rate of the clock source: the sub-second steps.
-#define STM32_RTC_COUNTER_HZ (STM32_RTC_PREDIV_S + 1U)
-#endif
-
-//! Start the LSE and the RTC, with the stock prescalers.
-void stm32_rtc_start(void);
-
-//! The calendar in sub-second steps, cut to 32 bits.
-uint32_t stm32_rtc_counter_raw(void);
-
-//! The calendar was set: keep the clock source where it was.
-void stm32_rtc_counter_moved(uint32_t before, uint32_t after);
-
-//! Route the wakeup timer to its EXTI line and interrupt.
-void stm32_rtc_wakeup_init(void);
+extern const struct pbl_rtc_ops pbl_rtc_stm32_ops;
+int pbl_rtc_stm32_init(const struct pbl_device *dev);
 /** @endcond */
 
-/** @brief Longest wakeup delay, in microseconds. */
-uint32_t stm32_rtc_wakeup_max_us(void);
+/**
+ * @brief Define the RTC.
+ *
+ * @param sym Symbol.
+ * @param _name Device name.
+ * @param _base Registers.
+ * @param _pclk Bus clock, from PBL_CLK().
+ * @param _clk Kernel clock, from PBL_CLK().
+ * @param _irq Alarm interrupt, from PBL_IRQ_SPEC().
+ */
+#define PBL_RTC_STM32_DEFINE(sym, _name, _base, _pclk, _clk, _irq)                       \
+  PBL_DEVICE_STATE_DEFINE(sym);                                                          \
+  static struct pbl_rtc_stm32_state sym##_rtc_state;                                     \
+  PBL_DEVICE_INSTANCE(sym, struct pbl_rtc_stm32, struct pbl_rtc, rtc) {                  \
+    .rtc = PBL_RTC_INIT(sym, _name, pbl_rtc_stm32_init, nullptr, &pbl_rtc_stm32_ops),    \
+    .base = (_base), .pclk = _pclk, .clk = _clk, .irq = _irq, .state = &sym##_rtc_state, \
+  }
 
-/** @brief Raise the RTC wakeup interrupt, which ends STOP mode, in @p us microseconds. */
-void stm32_rtc_wakeup_set(uint32_t us);
-
-/** @brief Cancel the wakeup. */
-void stm32_rtc_wakeup_stop(void);
-
-/** @brief After STOP mode, wait for the calendar registers to be readable again. */
-void stm32_rtc_resync(void);
+/** @} */

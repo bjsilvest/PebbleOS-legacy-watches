@@ -8,7 +8,7 @@
 
 #include <pbl/drivers/gpio.h>
 #include <pbl/drivers/pwm.h>
-#include <pbl/drivers/vibe.h>
+#include <pbl/drivers/vibe/driver.h>
 
 /**
  * @defgroup drivers_vibe_pwm PWM motor

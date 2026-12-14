@@ -3,109 +3,175 @@
 
 #include "mfg_serials.h"
 
-#include <pbl/util/size.h>
+#include <string.h>
 
-#if defined(CONFIG_BOARD_SILK) || defined(CONFIG_BOARD_SNOWY) || defined(CONFIG_BOARD_SPALDING) || \
-    defined(CONFIG_BOARD_TINTIN)
-static const uint8_t OTP_SERIAL_SLOT_INDICES[] = {OTP_SERIAL1, OTP_SERIAL2, OTP_SERIAL3,
-                                                  OTP_SERIAL4, OTP_SERIAL5};
-static const uint8_t OTP_PCBA_SLOT_INDICES[] = {OTP_PCBA_SERIAL1, OTP_PCBA_SERIAL2,
-                                                OTP_PCBA_SERIAL3};
-#if defined(CONFIG_BOARD_SNOWY) || defined(CONFIG_BOARD_SPALDING) || defined(CONFIG_BOARD_TINTIN)
-static const uint8_t OTP_HWVER_SLOT_INDICES[] = {OTP_HWVER1};
-#else
-static const uint8_t OTP_HWVER_SLOT_INDICES[] = {OTP_HWVER1, OTP_HWVER2, OTP_HWVER3, OTP_HWVER4,
-                                                 OTP_HWVER5};
-#endif
-#else
-static const uint8_t OTP_SERIAL_SLOT_INDICES[] = {
-  OTP_SERIAL,
-};
-static const uint8_t OTP_PCBA_SLOT_INDICES[] = {OTP_PCBA_SERIAL};
-static const uint8_t OTP_HWVER_SLOT_INDICES[] = {OTP_HWVER};
-#endif
+#include <pbl/drivers/flash.h>
+
+// Cells of the user OTP area of the flash, named by the board's tree
+#define CELL_HW_VERSION  "hw-version"
+#define CELL_SERIAL      "serial-number"
+#define CELL_PCBA_SERIAL "pcba-serial-number"
+#define CELL_LEN         32U
+#define FLASH_ERASE_VAL  0xFFU
 
 static const char DUMMY_SERIAL[MFG_SERIAL_NUMBER_SIZE + 1] = "XXXXXXXXXXXX";
 // FIXME: shouldn't the dummy HWVER be 9 X's?
 static const char DUMMY_HWVER[MFG_HW_VERSION_SIZE + 1] = "XXXXXXXX";
 static const char DUMMY_PCBA_SERIAL[MFG_PCBA_SERIAL_NUMBER_SIZE + 1] = "XXXXXXXXXXXX";
 
-const char *mfg_get_serial_number(void) {
-  // Trying from "most recent" slot to "least recent":
-  for (int i = ARRAY_LENGTH(OTP_SERIAL_SLOT_INDICES) - 1; i >= 0; --i) {
-    const uint8_t index = OTP_SERIAL_SLOT_INDICES[i];
-    if (otp_is_locked(index)) {
-      return otp_get_slot(index);
+static char s_serial[CELL_LEN];
+static char s_hw_version[CELL_LEN];
+static char s_pcba_serial[CELL_LEN];
+
+#if defined(CONFIG_BOARD_SILK) || defined(CONFIG_BOARD_SNOWY) || defined(CONFIG_BOARD_SPALDING) || \
+    defined(CONFIG_BOARD_TINTIN)
+// The stock watches keep the values in the OTP area of the STM32F2/F4: 32-byte slots, then a lock
+// byte per slot, 0 once locked. The factory could write a value several times: the last locked
+// of its slots holds it.
+#define MFG_SERIALS_STM32F4_OTP
+#define OTP_SLOTS_BASE 0x1FFF7800U
+#define OTP_LOCKS_BASE 0x1FFF7A00U
+
+#if defined(CONFIG_BOARD_SILK)
+static const uint8_t s_serial_slots[] = {5, 6, 7, 8, 9};
+static const uint8_t s_hwver_slots[] = {0, 1, 2, 3, 4};
+static const uint8_t s_pcba_slots[] = {10, 11, 12};
+#else
+// Snowy, spalding and tintin
+static const uint8_t s_serial_slots[] = {0, 3, 4, 5, 6};
+static const uint8_t s_hwver_slots[] = {1};
+static const uint8_t s_pcba_slots[] = {2, 7, 8};
+#endif
+
+static const char *prv_get_otp(const uint8_t *slots, size_t num_slots, char *buf,
+                               const char *dummy) {
+  for (size_t i = num_slots; i-- > 0U;) {
+    if (*(const volatile uint8_t *)(OTP_LOCKS_BASE + slots[i]) == 0U) {
+      memcpy(buf, (const void *)(OTP_SLOTS_BASE + (CELL_LEN * slots[i])), CELL_LEN);
+      buf[CELL_LEN - 1U] = '\0';
+      return buf;
     }
   }
-  return DUMMY_SERIAL;
+
+  return dummy;
+}
+#endif
+
+#if defined(CONFIG_FLASH_OTP)
+static const struct pbl_flash_otp_cell *prv_cell(const char *name) {
+  const struct pbl_flash_otp_cell *cell = pbl_flash_otp_cell_get(FLASH, name);
+
+  if (cell == nullptr || pbl_flash_otp_cell_get_size(cell) != CELL_LEN) {
+    return nullptr;
+  }
+
+  return cell;
+}
+
+// A cell holds a value once written with its terminator: an erased one has none
+static bool prv_read(const struct pbl_flash_otp_cell *cell, char *buf) {
+  return pbl_flash_otp_cell_read(FLASH, cell, buf, CELL_LEN) == 0 &&
+         memchr(buf, '\0', CELL_LEN) != nullptr;
+}
+
+// The lock covers a whole region, including cells never written
+static bool prv_is_locked(const struct pbl_flash_otp_cell *cell) {
+  bool locked;
+
+  return pbl_flash_otp_cell_is_locked(FLASH, cell, &locked) == 0 && locked;
+}
+#endif
+
+#if !defined(MFG_SERIALS_STM32F4_OTP)
+static const char *prv_get(const char *name, char *buf, const char *dummy) {
+#if defined(CONFIG_FLASH_OTP)
+  const struct pbl_flash_otp_cell *cell = prv_cell(name);
+
+  if (cell != nullptr && prv_read(cell, buf) && prv_is_locked(cell)) {
+    return buf;
+  }
+#endif
+
+  return dummy;
+}
+#endif
+
+static MfgSerialsResult prv_write(const char *name, const char *value) {
+#if defined(CONFIG_FLASH_OTP)
+  const struct pbl_flash_otp_cell *cell = prv_cell(name);
+  char buf[CELL_LEN];
+  size_t len = strlen(value);
+
+  if (cell == nullptr || len >= CELL_LEN ||
+      pbl_flash_otp_cell_read(FLASH, cell, buf, CELL_LEN) != 0) {
+    return MfgSerialsResultFailNoMoreSpace;
+  }
+
+  for (size_t i = 0U; i < CELL_LEN; i++) {
+    if ((uint8_t)buf[i] != FLASH_ERASE_VAL) {
+      return MfgSerialsResultFailNoMoreSpace;
+    }
+  }
+
+  if (pbl_flash_otp_cell_write(FLASH, cell, value, len + 1U) != 0 || !prv_read(cell, buf) ||
+      memcmp(buf, value, len + 1U) != 0) {
+    return MfgSerialsResultFailNoMoreSpace;
+  }
+
+  return MfgSerialsResultSuccess;
+#else
+  return MfgSerialsResultFailNoMoreSpace;
+#endif
+}
+
+#if defined(MFG_SERIALS_STM32F4_OTP)
+const char *mfg_get_serial_number(void) {
+  return prv_get_otp(s_serial_slots, sizeof(s_serial_slots), s_serial, DUMMY_SERIAL);
 }
 
 const char *mfg_get_hw_version(void) {
-  // Trying from "most recent" slot to "least recent":
-  for (int i = ARRAY_LENGTH(OTP_HWVER_SLOT_INDICES) - 1; i >= 0; --i) {
-    const uint8_t index = OTP_HWVER_SLOT_INDICES[i];
-    if (otp_is_locked(index)) {
-      return otp_get_slot(index);
-    }
-  }
-  return DUMMY_HWVER;
+  return prv_get_otp(s_hwver_slots, sizeof(s_hwver_slots), s_hw_version, DUMMY_HWVER);
 }
 
 const char *mfg_get_pcba_serial_number(void) {
-  // Trying from "most recent" slot to "least recent":
-  for (int i = ARRAY_LENGTH(OTP_PCBA_SLOT_INDICES) - 1; i >= 0; --i) {
-    const uint8_t index = OTP_PCBA_SLOT_INDICES[i];
-    if (otp_is_locked(index)) {
-      return otp_get_slot(index);
-    }
-  }
-  return DUMMY_PCBA_SERIAL;
+  return prv_get_otp(s_pcba_slots, sizeof(s_pcba_slots), s_pcba_serial, DUMMY_PCBA_SERIAL);
+}
+#else
+const char *mfg_get_serial_number(void) {
+  return prv_get(CELL_SERIAL, s_serial, DUMMY_SERIAL);
 }
 
-static MfgSerialsResult prv_mfg_write_data_to_slot(const uint8_t *slot_indices, size_t num_slots,
-                                                   const char *data, size_t data_size,
-                                                   uint8_t *out_index) {
-  for (unsigned int i = 0; i < num_slots; ++i) {
-    const uint8_t index = slot_indices[i];
-    const OtpWriteResult result = otp_write_slot(index, data);
-    if (result == OtpWriteSuccess) {
-      if (out_index) {
-        *out_index = index;
-      }
-      return MfgSerialsResultSuccess;
-    }
-    // if OtpWriteFailCorrupt or OtpWriteFailAlreadyWritten, continue to next slot.
-  }
-  return MfgSerialsResultFailNoMoreSpace;
+const char *mfg_get_hw_version(void) {
+  return prv_get(CELL_HW_VERSION, s_hw_version, DUMMY_HWVER);
 }
 
-MfgSerialsResult mfg_write_serial_number(const char *serial, size_t serial_size,
-                                         uint8_t *out_index) {
+const char *mfg_get_pcba_serial_number(void) {
+  return prv_get(CELL_PCBA_SERIAL, s_pcba_serial, DUMMY_PCBA_SERIAL);
+}
+#endif
+
+MfgSerialsResult mfg_write_serial_number(const char *serial, size_t serial_size) {
   if ((serial_size != (MFG_SERIAL_NUMBER_SIZE)) || (serial[serial_size] != '\0')) {
     return MfgSerialsResultFailIncorrectLength;
   }
 
-  return prv_mfg_write_data_to_slot(OTP_SERIAL_SLOT_INDICES, ARRAY_LENGTH(OTP_SERIAL_SLOT_INDICES),
-                                    serial, serial_size, out_index);
+  return prv_write(CELL_SERIAL, serial);
 }
 
-MfgSerialsResult mfg_write_pcba_serial_number(const char *serial, size_t serial_size,
-                                              uint8_t *out_index) {
+MfgSerialsResult mfg_write_pcba_serial_number(const char *serial, size_t serial_size) {
   if ((serial_size > MFG_PCBA_SERIAL_NUMBER_SIZE) || (serial[serial_size] != '\0')) {
     return MfgSerialsResultFailIncorrectLength;
   }
 
-  return prv_mfg_write_data_to_slot(OTP_PCBA_SLOT_INDICES, ARRAY_LENGTH(OTP_PCBA_SLOT_INDICES),
-                                    serial, serial_size, out_index);
+  return prv_write(CELL_PCBA_SERIAL, serial);
 }
 
-MfgSerialsResult mfg_write_hw_version(const char *hwver, size_t hwver_size, uint8_t *out_index) {
+MfgSerialsResult mfg_write_hw_version(const char *hwver, size_t hwver_size) {
   if ((hwver_size > MFG_HW_VERSION_SIZE) || hwver[hwver_size] != '\0') {
     return MfgSerialsResultFailIncorrectLength;
   }
-  return prv_mfg_write_data_to_slot(OTP_HWVER_SLOT_INDICES, ARRAY_LENGTH(OTP_HWVER_SLOT_INDICES),
-                                    hwver, hwver_size, out_index);
+
+  return prv_write(CELL_HW_VERSION, hwver);
 }
 
 #if defined(CONFIG_SHELL) && defined(CONFIG_RECOVERY_FW)
@@ -113,15 +179,8 @@ MfgSerialsResult mfg_write_hw_version(const char *hwver, size_t hwver_size, uint
 
 #include <pbl/shell/shell.h>
 
-static int prv_print_feedback(const struct pbl_shell *sh, const MfgSerialsResult result,
-                              const uint8_t index, const char *name) {
+static int prv_print_feedback(const struct pbl_shell *sh, const MfgSerialsResult result) {
   switch (result) {
-    case MfgSerialsResultAlreadyWritten:
-      pbl_shell_error(sh, "%s already present! %s", name, otp_get_slot(index));
-      return -EEXIST;
-    case MfgSerialsResultCorrupt:
-      pbl_shell_error(sh, "Writing failed; %s may be corrupt!", name);
-      return -EIO;
     case MfgSerialsResultFailIncorrectLength:
       pbl_shell_error(sh, "Incorrect length");
       return -EINVAL;
@@ -143,15 +202,14 @@ static int prv_cmd_serial(const struct pbl_shell *sh, size_t argc, char **argv) 
   }
 
   MfgSerialsResult result;
-  uint8_t index = 0;
   size_t len = strlen(argv[1]);
   if ((len >= 11) && (len <= MFG_SERIAL_NUMBER_SIZE)) {
-    result = mfg_write_serial_number(argv[1], len, &index);
+    result = mfg_write_serial_number(argv[1], len);
   } else {
     result = MfgSerialsResultFailIncorrectLength;
   }
 
-  return prv_print_feedback(sh, result, index, "Serial");
+  return prv_print_feedback(sh, result);
 }
 
 static int prv_cmd_hwver(const struct pbl_shell *sh, size_t argc, char **argv) {
@@ -161,15 +219,14 @@ static int prv_cmd_hwver(const struct pbl_shell *sh, size_t argc, char **argv) {
   }
 
   MfgSerialsResult result;
-  uint8_t index = 0;
   size_t len = strlen(argv[1]);
   if (len > 0) {
-    result = mfg_write_hw_version(argv[1], len, &index);
+    result = mfg_write_hw_version(argv[1], len);
   } else {
     result = MfgSerialsResultFailIncorrectLength;
   }
 
-  return prv_print_feedback(sh, result, index, "HW version");
+  return prv_print_feedback(sh, result);
 }
 
 static int prv_cmd_pcbaserial(const struct pbl_shell *sh, size_t argc, char **argv) {
@@ -179,15 +236,14 @@ static int prv_cmd_pcbaserial(const struct pbl_shell *sh, size_t argc, char **ar
   }
 
   MfgSerialsResult result;
-  uint8_t index = 0;
   size_t len = strlen(argv[1]);
   if ((len > 0) && (len <= MFG_PCBA_SERIAL_NUMBER_SIZE)) {
-    result = mfg_write_pcba_serial_number(argv[1], len, &index);
+    result = mfg_write_pcba_serial_number(argv[1], len);
   } else {
     result = MfgSerialsResultFailIncorrectLength;
   }
 
-  return prv_print_feedback(sh, result, index, "PCBA Serial");
+  return prv_print_feedback(sh, result);
 }
 
 PBL_SHELL_SUBCMD_ADD(sub_mfg, serial, nullptr, "Read or write the serial number [serial]",

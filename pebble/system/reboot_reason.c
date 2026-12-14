@@ -8,7 +8,6 @@
 #include <pbl/kernel/sched.h>
 #include <pbl/kernel/types.h>
 #include <pbl/logging/logging.h>
-#include <pbl/mcu/interrupts.h>
 
 #ifdef CONFIG_SOC_STM32F4
 #include <pbl/soc/stm32/regs.h>
@@ -28,23 +27,22 @@ void reboot_reason_set(RebootReason *reason) {
   if (retained_read(REBOOT_REASON_REGISTER_1)) {
     // It's not safe to log if we're called from an ISR or from a FreeRTOS critical section (basepri
     // != 0)
-    if (!mcu_state_is_isr() && !pbl_irq_is_locked() && pbl_kernel_is_running()) {
+    if (!pbl_in_isr() && !pbl_irq_is_locked() && pbl_kernel_is_running()) {
       PBL_LOG_WRN("Reboot reason is already set");
     }
     return;
   }
 
-  retained_write(REBOOT_REASON_REGISTER_1, raw[0]);
-  retained_write(REBOOT_REASON_STUCK_TASK_PC, raw[1]);
-  retained_write(REBOOT_REASON_STUCK_TASK_LR, raw[2]);
-  retained_write(REBOOT_REASON_STUCK_TASK_CALLBACK, raw[3]);
+  // One checksum update: the hardware watchdog's expiry leaves little time to record a reason
+  static_assert(REBOOT_REASON_STUCK_TASK_CALLBACK == REBOOT_REASON_REGISTER_1 + 3);
+  retained_write_many(REBOOT_REASON_REGISTER_1, raw, 4U);
 #elifdef CONFIG_SOC_SF32LB52
   uint32_t *raw = (uint32_t *)reason;
 
   if (retained_read(REBOOT_REASON_REGISTER_1)) {
     // It's not safe to log if we're called from an ISR or from a FreeRTOS critical section (basepri
     // != 0)
-    if (!mcu_state_is_isr() && !pbl_irq_is_locked() && pbl_kernel_is_running()) {
+    if (!pbl_in_isr() && !pbl_irq_is_locked() && pbl_kernel_is_running()) {
       PBL_LOG_WRN("Reboot reason is already set");
     }
     return;
@@ -60,7 +58,7 @@ void reboot_reason_set(RebootReason *reason) {
   if (RTC_ReadBackupRegister(REBOOT_REASON_REGISTER_1)) {
     // It's not safe to log if we're called from an ISR or from a FreeRTOS critical section (basepri
     // != 0)
-    if (!mcu_state_is_isr() && !pbl_irq_is_locked() && pbl_kernel_is_running()) {
+    if (!pbl_in_isr() && !pbl_irq_is_locked() && pbl_kernel_is_running()) {
       PBL_LOG_WRN("Reboot reason is already set");
     }
     return;

@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include <pbl/drivers/adc/stm32.h>
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/kernel/mutex.h>
 
 #include <pbl/kernel/delay.h>
@@ -38,7 +38,7 @@ void pbl_adc_stm32_read(uint8_t channel, const struct pbl_gpio *pin, uint32_t *v
   pbl_mutex_lock(&s_adc_mutex, PBL_FOREVER);
 
   if (pin && pbl_gpio_is_connected(pin)) {
-    pbl_gpio_stm32_analog(pin);
+    pbl_gpio_stm32f4_analog(pin);
   }
 
   RCC_APB2PeriphClockCmd(RCC_APB2Periph_ADC1, ENABLE);

@@ -4,15 +4,16 @@
 //! Button debouncing on STM32F4, as the stock firmware does it: any edge
 //! starts TIM4, which samples the buttons every 2 ms until they are stable.
 
+#include <pbl/board.h>
 #include <pbl/drivers/exti.h>
 #include <pbl/drivers/input/stm32_keys.h>
 #include <pbl/input/input.h>
 #include <pbl/kernel/irq.h>
+#include <pbl/soc/stm32/regs.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/bitops.h>
+#include <pbl/util/misc.h>
 
-#include <pbl/board.h>
-#include <pbl/soc/stm32/regs.h>
 #include <system/rtc_registers.h>
 
 #define TIMER_FREQUENCY_HZ 32000
@@ -21,7 +22,7 @@
 // A button must be stable for 20 samples (40 ms) to be accepted.
 #define NUM_DEBOUNCE_SAMPLES 20
 
-#define BUTTON_TIMER_IRQ_PRIO 14
+#define BUTTON_TIMER_IRQ_PRIO 13
 
 static const struct pbl_stm32_keys *s_keys;
 static bool s_timer_enabled;
@@ -95,7 +96,7 @@ static void prv_clear_stuck_button(uint8_t i) {
 }
 
 int pbl_stm32_keys_init(const struct pbl_device *dev) {
-  s_keys = container_of(dev, const struct pbl_stm32_keys, dev);
+  s_keys = PBL_CONTAINER_OF(dev, const struct pbl_stm32_keys, dev);
 
   bool any_pressed = false;
   for (uint8_t i = 0; i < s_keys->num_keys; ++i) {

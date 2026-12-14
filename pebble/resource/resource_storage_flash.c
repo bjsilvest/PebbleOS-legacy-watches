@@ -10,10 +10,10 @@
 #include <pbl/board/partitions.h>
 #include <pbl/drivers/flash.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/process_management/app_storage.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
+#include <pebble/services/process_management/app_storage.h>
 #include <resource/resource_version.auto.h>
 #include <system/bootbits.h>
 
@@ -49,7 +49,7 @@ static void resource_storage_system_bank_init(void) {
 
   // Increment s_active_bank and call resource_storage_generic_check for each value to find
   // a bank that's valid.
-  for (s_active_bank = 0; s_active_bank < ARRAY_LENGTH(s_resource_banks); ++s_active_bank) {
+  for (s_active_bank = 0; s_active_bank < PBL_ARRAY_SIZE(s_resource_banks); ++s_active_bank) {
     PBL_LOG_INFO("Checking bank %u for system resources", s_active_bank);
     if (resource_storage_generic_check(SYSTEM_APP, 0, &entry, &SYSTEM_RESOURCE_VERSION)) {
       PBL_LOG_INFO("Valid system resources found!");
@@ -65,7 +65,7 @@ static void resource_storage_system_bank_init(void) {
 const SystemResourceBank *resource_storage_flash_get_unused_bank(void) {
   size_t unused_bank_index;
   if (s_valid_resources_found) {
-    unused_bank_index = (s_active_bank + 1) % ARRAY_LENGTH(s_resource_banks);
+    unused_bank_index = (s_active_bank + 1) % PBL_ARRAY_SIZE(s_resource_banks);
   } else {
     static int s_unused_bank_index = -1;
 
@@ -77,7 +77,7 @@ const SystemResourceBank *resource_storage_flash_get_unused_bank(void) {
       // because we want to target the same bank when both are unused so features like resumable
       // resource updates work as expected. We reset the bank on boot to make our watches a little
       // more resilient to the scenario where one of the resource banks has gone completely bad
-      s_unused_bank_index = rand() % ARRAY_LENGTH(s_resource_banks);
+      s_unused_bank_index = rand() % PBL_ARRAY_SIZE(s_resource_banks);
     }
     unused_bank_index = s_unused_bank_index;
   }
@@ -96,7 +96,7 @@ static uint32_t resource_storage_system_bank_metadata_size(ResourceStoreEntry *e
   if (s_table_bank != (int)s_active_bank) {
     ResourceManifest manifest = {};
     pbl_flash_read(FLASH, BANK.begin, &manifest, sizeof(manifest));
-    s_table_entries = MIN(manifest.num_resources, (uint32_t)MAX_RESOURCES_FOR_SYSTEM_STORE);
+    s_table_entries = PBL_MIN(manifest.num_resources, (uint32_t)MAX_RESOURCES_FOR_SYSTEM_STORE);
     s_table_bank = (int)s_active_bank;
   }
   return MANIFEST_SIZE + s_table_entries * TABLE_ENTRY_SIZE;
@@ -138,7 +138,7 @@ void resource_storage_flash_pause_mmap(bool pause) {
 bool resource_storage_flash_bytes_are_readonly(const void *bytes) {
 #ifdef CONFIG_MMAP_RESOURCES
   // Pointers inside the banks are in the memory-mapped flash window.
-  for (unsigned int i = 0; i < ARRAY_LENGTH(s_resource_banks); i++) {
+  for (unsigned int i = 0; i < PBL_ARRAY_SIZE(s_resource_banks); i++) {
     const uintptr_t begin = FLASH_MEMORY_MAPPABLE_ADDRESS + s_resource_banks[i].begin;
     const uintptr_t end = FLASH_MEMORY_MAPPABLE_ADDRESS + s_resource_banks[i].end;
     if (((uintptr_t)bytes >= begin) && ((uintptr_t)bytes < end)) {

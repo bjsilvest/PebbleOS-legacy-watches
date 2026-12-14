@@ -2,12 +2,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include <pbl/kernel/malloc.h>
-#include <pbl/services/compositor/compositor_transitions.h>
-#ifdef CONFIG_LAUNCHER_LEGACY
-#include <pbl/services/compositor/legacy/compositor_app_slide_transitions.h>
-#endif
 
 #include <apps/system_app_ids.h>
+#include <pebble/services/compositor/compositor_transitions.h>
+#ifdef CONFIG_LAUNCHER_LEGACY
+#include <pebble/services/compositor/legacy/compositor_app_slide_transitions.h>
+#endif
 #include <process_management/app_install_manager.h>
 #include <process_management/app_install_types.h>
 #include <process_management/app_manager.h>

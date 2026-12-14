@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+# Pebble, Pebble Steel. The values are those of the frozen aplite SDK
+# (tools/pebble_sdk_platform.py).
+
+if PLATFORM_APLITE
+
+config PLATFORM_NAME
+    default "aplite"
+
+config PLATFORM_DISPLAY_WIDTH
+    default 144
+
+config PLATFORM_DISPLAY_HEIGHT
+    default 168
+
+config PLATFORM_COMPASS
+    default y
+
+config PLATFORM_MAX_APP_MEMORY_SIZE
+    default 24576
+
+config PLATFORM_MAX_APP_BINARY_SIZE
+    default 65536
+
+config PLATFORM_MAX_RESOURCES_SIZE
+    default 524288
+
+config PLATFORM_MAX_RESOURCES_SIZE_APPSTORE
+    default 131072
+
+config PLATFORM_MAX_RESOURCES_SIZE_APPSTORE_2_X
+    default 98304
+
+# RAM of an app and of its runtime, as for the 3.x apps of the platform.
+
+config APP_RAM_4X_SEGMENT_SIZE
+    default 25952
+
+config APP_RAM_4X_RUNTIME_SIZE
+    default 6820
+
+endif # PLATFORM_APLITE

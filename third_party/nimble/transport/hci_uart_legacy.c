@@ -7,7 +7,8 @@
 #include <string.h>
 
 #include <pbl/bluetooth/hci_uart.h>
-#include <pbl/drivers/uart/stm32.h>
+#include <pbl/board.h>
+#include <pbl/drivers/uart/stm32f4.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/kernel/fatal.h>
@@ -19,8 +20,6 @@
 #include <pbl/logging/logging.h>
 #include <pbl/task_wdt/task_wdt.h>
 #include <pbl/util/math.h>
-
-#include <pbl/board.h>
 #ifdef CONFIG_BT_CONTROLLER_DA1468X
 #include <pbl/drivers/bluetooth/da1468x.h>
 #include <pbl/drivers/rtc.h>
@@ -34,8 +33,8 @@
 
 #include <host/ble_hs.h>
 #include <host/ble_store.h>
-#ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
-#include <pbl/services/shared_prf_storage/shared_prf_storage.h>
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2
+#include <pbl/bluetooth/prf_store.h>
 #endif
 #endif
 #include <kernel/pebble_tasks.h>
@@ -72,7 +71,7 @@ PBL_LOG_MODULE_DECLARE(nimble, CONFIG_NIMBLE_LOG_LEVEL);
 #define EVT_POOL_POLL_MS 5U
 
 static struct pbl_thread s_hci_thread;
-PBL_THREAD_STACK_DEFINE(s_hci_task_stack, CONFIG_BT_HCI_THREAD_STACK_SIZE);
+PBL_THREAD_STACK_DEFINE(s_hci_task_stack, CONFIG_NIMBLE_HCI_THREAD_STACK_SIZE);
 static PBL_SEM_DEFINE(s_rx_ready, 0, 1);
 static PBL_SEM_DEFINE(s_acl_pool_avail, 0, 1);
 static PBL_MUTEX_DEFINE(s_tx_mutex);
@@ -186,9 +185,12 @@ const char *pbl_bt_hci_uart_smp_trace(void) {
   return s_smp_trace;
 }
 #else
-static inline void prv_trace_append(const char *entry) {}
-static inline void prv_note_completed(uint16_t count) {}
-static inline void prv_note_smp(char dir, struct os_mbuf *om) {}
+static inline void prv_trace_append(const char *entry) {
+}
+static inline void prv_note_completed(uint16_t count) {
+}
+static inline void prv_note_smp(char dir, struct os_mbuf *om) {
+}
 #endif
 
 #ifdef CONFIG_BT_CONTROLLER_DA1468X
@@ -389,8 +391,8 @@ static void prv_note_rnd_addr_reply(struct ble_hci_ev *ev) {
 // peers' resolvable private addresses against the bonded IRKs, reporting a
 // resolved connection as the enhanced LE Connection Complete a 4.2
 // controller would send. NimBLE then finds the bond as usual.
-#define H4_SM_IDLE               0U // HCI_H4_SM_W4_PKT_TYPE in hci_h4.c
-#define FAKE_REPLIES_MAX         4U
+#define H4_SM_IDLE       0U // HCI_H4_SM_W4_PKT_TYPE in hci_h4.c
+#define FAKE_REPLIES_MAX 4U
 
 static uint16_t s_fake_replies[FAKE_REPLIES_MAX];
 static volatile uint32_t s_fake_head;
@@ -453,7 +455,7 @@ static int prv_resolve_cb(int obj_type, union ble_store_value *val, void *cookie
   return 0;
 }
 
-#ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2
 #define LE_LTK_REQ_LEN 13U
 
 static volatile uint32_t s_legacy_ltk_used;
@@ -461,10 +463,11 @@ static volatile uint32_t s_legacy_ltk_mismatch;
 
 //! A bond imported from the stock firmware has its LTK regenerated but not
 //! the Rand the phone holds (stock never stored it), so it is stored with
-//! Rand 0. When the phone asks for that key, check its EDIV is the stock
-//! one, DIV ^ dm(DHK, Rand) with DHK = d1(IR, 3, 0), and stand in Rand 0 so
-//! NimBLE finds the key. Otherwise leave the request alone: NimBLE declines
-//! and the phone pairs again.
+//! Rand 0. When the phone asks for that key, regenerate it from the phone's
+//! EDIV and Rand as stock does (DIV = EDIV ^ dm(DHK, Rand), LTK =
+//! d1(ER, DIV, 0), with stock's DHK, ER and dm) and, if it is the stored
+//! one, stand in Rand 0 so NimBLE finds it. Otherwise leave the request
+//! alone: NimBLE declines and the phone pairs again.
 static void prv_ltk_req_imported_bond(struct ble_hci_ev *ev) {
   if (ev->opcode != BLE_HCI_EVCODE_LE_META || ev->length != LE_LTK_REQ_LEN ||
       ev->data[0] != BLE_HCI_LE_SUBEV_LT_KEY_REQ) {
@@ -479,21 +482,24 @@ static void prv_ltk_req_imported_bond(struct ble_hci_ev *ev) {
     return;
   }
 
-  struct pbl_bt_sm_pairing_info info;
-  struct pbl_bt_sm_key ir;
-  if (!shared_prf_storage_get_ble_pairing_data(&info, nullptr, nullptr, nullptr) ||
-      !info.is_local_encryption_info_valid || info.local_encryption_info.rand != 0U ||
-      info.local_encryption_info.ediv != ediv ||
-      !shared_prf_storage_get_root_key(PBL_BT_SM_ROOT_KEY_TYPE_IDENTITY, &ir)) {
+  struct ble_store_value_sec our;
+  uint8_t dhk[PBL_BT_PRF_STORE_KEY_SIZE];
+  uint8_t ir[PBL_BT_PRF_STORE_KEY_SIZE];
+  if (!pbl_bt_prf_store_get_pairing(nullptr, &our, nullptr) || !our.ltk_present ||
+      our.rand_num != 0U || our.ediv != ediv ||
+      !pbl_bt_prf_store_get_root_key(PBL_BT_PRF_STORE_ROOT_KEY_ER, dhk) ||
+      !pbl_bt_prf_store_get_root_key(PBL_BT_PRF_STORE_ROOT_KEY_IR, ir)) {
     return;
   }
 
-  uint8_t dhk[16];
   uint16_t y;
-  if (!pbl_bt_le_d1(ir.data, 3U, 0U, dhk) || !pbl_bt_le_dm(dhk, rand, &y)) {
+  uint8_t er[16];
+  uint8_t ltk[16];
+  if (!pbl_bt_le_dm_stock(dhk, rand, &y) || !pbl_bt_le_d1(ir, 3U, 0U, er) ||
+      !pbl_bt_le_d1(er, (uint16_t)(ediv ^ y), 0U, ltk)) {
     return;
   }
-  if ((uint16_t)(ediv ^ y) != info.local_encryption_info.div) {
+  if (memcmp(ltk, our.ltk, sizeof(ltk)) != 0) {
     s_legacy_ltk_mismatch++;
     return;
   }
@@ -558,7 +564,7 @@ static void prv_note_evt(struct ble_hci_ev *ev) {
 #ifdef CONFIG_BT_CONTROLLER_CC2564
   // First, so the local RPA lands in the enhanced event it may make.
   prv_conn_complete_resolve_peer(ev);
-#ifdef CONFIG_SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2
   prv_ltk_req_imported_bond(ev);
 #endif
 #endif
@@ -1546,7 +1552,7 @@ static void prv_write(const uint8_t *data, size_t len) {
     prv_write_irq(data, len);
   } else {
     for (size_t i = 0U; i < len; i += TX_BURST_BYTES) {
-      prv_write_irq(&data[i], MIN(len - i, (size_t)TX_BURST_BYTES));
+      prv_write_irq(&data[i], PBL_MIN(len - i, (size_t)TX_BURST_BYTES));
       pbl_thread_sleep(PBL_MSEC(TX_PAUSE_MS));
     }
   }
@@ -1602,7 +1608,7 @@ void ble_transport_ll_init(void) {
   struct pbl_thread_attr attr = {
     .name = "NimbleHCI",
     .entry = prv_hci_task_main,
-    .prio = CONFIG_BT_HCI_THREAD_PRIO,
+    .prio = CONFIG_NIMBLE_HCI_THREAD_PRIO,
     .privileged = true,
     .stack = s_hci_task_stack,
     .stack_size = sizeof(s_hci_task_stack),
@@ -1635,9 +1641,9 @@ void pbl_bt_hci_uart_snapshot(void) {
   if (s_reset_snapshot[0] != '\0') {
     return;
   }
-  sniprintf(s_reset_snapshot, sizeof(s_reset_snapshot), "%04x>%04x/%u a%lu n%lu",
-            (unsigned)s_last_cmd, (unsigned)s_last_reply_cmd, (unsigned)s_last_reply_len,
-            (unsigned long)s_acl_tx, (unsigned long)s_acl_completed);
+  snprintf(s_reset_snapshot, sizeof(s_reset_snapshot), "%04x>%04x/%u a%lu n%lu",
+           (unsigned)s_last_cmd, (unsigned)s_last_reply_cmd, (unsigned)s_last_reply_len,
+           (unsigned long)s_acl_tx, (unsigned long)s_acl_completed);
 }
 
 uint32_t pbl_bt_hci_uart_acl_clamped(void) {
@@ -1651,16 +1657,16 @@ uint32_t pbl_bt_hci_uart_acl_clamped(void) {
 void pbl_bt_hci_uart_copy_rx_stats(char *buf, size_t len) {
 #ifdef CONFIG_BT_CC2564_SLEEP
   static const char states[] = {'A', 'S', 'W', 'C'};
-  sniprintf(buf, len, "%c z%lu c%lu h%lu r%lu f%lu", states[s_hcill], (unsigned long)s_hcill_sleeps,
-            (unsigned long)s_hcill_ctrl_wakes, (unsigned long)s_hcill_host_wakes,
-            (unsigned long)s_hcill_wake_retries, (unsigned long)s_hcill_false_wakes);
+  snprintf(buf, len, "%c z%lu c%lu h%lu r%lu f%lu", states[s_hcill], (unsigned long)s_hcill_sleeps,
+           (unsigned long)s_hcill_ctrl_wakes, (unsigned long)s_hcill_host_wakes,
+           (unsigned long)s_hcill_wake_retries, (unsigned long)s_hcill_false_wakes);
 #elifdef CONFIG_BT_CONTROLLER_DA1468X
-  sniprintf(buf, len, "R%lu %c%lu!%lu z%lu r%lu o%lu d%lu u%04x@%04x g%lu/%04x",
-            (unsigned long)s_reboots, s_flow_control ? 'F' : 'p', (unsigned long)s_tx_flow_waits,
-            (unsigned long)s_tx_flow_forced, (unsigned long)s_sleeps, (unsigned long)s_rx_pauses,
-            (unsigned long)s_rx_overruns, (unsigned long)s_rx_dropped_bytes,
-            (unsigned)s_unknown_msg_id, (unsigned)s_unknown_task_id, (unsigned long)s_dgtl_skipped,
-            (unsigned)s_last_gtl_msg_id);
+  snprintf(buf, len, "R%lu %c%lu!%lu z%lu r%lu o%lu d%lu u%04x@%04x g%lu/%04x",
+           (unsigned long)s_reboots, s_flow_control ? 'F' : 'p', (unsigned long)s_tx_flow_waits,
+           (unsigned long)s_tx_flow_forced, (unsigned long)s_sleeps, (unsigned long)s_rx_pauses,
+           (unsigned long)s_rx_overruns, (unsigned long)s_rx_dropped_bytes,
+           (unsigned)s_unknown_msg_id, (unsigned)s_unknown_task_id, (unsigned long)s_dgtl_skipped,
+           (unsigned)s_last_gtl_msg_id);
 #else
   buf[0] = '\0';
 #endif
@@ -1686,8 +1692,8 @@ const char *pbl_bt_hci_uart_reset_snapshot(void) {
 }
 
 void pbl_bt_hci_uart_copy_status(char *buf, size_t len) {
-  sniprintf(buf, len, "%04x:%02x !%04x:%02x", (unsigned)s_last_reply_cmd,
-            (unsigned)s_last_reply_status, (unsigned)s_last_fail_cmd, (unsigned)s_last_fail_status);
+  snprintf(buf, len, "%04x:%02x !%04x:%02x", (unsigned)s_last_reply_cmd,
+           (unsigned)s_last_reply_status, (unsigned)s_last_fail_cmd, (unsigned)s_last_fail_status);
 }
 
 int ble_transport_to_ll_cmd_impl(void *buf) {

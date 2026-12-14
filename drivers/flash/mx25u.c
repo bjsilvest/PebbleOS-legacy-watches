@@ -20,8 +20,6 @@
 #include <pbl/util/math.h>
 #include <pbl/util/misc.h>
 
-#include <system/status_codes.h>
-
 static QSPIFlashPart QSPI_FLASH_PART = {
   .instructions =
       {
@@ -83,53 +81,38 @@ static QSPIFlashPart QSPI_FLASH_PART = {
 static bool s_block_lock_mode;
 
 static QSPIFlash *prv_qspi(const struct pbl_flash *flash) {
-  return container_of(flash, const struct pbl_flash_mx25u, flash)->qspi_flash;
-}
-
-static int prv_errno(status_t sc) {
-  switch (sc) {
-    case E_BUSY:
-      return -EBUSY;
-    case E_AGAIN:
-      return -EAGAIN;
-    case E_INVALID_ARGUMENT:
-      return -EINVAL;
-    case E_INVALID_OPERATION:
-      return -EPERM;
-    default:
-      return FAILED(sc) ? -EIO : 0;
-  }
+  return PBL_CONTAINER_OF(flash, const struct pbl_flash_mx25u, flash)->qspi_flash;
 }
 
 //! Lock [start, end) with the part's lock granularity: 4K in the first and
 //! last 64K blocks, 64K elsewhere.
-static status_t prv_lock_range(QSPIFlash *qspi, uint32_t start, uint32_t end) {
+static int prv_lock_range(QSPIFlash *qspi, uint32_t start, uint32_t end) {
   uint32_t block_addr = start;
   while (block_addr < end) {
     uint32_t block_size;
-    if (WITHIN(block_addr, SECTOR_SIZE_BYTES, BOARD_NOR_FLASH_SIZE - SECTOR_SIZE_BYTES - 1)) {
+    if (PBL_IN_RANGE(block_addr, SECTOR_SIZE_BYTES, BOARD_NOR_FLASH_SIZE - SECTOR_SIZE_BYTES - 1)) {
       block_addr &= SECTOR_ADDR_MASK;
       block_size = SECTOR_SIZE_BYTES;
     } else {
       block_addr &= SUBSECTOR_ADDR_MASK;
       block_size = SUBSECTOR_SIZE_BYTES;
     }
-    const status_t sc = qspi_flash_lock_sector(qspi, block_addr);
-    if (FAILED(sc)) {
-      return sc;
+    const int ret = qspi_flash_lock_sector(qspi, block_addr);
+    if (ret != 0) {
+      return ret;
     }
     block_addr += block_size;
   }
 
-  return S_SUCCESS;
+  return 0;
 }
 
 static void prv_lock_stock_regions(QSPIFlash *qspi) {
-  status_t sc = prv_lock_range(qspi, PART_SAFE_FIRMWARE_OFFSET,
-                               PART_SAFE_FIRMWARE_OFFSET + PART_SAFE_FIRMWARE_SIZE);
-  sc |= prv_lock_range(qspi, PART_STOCK_SHARED_PRF_STORAGE_OFFSET,
-                       PART_MFG_INFO_OFFSET + PART_MFG_INFO_SIZE);
-  if (FAILED(sc)) {
+  const int ret_prf = prv_lock_range(qspi, PART_SAFE_FIRMWARE_OFFSET,
+                                     PART_SAFE_FIRMWARE_OFFSET + PART_SAFE_FIRMWARE_SIZE);
+  const int ret_mfg = prv_lock_range(qspi, PART_STOCK_SHARED_PRF_STORAGE_OFFSET,
+                                     PART_MFG_INFO_OFFSET + PART_MFG_INFO_SIZE);
+  if (ret_prf != 0 || ret_mfg != 0) {
     PBL_LOG_ERR("Failed to lock PRF/MFG flash blocks");
   }
 }
@@ -163,14 +146,10 @@ static int prv_write(const struct pbl_flash *flash, uint32_t addr, const void *b
   while (len > 0U) {
     const int written = qspi_flash_write_page_begin(qspi, src, addr, len);
     if (written < 0) {
-      return prv_errno(written);
+      return written;
     }
 
-    status_t sc;
-    while ((sc = qspi_flash_get_write_status(qspi)) == E_BUSY) {
-    }
-    if (FAILED(sc)) {
-      return prv_errno(sc);
+    while (qspi_flash_get_write_status(qspi) == -EBUSY) {
     }
 
     src += written;
@@ -185,16 +164,15 @@ static int prv_erase(const struct pbl_flash *flash, uint32_t addr, uint32_t size
   if (size != SECTOR_SIZE_BYTES && size != SUBSECTOR_SIZE_BYTES) {
     return -EINVAL;
   }
-  return prv_errno(qspi_flash_erase_begin(prv_qspi(flash), addr, size == SUBSECTOR_SIZE_BYTES));
+  return qspi_flash_erase_begin(prv_qspi(flash), addr, size == SUBSECTOR_SIZE_BYTES);
 }
 
 static int prv_erase_status(const struct pbl_flash *flash) {
-  return prv_errno(qspi_flash_is_erase_complete(prv_qspi(flash)));
+  return qspi_flash_is_erase_complete(prv_qspi(flash));
 }
 
 static int prv_erase_suspend(const struct pbl_flash *flash) {
-  const status_t sc = qspi_flash_erase_suspend(prv_qspi(flash), 0);
-  return (sc == S_NO_ACTION_REQUIRED) ? 1 : prv_errno(sc);
+  return qspi_flash_erase_suspend(prv_qspi(flash), 0);
 }
 
 static int prv_erase_resume(const struct pbl_flash *flash) {

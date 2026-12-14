@@ -29,7 +29,7 @@ stock layout live in the last 64K sector of the stock filesystem range.
 
 | Region                     | Range                 | OS access     |
 |----------------------------|-----------------------|---------------|
-| `FIRMWARE_SLOT_1` (scratch)| `0x000000–0x100000`   | read/write    |
+| `SCRATCH`                  | `0x000000–0x100000`   | read/write    |
 | `SYSTEM_RESOURCES_BANK_0`  | `0x100000–0x180000`   | read/write    |
 | `SYSTEM_RESOURCES_BANK_1`  | `0x180000–0x200000`   | read/write    |
 | `SAFE_FIRMWARE` (PRF)      | `0x200000–0x280000`   | **never**     |
@@ -148,7 +148,7 @@ python3 tools/qemu_silk_canary.py --build-dir build-hw --machine pebble-silk-bb 
 ```
 
 Firmware updates are verified against the real stock bootloader binary in
-QEMU: an image staged in `FIRMWARE_SLOT_1` with the 12-byte
+QEMU: an image staged in `SCRATCH` with the 12-byte
 `FirmwareDescription` and a zlib CRC-32 (what put_bytes writes) is
 checksummed, installed at `0x08004000`, re-verified and booted. The
 bootloader checks the staged image before erasing anything, and only erases
@@ -364,7 +364,7 @@ manager) before its HCI transport starts, then the vendor event
   from a pinned resolvable private address (e.g. `7B:CA:D6:4E:13:9B`) kept in
   the stock shared PRF storage (0x7FE000), next to their root keys and
   bonding. When our identity root key differs from stock's, boot copies that
-  entry into ours (`SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK`; the stock
+  entry into ours (`BT_PRF_STORE_IMPORT_STOCK`; the stock
   region is only read), and the watch always connects from the pinned
   address (`SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS`). NimBLE only takes static
   random addresses as its own, so the DA1468x transport puts the pinned

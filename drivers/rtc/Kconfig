@@ -16,47 +16,11 @@ config RTC_SHELL
     help
       The rtc shell command, to read and set the RTC directly.
 
-config RTC_RETAINED
-    bool "Retained RAM"
-    default y if SOC_NRF52
-    help
-      The time last set, kept in retained RAM, for SoCs without a calendar
-      RTC. It survives resets but not power loss, and does not count while
-      the system is off.
-
-config RTC_SF32LB
-    bool "SiFli SF32LB"
-    default DT_HAS_SIFLI_SF32LB52_RTC_ENABLED
-    depends on SOC_SF32LB52
-    select CLK
-    help
-      SiFli SF32LB calendar RTC, counting clk_rtc at its calibrated rate.
-
-config RTC_STM32
-    bool "ST STM32"
-    default y if SOC_STM32F4
-    select HAL_STM32
-    help
-      Support for the STM32F4 RTC.
-
-config RTC_STM32F2
-    bool "ST STM32F2 fast mode"
-    default y if SOC_STM32F205
-    depends on RTC_STM32
-    help
-      Support for the STM32F2 RTC, run in the stock fast mode (the F2 has no
-      sub-second register).
-
-config RTC_QEMU
-    bool "QEMU RTC"
-    default y if SOC_QEMU_PEBBLE
-    help
-      QEMU RTC, following the host clock.
-
-config RTC_POSIX
-    bool "POSIX RTC"
-    default y if SOC_POSIX
-    help
-      RTC following the host clock.
+rsource "Kconfig.retained"
+rsource "Kconfig.sf32lb"
+rsource "Kconfig.stm32"
+rsource "Kconfig.stm32f4"
+rsource "Kconfig.qemu"
+rsource "Kconfig.posix"
 
 endif # RTC

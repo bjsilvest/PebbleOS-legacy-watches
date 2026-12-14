@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <pbl/drivers/display.h>
+#include <pbl/drivers/display/driver.h>
 
 /**
  * @defgroup drivers_display_sharp_ls013b7dh01_stm32 Sharp LS013B7DH01 (STM32)
@@ -39,11 +39,11 @@ extern const struct pbl_display_ops pbl_display_sharp_stm32_ops;
  * @param _height Height, in pixels.
  */
 #define PBL_DISPLAY_SHARP_LS013B7DH01_STM32_DEFINE(sym, _name, _width, _height)                  \
-  PBL_DISPLAY_STATE_DEFINE(sym);                                                                  \
-  const struct pbl_display_sharp_stm32 sym = {                                                    \
-    .disp = PBL_DISPLAY_INIT(sym, _name, &pbl_display_sharp_stm32_ops, nullptr, _width, _height, \
+  PBL_DISPLAY_STATE_DEFINE(sym);                                                                 \
+  const struct pbl_display_sharp_stm32 sym = {                                                   \
+    .disp = PBL_DISPLAY_INIT(sym, _name, nullptr, &pbl_display_sharp_stm32_ops, _width, _height, \
                              PBL_DISPLAY_FORMAT_MONO, false),                                    \
-  };                                                                                              \
+  };                                                                                             \
   PBL_DEVICE_REGISTER(sym, &sym.disp.dev)
 
 /** @} */

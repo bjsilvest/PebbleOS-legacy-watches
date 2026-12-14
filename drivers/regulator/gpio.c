@@ -5,7 +5,7 @@
 #include <pbl/util/misc.h>
 
 static const struct pbl_gpio *prv_enable_gpio(const struct pbl_regulator *reg) {
-  return &container_of(reg, const struct pbl_gpio_regulator, reg)->enable;
+  return &PBL_CONTAINER_OF(reg, const struct pbl_gpio_regulator, reg)->enable;
 }
 
 static int prv_init(const struct pbl_regulator *reg) {

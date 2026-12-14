@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <pbl/drivers/display.h>
+#include <pbl/drivers/display/driver.h>
 
 /**
  * @defgroup drivers_display_ice40lp iCE40 framebuffer
@@ -36,12 +36,12 @@ extern const struct pbl_display_ops pbl_display_ice40lp_ops;
  * @param _height Height, in pixels.
  */
 //! @param ... Optional designated initializer of the display's round mask (.round_mask).
-#define PBL_DISPLAY_ICE40LP_DEFINE(sym, _name, _width, _height, ...)                          \
-  PBL_DISPLAY_STATE_DEFINE(sym);                                                              \
-  const struct pbl_display_ice40lp sym = {                                                    \
-    .disp = PBL_DISPLAY_INIT(sym, _name, &pbl_display_ice40lp_ops, nullptr, _width, _height, \
+#define PBL_DISPLAY_ICE40LP_DEFINE(sym, _name, _width, _height, ...)                         \
+  PBL_DISPLAY_STATE_DEFINE(sym);                                                             \
+  const struct pbl_display_ice40lp sym = {                                                   \
+    .disp = PBL_DISPLAY_INIT(sym, _name, nullptr, &pbl_display_ice40lp_ops, _width, _height, \
                              PBL_DISPLAY_FORMAT_ARGB2222, false, __VA_ARGS__),               \
-  };                                                                                          \
+  };                                                                                         \
   PBL_DEVICE_REGISTER(sym, &sym.disp.dev)
 
 /** @} */

@@ -19,11 +19,9 @@ void pairing_confirm_set_display_conn(uint16_t conn_handle) {
   s_display_conn = conn_handle;
 }
 
-void pbl_bt_pairing_confirm(const struct pbl_bt_pairing_confirm_ctx *ctx, bool is_confirmed) {
-  uint16_t conn_handle = (uintptr_t)ctx;
+void pbl_bt_pairing_confirm(uint16_t conn_handle, bool is_confirmed) {
   if (conn_handle == s_display_conn) {
-    // NimBLE has the passkey already; what the user types on the phone
-    // decides. Declining on the watch ends the attempt.
+    /* NimBLE has the passkey: the phone decides. Declining ends the attempt. */
     s_display_conn = BLE_HS_CONN_HANDLE_NONE;
     if (!is_confirmed) {
       (void)ble_gap_terminate(conn_handle, BLE_ERR_REM_USER_CONN_TERM);

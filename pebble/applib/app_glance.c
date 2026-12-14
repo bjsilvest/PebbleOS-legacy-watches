@@ -3,19 +3,18 @@
 
 #include "app_glance.h"
 
-#include <pbl/services/blob_db/app_glance_db_private.h>
-#include <pbl/services/timeline/attribute.h>
-#include <pbl/services/timeline/timeline_resources.h>
 #include <pbl/util/string.h>
 #include <pbl/util/uuid.h>
 
-#include <applib/applib_malloc.auto.h>
 #include <applib/app_time32.h>
+#include <applib/applib_malloc.auto.h>
 #include <applib/template_string.h>
 #ifdef CONFIG_SERVICE_APP_GLANCES
 #include <apps/system/launcher/default/app_glance_generic.h>
 #endif
-#include <applib/applib_malloc.auto.h>
+#include <pebble/services/blob_db/app_glance_db_private.h>
+#include <pebble/services/timeline/attribute.h>
+#include <pebble/services/timeline/timeline_resources.h>
 #include <process_state/app_state/app_state.h>
 #include <resource/resource_ids.auto.h>
 #include <syscall/syscall.h>

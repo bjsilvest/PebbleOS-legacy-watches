@@ -13,8 +13,8 @@ typedef struct DarkModeServiceState {
 
 void dark_mode_service_state_init(DarkModeServiceState *state);
 
-//! Redraws the app's windows when dark mode changes: for system UI, which follows the system
-//! theme. Shares the subscription with the app's handler.
+//! Redraws the app's windows when dark mode changes. Shares the subscription with the app's
+//! handler.
 void dark_mode_service_follow_system_theme(void);
 
 //! Ends the subscription, when the app exits.

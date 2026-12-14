@@ -10,7 +10,7 @@
 #include <pbl/util/misc.h>
 
 static const struct pbl_als_stm32_adc *prv_get(const struct pbl_als *als) {
-  return container_of(als, const struct pbl_als_stm32_adc, als);
+  return PBL_CONTAINER_OF(als, const struct pbl_als_stm32_adc, als);
 }
 
 static void prv_sensor_enable(const struct pbl_als_stm32_adc *dev, bool enable) {

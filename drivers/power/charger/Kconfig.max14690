@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+config CHARGER_MAX14690
+    bool "Maxim MAX14690"
+    depends on SOC_STM32F4
+    select EXTI
+    select GPIO
+    select I2C
+    select KERNEL_SYS_WORKQ_HIGH
+    select REGULATOR
+    help
+      Support for the Maxim MAX14690 PMIC on snowy and spalding: charger,
+      battery voltage measurement through its MON output, and its LDOs as
+      regulators. LDO2, for the display FPGA, is switched on with the
+      charger. Charger settings are the stock firmware's.

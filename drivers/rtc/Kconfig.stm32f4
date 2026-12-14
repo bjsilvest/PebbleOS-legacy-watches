@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+config RTC_STM32F4
+    bool "ST STM32F2/F4"
+    default y if SOC_STM32F4
+    select HAL_STM32
+    help
+      Support for the STM32F2 and STM32F4 RTC, through the ST Standard
+      Peripheral Library.
+
+config RTC_STM32F2
+    bool "ST STM32F2 fast mode"
+    default y if SOC_STM32F205
+    depends on RTC_STM32F4
+    help
+      Support for the STM32F2 RTC, run in the stock fast mode (the F2 has no
+      sub-second register).

@@ -16,22 +16,21 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <pbl/kernel/time.h>
+#include <pbl/board.h>
 #include <pbl/crc/crc.h>
 #include <pbl/drivers/bluetooth/da1468x.h>
 #include <pbl/drivers/exti.h>
 #include <pbl/drivers/gpio.h>
 #include <pbl/drivers/rtc.h>
-#include <pbl/drivers/uart/stm32.h>
+#include <pbl/drivers/uart/stm32f4.h>
+#include <pbl/kernel/delay.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/kernel/sem.h>
 #include <pbl/kernel/thread.h>
+#include <pbl/kernel/time.h>
 #include <pbl/logging/logging.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/math.h>
-
-#include <pbl/board.h>
-#include <pbl/kernel/delay.h>
 
 PBL_LOG_MODULE_DEFINE(driver_bt_da1468x, CONFIG_BT_LOG_LEVEL);
 
@@ -149,8 +148,8 @@ static bool prv_wait_bootrom_start(void) {
     uint8_t c;
     if (!prv_getc(&c, timeout_ms)) {
       PBL_LOG_ERR("No bootrom start (got %u chars)", (unsigned)i);
-      sniprintf(s_status, sizeof(s_status), "Bootrom: none (%u ch %02x %02x)", (unsigned)i,
-                first[0], first[1]);
+      snprintf(s_status, sizeof(s_status), "Bootrom: none (%u ch %02x %02x)", (unsigned)i, first[0],
+               first[1]);
       return false;
     }
     if (i < sizeof(first)) {
@@ -172,7 +171,7 @@ static bool prv_wait_bootrom_start(void) {
   }
 
   PBL_LOG_ERR("Bootrom sent no STX");
-  sniprintf(s_status, sizeof(s_status), "Bootrom: no STX");
+  snprintf(s_status, sizeof(s_status), "Bootrom: no STX");
   return false;
 }
 
@@ -185,7 +184,7 @@ static bool prv_bootrom_load_stage2(void) {
   prv_write(header, sizeof(header));
   if (!prv_getc(&c, BOOTROM_CHAR_MS) || c != ACK) {
     PBL_LOG_ERR("Bootrom refused header");
-    sniprintf(s_status, sizeof(s_status), "Bootrom: header NAK");
+    snprintf(s_status, sizeof(s_status), "Bootrom: header NAK");
     return false;
   }
 
@@ -197,7 +196,7 @@ static bool prv_bootrom_load_stage2(void) {
 
   if (!prv_getc(&c, BOOTROM_CHAR_MS) || c != xor) {
     PBL_LOG_ERR("Bootrom checksum mismatch");
-    sniprintf(s_status, sizeof(s_status), "Bootrom: bad checksum");
+    snprintf(s_status, sizeof(s_status), "Bootrom: bad checksum");
     return false;
   }
   prv_write(&(uint8_t){ACK}, 1);
@@ -224,14 +223,14 @@ static bool prv_stage2_load_controller(void) {
   prv_put_u32(pbl_crc32(0, image, len));
   if (!prv_getc(&c, STAGE2_REPLY_MS) || c != 'K') {
     PBL_LOG_ERR("Stage 2 not responding");
-    sniprintf(s_status, sizeof(s_status), "Stage 2: no reply");
+    snprintf(s_status, sizeof(s_status), "Stage 2: no reply");
     return false;
   }
 
   prv_write(image, len);
   if (!prv_getc(&c, STAGE2_CRC_MS) || c != 'O') {
     PBL_LOG_ERR("Stage 2 rejected the controller image");
-    sniprintf(s_status, sizeof(s_status), "Stage 2: bad image");
+    snprintf(s_status, sizeof(s_status), "Stage 2: bad image");
     return false;
   }
 
@@ -271,7 +270,7 @@ static void prv_collect_markers(void) {
     }
     s_rx_after_count++;
   }
-  prv_to_hex(s_rx_after_hex, after, MIN(s_rx_after_count, sizeof(after)));
+  prv_to_hex(s_rx_after_hex, after, PBL_MIN(s_rx_after_count, sizeof(after)));
 }
 
 // HCI Reset must complete before the host is let at the controller: a
@@ -310,9 +309,9 @@ static bool prv_hci_probe(void) {
   }
 
   PBL_LOG_ERR("Controller does not answer HCI Reset");
-  prv_to_hex(s_rx_probe_hex, first, MIN(n, sizeof(first)));
-  sniprintf(s_status, sizeof(s_status), "HCI [%s] %lu/%u f%lu", s_markers,
-            (unsigned long)s_rx_after_count, (unsigned)n, (unsigned long)s_rx_framing_errors);
+  prv_to_hex(s_rx_probe_hex, first, PBL_MIN(n, sizeof(first)));
+  snprintf(s_status, sizeof(s_status), "HCI [%s] %lu/%u f%lu", s_markers,
+           (unsigned long)s_rx_after_count, (unsigned)n, (unsigned long)s_rx_framing_errors);
   return false;
 }
 
@@ -374,10 +373,10 @@ bool da1468x_boot(void) {
   // The bootrom times out between characters, so a preempted load can fail;
   // retry before giving up.
   for (int attempt = 1; attempt <= BOOT_ATTEMPTS; attempt++) {
-    sniprintf(s_status, sizeof(s_status), "Booting (try %d)", attempt);
+    snprintf(s_status, sizeof(s_status), "Booting (try %d)", attempt);
     if (prv_boot_once()) {
       PBL_LOG_INFO("DA1468x controller running (attempt %d)", attempt);
-      sniprintf(s_status, sizeof(s_status), "Running (try %d)", attempt);
+      snprintf(s_status, sizeof(s_status), "Running (try %d)", attempt);
       return true;
     }
   }

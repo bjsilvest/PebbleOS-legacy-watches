@@ -6,13 +6,13 @@
 #include <pbl/kernel/time.h>
 #include <pbl/kernel/types.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/imaging.h>
-#include <pbl/services/music_internal.h>
 #include <pbl/util/math.h>
 
 #include <applib/graphics/gtypes.h>
 #include <apps/system/music.h>
 #include <kernel/events.h>
+#include <pebble/services/imaging.h>
+#include <pebble/services/music_internal.h>
 
 PBL_LOG_MODULE_DEFINE(service_music, CONFIG_SERVICE_MUSIC_LOG_LEVEL);
 
@@ -66,19 +66,14 @@ struct MusicServiceContext {
   //! @see music_skip_seeks_within_track
   bool skip_seeks_within_track;
 
-  //! Album art that arrived and has not been taken by the Music app yet, or NULL. Owned by the
-  //! service; freed with pbl_free. It takes up to ~34 KB of kernel heap, so the Music app copies
-  //! it into its own heap and releases it at once (@see music_album_art_release_held); the kernel
-  //! only holds it between the end of a transfer and that copy.
-  GBitmap *album_art;
-
-  //! Bumped whenever the art the Music app should show changes: new art, a NoArt reply, or a server
-  //! connect/disconnect. The app drops its own copy when this changes.
-  //! @see music_album_art_get_serial
-  uint8_t album_art_serial;
-
-  //! Whether the Music app is open. Art that arrives while it is closed is dropped.
-  //! @see music_album_art_set_in_use
+  //! Album art, most recent first: the one shown, then those of the tracks before it. Only kept
+  //! while it has users.
+  struct {
+    GBitmap *bitmap;
+    char title[MUSIC_BUFFER_LENGTH];
+    char artist[MUSIC_BUFFER_LENGTH];
+    char album[MUSIC_BUFFER_LENGTH];
+  } album_art[1 + CONFIG_MUSIC_ALBUM_ART_RECENTS];
   bool album_art_in_use;
 
   //! The now_playing_generation the current album art response was for. A track change bumps
@@ -97,6 +92,8 @@ struct MusicServiceContext {
 } s_music_ctx;
 
 static void prv_free_album_art_locked(void);
+static void prv_retire_album_art_locked(void);
+static void prv_put_album_art_updated_event(void);
 
 // Album art arrives via the generic image-fetch service; store it against the requesting token.
 static void prv_imaging_album_art_received(uint8_t token, GBitmap *bitmap) {
@@ -106,7 +103,7 @@ static void prv_imaging_album_art_received(uint8_t token, GBitmap *bitmap) {
 static void prv_imaging_album_art_will_receive(uint8_t token) {
   pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);
   if (token == s_music_ctx.now_playing_generation) {
-    prv_free_album_art_locked();
+    prv_retire_album_art_locked();
   }
   pbl_mutex_unlock(&s_music_ctx.mutex);
 }
@@ -128,7 +125,7 @@ void music_init(void) {
 //! sequence. Backing off mid-sequence keeps the stored string valid UTF-8, which lets the phone
 //! prefix-match the title it gets back in an album-art request exactly (see the imaging service).
 static size_t prv_utf8_crop_length(const char *src, size_t src_length) {
-  size_t cropped = MIN(MUSIC_BUFFER_LENGTH - 1, src ? src_length : 0);
+  size_t cropped = PBL_MIN(MUSIC_BUFFER_LENGTH - 1, src ? src_length : 0);
   if (src && cropped < src_length) {
     // We cut: if it landed inside a multi-byte sequence, drop the partial trailing bytes.
     while (cropped > 0 && ((uint8_t)src[cropped] & 0xC0) == 0x80) {
@@ -154,12 +151,43 @@ static bool prv_str_differs(const char *dest, const char *src, size_t src_length
 
 //! Free the currently-stored album art. Caller must hold the mutex.
 static void prv_free_album_art_locked(void) {
-  if (s_music_ctx.album_art) {
-    pbl_free(s_music_ctx.album_art->addr);
-    pbl_free(s_music_ctx.album_art->palette);
-    pbl_free(s_music_ctx.album_art);
-    s_music_ctx.album_art = nullptr;
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_music_ctx.album_art); i++) {
+    imaging_image_destroy(s_music_ctx.album_art[i].bitmap);
+    s_music_ctx.album_art[i].bitmap = nullptr;
   }
+}
+
+// Makes room for the art of another track, at the cost of the oldest one
+static void prv_retire_album_art_locked(void) {
+  const size_t last = PBL_ARRAY_SIZE(s_music_ctx.album_art) - 1;
+
+  if (!s_music_ctx.album_art[0].bitmap) {
+    return;
+  }
+
+  imaging_image_destroy(s_music_ctx.album_art[last].bitmap);
+  memmove(&s_music_ctx.album_art[1], &s_music_ctx.album_art[0],
+          last * sizeof(s_music_ctx.album_art[0]));
+  s_music_ctx.album_art[0].bitmap = nullptr;
+}
+
+// Shows the art kept of the current track, if there is any
+static bool prv_recall_album_art_locked(void) {
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(s_music_ctx.album_art); i++) {
+    typeof(s_music_ctx.album_art[0]) art = s_music_ctx.album_art[i];
+
+    if (art.bitmap && (strcmp(art.title, s_music_ctx.title) == 0) &&
+        (strcmp(art.artist, s_music_ctx.artist) == 0) &&
+        (strcmp(art.album, s_music_ctx.album) == 0)) {
+      memmove(&s_music_ctx.album_art[1], &s_music_ctx.album_art[0],
+              i * sizeof(s_music_ctx.album_art[0]));
+      s_music_ctx.album_art[0] = art;
+      s_music_ctx.album_art_generation = s_music_ctx.now_playing_generation;
+      return true;
+    }
+  }
+
+  return false;
 }
 
 static void prv_put_coalesced_event(PebbleMediaEventType type, bool *pending) {
@@ -229,7 +257,6 @@ bool music_set_connected_server(const MusicServerImplementation *implementation,
     // now_playing no longer drops art on a track change (see music_update_now_playing), so clear it
     // explicitly here: a connect/disconnect must not leave the previous session's art on screen.
     prv_free_album_art_locked();
-    s_music_ctx.album_art_serial++;
     music_update_now_playing(nullptr, 0, nullptr, 0, nullptr, 0);
     music_update_track_duration(0);
     const MusicPlayerStateUpdate state = {
@@ -288,9 +315,14 @@ void music_update_now_playing(const char *title, size_t title_length, const char
   copy_and_truncate(s_music_ctx.artist, artist, artist_length);
   copy_and_truncate(s_music_ctx.album, album, album_length);
 
+  const bool recalled = track_changed && prv_recall_album_art_locked();
+
   pbl_mutex_unlock(&s_music_ctx.mutex);
 
   prv_put_now_playing_changed_event();
+  if (recalled) {
+    prv_put_album_art_updated_event();
+  }
 }
 
 static void prv_update_string_and_put_event(const char *value, size_t value_length, off_t offset) {
@@ -307,19 +339,33 @@ void music_update_player_name(const char *player_name, size_t player_name_length
   prv_update_string_and_put_event(player_name, player_name_length, o);
 }
 
+// Per-field updates (AMS) must bump the generation like music_update_now_playing does.
+static void prv_update_track_field(const char *value, size_t value_length, char *field) {
+  pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);
+  const bool track_changed = prv_str_differs(field, value, value_length);
+  if (track_changed) {
+    s_music_ctx.now_playing_generation++;
+  }
+  copy_and_truncate(field, value, value_length);
+  const bool recalled = track_changed && prv_recall_album_art_locked();
+  pbl_mutex_unlock(&s_music_ctx.mutex);
+
+  prv_put_now_playing_changed_event();
+  if (recalled) {
+    prv_put_album_art_updated_event();
+  }
+}
+
 void music_update_track_title(const char *title, size_t title_length) {
-  off_t o = offsetof(typeof(s_music_ctx), title);
-  prv_update_string_and_put_event(title, title_length, o);
+  prv_update_track_field(title, title_length, s_music_ctx.title);
 }
 
 void music_update_track_artist(const char *artist, size_t artist_length) {
-  off_t o = offsetof(typeof(s_music_ctx), artist);
-  prv_update_string_and_put_event(artist, artist_length, o);
+  prv_update_track_field(artist, artist_length, s_music_ctx.artist);
 }
 
 void music_update_track_album(const char *album, size_t album_length) {
-  off_t o = offsetof(typeof(s_music_ctx), album);
-  prv_update_string_and_put_event(album, album_length, o);
+  prv_update_track_field(album, album_length, s_music_ctx.album);
 }
 
 static void prv_put_pos_changed_event(void) {
@@ -404,7 +450,7 @@ void music_get_pos(uint32_t *track_pos_ms, uint32_t *track_length_ms) {
   const int32_t pos_ms = s_music_ctx.track_pos_ms + track_time_elapsed;
   const int32_t length_ms = s_music_ctx.track_length_ms;
 
-  *track_pos_ms = CLIP(pos_ms, 0, length_ms);
+  *track_pos_ms = PBL_CLAMP(pos_ms, 0, length_ms);
   *track_length_ms = length_ms;
 
   pbl_mutex_unlock(&s_music_ctx.mutex);
@@ -493,14 +539,6 @@ void music_command_send(MusicCommand command) {
   }
 }
 
-void music_request_reduced_latency(bool reduced_latency) {
-  const off_t o = offsetof(typeof(*s_music_ctx.implementation), request_reduced_latency);
-  void (*request_reduced_latency)(bool) = prv_implementation_function_for_offset(o);
-  if (request_reduced_latency) {
-    request_reduced_latency(reduced_latency);
-  }
-}
-
 void music_request_low_latency_for_period(uint32_t period_ms) {
   const off_t o = offsetof(typeof(*s_music_ctx.implementation), request_low_latency_for_period);
   void (*request_low_latency_for_period)(uint32_t) = prv_implementation_function_for_offset(o);
@@ -583,35 +621,22 @@ static void prv_put_album_art_updated_event(void) {
 void music_set_album_art(GBitmap *bitmap, uint8_t token) {
   pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);
 
-  if (token != s_music_ctx.now_playing_generation) {
-    // The track changed while the art was in flight; it's for the wrong song. Drop it.
+  if ((token != s_music_ctx.now_playing_generation) || !s_music_ctx.album_art_in_use) {
+    // The track changed while the art was in flight, or nothing shows it any more
     PBL_LOG_DBG("Drop stale album art token=%u current=%u", token,
                 s_music_ctx.now_playing_generation);
-    if (bitmap) {
-      pbl_free(bitmap->addr);
-      pbl_free(bitmap->palette);
-      pbl_free(bitmap);
-    }
+    imaging_image_destroy(bitmap);
     pbl_mutex_unlock(&s_music_ctx.mutex);
     return;
   }
 
-  if (!s_music_ctx.album_art_in_use) {
-    // The Music app closed while the art was in flight. Don't hold it on the kernel heap; the app
-    // requests it again when it opens.
-    PBL_LOG_DBG("Drop album art token=%u, Music app closed", token);
-    if (bitmap) {
-      pbl_free(bitmap->addr);
-      pbl_free(bitmap->palette);
-      pbl_free(bitmap);
-    }
-    pbl_mutex_unlock(&s_music_ctx.mutex);
-    return;
+  prv_retire_album_art_locked();
+  if (bitmap) {
+    s_music_ctx.album_art[0].bitmap = bitmap;
+    strcpy(s_music_ctx.album_art[0].title, s_music_ctx.title);
+    strcpy(s_music_ctx.album_art[0].artist, s_music_ctx.artist);
+    strcpy(s_music_ctx.album_art[0].album, s_music_ctx.album);
   }
-
-  prv_free_album_art_locked();
-  s_music_ctx.album_art = bitmap;
-  s_music_ctx.album_art_serial++;
   // Record that we've now got a response (art, or NULL for NoArt) for this track, so the Music app
   // stops re-requesting until the track changes again.
   s_music_ctx.album_art_generation = token;
@@ -619,6 +644,21 @@ void music_set_album_art(GBitmap *bitmap, uint8_t token) {
   pbl_mutex_unlock(&s_music_ctx.mutex);
 
   prv_put_album_art_updated_event();
+}
+
+void music_album_art_retain(void) {
+  pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);
+  s_music_ctx.album_art_in_use = true;
+  pbl_mutex_unlock(&s_music_ctx.mutex);
+}
+
+void music_album_art_release(void) {
+  pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);
+  s_music_ctx.album_art_in_use = false;
+  prv_free_album_art_locked();
+  // Fetched again the next time it is shown
+  s_music_ctx.album_art_generation = s_music_ctx.now_playing_generation - 1;
+  pbl_mutex_unlock(&s_music_ctx.mutex);
 }
 
 void music_album_art_transfer_failed(uint8_t token) {
@@ -634,17 +674,6 @@ void music_album_art_transfer_failed(uint8_t token) {
   }
 }
 
-void music_album_art_set_in_use(bool in_use) {
-  pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);
-  s_music_ctx.album_art_in_use = in_use;
-  if (!in_use) {
-    prv_free_album_art_locked();
-    // No art is held any more, so the next open must request it again.
-    s_music_ctx.album_art_generation = s_music_ctx.now_playing_generation - 1;
-  }
-  pbl_mutex_unlock(&s_music_ctx.mutex);
-}
-
 bool music_album_art_is_current(void) {
   pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);
   const bool is_current = (s_music_ctx.album_art_generation == s_music_ctx.now_playing_generation);
@@ -656,24 +685,10 @@ const GBitmap *music_album_art_lock(void) {
   pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);
   // Held until music_album_art_unlock so the bitmap can't be freed mid-draw. The recursive mutex is
   // released by the matching unlock call.
-  return s_music_ctx.album_art;
+  return s_music_ctx.album_art[0].bitmap;
 }
 
 void music_album_art_unlock(void) {
-  pbl_mutex_unlock(&s_music_ctx.mutex);
-}
-
-uint8_t music_album_art_get_serial(void) {
-  pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);
-  const uint8_t serial = s_music_ctx.album_art_serial;
-  pbl_mutex_unlock(&s_music_ctx.mutex);
-  return serial;
-}
-
-void music_album_art_release_held(void) {
-  pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);
-  // The generation and serial stay as they are: the art is still current, the app just keeps it.
-  prv_free_album_art_locked();
   pbl_mutex_unlock(&s_music_ctx.mutex);
 }
 
@@ -706,5 +721,6 @@ static int prv_cmd_music(const struct pbl_shell *sh, size_t argc, char **argv) {
   return 0;
 }
 
-PBL_SHELL_CMD_REGISTER(music, nullptr, "Show what the music player plays", prv_cmd_music);
+PBL_SHELL_SUBCMD_ADD(sub_pebble, music, nullptr, "Show what the music player plays", prv_cmd_music,
+                     0, 0);
 #endif

@@ -9,13 +9,13 @@
 #include "option_menu.h"
 #include "window.h"
 
-#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
+#include <pbl/bluetooth/addr.h>
 #include <pbl/drivers/als.h>
 #ifdef CONFIG_BT_CONTROLLER_DIAGNOSTICS
-#include <pbl/bluetooth/advert.h>
+#include <pbl/bluetooth/gap.h>
 #include <pbl/bluetooth/hci_uart.h>
 #endif
 #ifdef CONFIG_BT_CONTROLLER_DA1468X
@@ -31,13 +31,8 @@
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/kernel/fatal.h>
-#include <pbl/services/app_fetch_endpoint.h>
+#include <pbl/kernel/reboot.h>
 #include <pbl/kernel/work.h>
-#include <pbl/services/blob_db/api.h>
-#include <pbl/services/bluetooth/local_id.h>
-#include <pbl/services/light.h>
-#include <pbl/services/stationary.h>
-#include <pbl/services/time.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 #include <pbl/util/time.h>
@@ -49,13 +44,19 @@
 #include <applib/ui/dialogs/confirmation_dialog.h>
 #include <applib/ui/dialogs/dialog.h>
 #include <applib/ui/dialogs/expandable_dialog.h>
-#include <applib/ui/dialogs/simple_dialog.h>
 #include <applib/ui/option_menu_window.h>
 #include <applib/ui/ui.h>
 #include <kernel/event_loop.h>
 #include <kernel/ui/modals/modal_manager.h>
 #include <mfg/mfg_info.h>
 #include <mfg/mfg_serials.h>
+#include <pebble/services/activity/activity.h>
+#include <pebble/services/app_fetch_endpoint.h>
+#include <pebble/services/blob_db/api.h>
+#include <pebble/services/bluetooth/local_id.h>
+#include <pebble/services/light.h>
+#include <pebble/services/stationary.h>
+#include <pebble/services/time.h>
 #include <process_management/app_manager.h>
 #include <resource/resource_ids.auto.h>
 #include <shell/normal/battery_ui.h>
@@ -63,17 +64,16 @@
 #include <shell/system_app_ids.auto.h>
 #include <syscall/syscall.h>
 #include <system/bootbits.h>
-#include <system/reboot_reason.h>
 #include <system/die.h>
+#include <system/reboot_reason.h>
 #include <system/version.h>
 
 #ifdef CONFIG_HRM_AS7000
 #include <pbl/drivers/hrm/as7000.h>
 #endif
 #ifdef CONFIG_HRM_AS7000_PRV_PROBE
-#include <pbl/services/hrm/hrm_manager.h>
-
 #include <applib/app.h>
+#include <pebble/services/hrm/hrm_manager.h>
 #endif
 
 enum {
@@ -126,6 +126,7 @@ enum {
 #endif
   DebuggingItemAccelShakeLogInfo,
   DebuggingItemVibeLogInfo,
+  DebuggingItemSleepAlgorithm,
   DebuggingItemCompactSettingsDbs,
 #if defined(CONFIG_HRM) && defined(CONFIG_DEMO_APP_SPO2_TEST)
   DebuggingItemSpO2Test,
@@ -323,8 +324,8 @@ static void prv_populate_uptime_string(SystemInformationData *data) {
   uint32_t days, hours, minutes, seconds;
   pbl_time_split_seconds(seconds_since_reboot, &days, &hours, &minutes, &seconds);
 
-  sniprintf(data->uptime_string, sizeof(data->uptime_string),
-            "%" PRIu32 "d %" PRIu32 "h %" PRIu32 "m %" PRIu32 "s", days, hours, minutes, seconds);
+  snprintf(data->uptime_string, sizeof(data->uptime_string),
+           "%" PRIu32 "d %" PRIu32 "h %" PRIu32 "m %" PRIu32 "s", days, hours, minutes, seconds);
 }
 
 static void prv_information_draw_row_callback(GContext *ctx, const Layer *cell_layer,
@@ -372,12 +373,12 @@ static void prv_format_hrm_prv(SystemInformationData *info, AS7000Probe *probe) 
     strncpy(info->hrm_prv_string, "no sensor", sizeof(info->hrm_prv_string) - 1);
     return;
   }
-  sniprintf(info->hrm_prv_string, sizeof(info->hrm_prv_string),
-            "%s%ubpm q%u s%02x p%u %u-%u r%02x a%02x%s b%u n%lu m%02x v%u",
-            prv_hrv_requested() ? "HRV " : "", probe->bpm, probe->sqi, probe->status,
-            probe->ppg_samples, probe->ppg_min, probe->ppg_max, probe->requested, probe->running,
-            probe->prv_failed ? " F" : "", probe->boots, (unsigned long)probe->handshakes,
-            probe->max_2c, probe->advances);
+  snprintf(info->hrm_prv_string, sizeof(info->hrm_prv_string),
+           "%s%ubpm q%u s%02x p%u %u-%u r%02x a%02x%s b%u n%lu m%02x v%u",
+           prv_hrv_requested() ? "HRV " : "", probe->bpm, probe->sqi, probe->status,
+           probe->ppg_samples, probe->ppg_min, probe->ppg_max, probe->requested, probe->running,
+           probe->prv_failed ? " F" : "", probe->boots, (unsigned long)probe->handshakes,
+           probe->max_2c, probe->advances);
 }
 
 //! Ask for HRV like an app would, or stop asking. The Health service API is frozen for
@@ -450,22 +451,22 @@ static void prv_information_window_push(SettingsSystemData *data) {
   *info = (SystemInformationData){};
 
   bool success = version_copy_recovery_fw_version(info->recovery_version_string,
-                                                  ARRAY_LENGTH(info->recovery_version_string));
+                                                  PBL_ARRAY_SIZE(info->recovery_version_string));
   if (success == false) {
     info->recovery_version_string[0] = '\0';
   }
 
-  sniprintf(info->boot_version_string, sizeof(info->boot_version_string), "0x%08" PRIx32,
-            boot_version_read());
-  bt_local_id_copy_address_mac_string(info->bt_mac_addr);
+  snprintf(info->boot_version_string, sizeof(info->boot_version_string), "0x%08" PRIx32,
+           boot_version_read());
+  bt_local_id_copy_address_string(info->bt_mac_addr);
 
   // Ensure OTP strings are null-terminated
   mfg_info_get_serialnumber(info->serial_string, MFG_SERIAL_NUMBER_SIZE + 1);
   mfg_info_get_hw_version(info->hw_version_string, MFG_HW_VERSION_SIZE + 1);
   prv_populate_uptime_string(info);
 
-  sniprintf(info->language_string, sizeof(info->language_string), "%s, v%u", pbl_i18n_get_locale(),
-            pbl_i18n_get_version());
+  snprintf(info->language_string, sizeof(info->language_string), "%s, v%u", pbl_i18n_get_locale(),
+           pbl_i18n_get_version());
 
   info->subtitle_text[SystemInformationItemBtAddress] = info->bt_mac_addr;
 #ifdef CONFIG_BT_CONTROLLER_DIAGNOSTICS
@@ -473,16 +474,16 @@ static void prv_information_window_push(SettingsSystemData *data) {
   pbl_bt_hci_uart_copy_status(info->bt_hci_string, sizeof(info->bt_hci_string));
   info->subtitle_text[SystemInformationItemBtRadio] = info->bt_radio_string;
   info->subtitle_text[SystemInformationItemBtHci] = info->bt_hci_string;
-  strncpy(info->bt_pair_string, pbl_bt_advert_pairing_trace(), sizeof(info->bt_pair_string) - 1);
+  strncpy(info->bt_pair_string, pbl_bt_gap_pairing_trace(), sizeof(info->bt_pair_string) - 1);
   info->subtitle_text[SystemInformationItemBtPair] = info->bt_pair_string;
-  sniprintf(info->bt_reset_string, sizeof(info->bt_reset_string), "%s c%lu b%u",
-            pbl_bt_hci_uart_reset_snapshot(), (unsigned long)pbl_bt_hci_uart_acl_clamped(),
-            (unsigned)pbl_bt_hci_uart_le_acl_len_reported());
+  snprintf(info->bt_reset_string, sizeof(info->bt_reset_string), "%s c%lu b%u",
+           pbl_bt_hci_uart_reset_snapshot(), (unsigned long)pbl_bt_hci_uart_acl_clamped(),
+           (unsigned)pbl_bt_hci_uart_le_acl_len_reported());
   info->subtitle_text[SystemInformationItemBtReset] = info->bt_reset_string;
   // The trace is too long for one row: oldest half first.
   const char *smp = pbl_bt_hci_uart_smp_trace();
   const size_t smp_len = strlen(smp);
-  const size_t smp_split = MIN(smp_len, sizeof(info->bt_smp_string) - 1);
+  const size_t smp_split = PBL_MIN(smp_len, sizeof(info->bt_smp_string) - 1);
   memcpy(info->bt_smp_string, smp, smp_split);
   info->bt_smp_string[smp_split] = '\0';
   info->subtitle_text[SystemInformationItemBtSmp] = info->bt_smp_string;
@@ -492,15 +493,15 @@ static void prv_information_window_push(SettingsSystemData *data) {
   RebootReason reason;
   reboot_reason_copy_last(&reason);
   const uint32_t *words = (const uint32_t *)&reason;
-  sniprintf(info->last_reboot_string, sizeof(info->last_reboot_string), "%u %08lx %08lx",
-            (unsigned)reason.code, (unsigned long)words[1], (unsigned long)words[2]);
+  snprintf(info->last_reboot_string, sizeof(info->last_reboot_string), "%u %08lx %08lx",
+           (unsigned)reason.code, (unsigned long)words[1], (unsigned long)words[2]);
   info->subtitle_text[SystemInformationItemLastReboot] = info->last_reboot_string;
 #if defined(CONFIG_BT_CONTROLLER_DA1468X) || defined(CONFIG_BT_CC2564_SLEEP)
   pbl_bt_hci_uart_copy_rx_stats(info->bt_rx_string, sizeof(info->bt_rx_string));
   info->subtitle_text[SystemInformationItemBtRx] = info->bt_rx_string;
 #endif
   const char *fetch = app_fetch_trace();
-  const size_t fetch_split = MIN(strlen(fetch), sizeof(info->app_fetch_string) - 1);
+  const size_t fetch_split = PBL_MIN(strlen(fetch), sizeof(info->app_fetch_string) - 1);
   memcpy(info->app_fetch_string, fetch, fetch_split);
   info->app_fetch_string[fetch_split] = '\0';
   info->subtitle_text[SystemInformationItemAppFetch] = info->app_fetch_string;
@@ -515,13 +516,13 @@ static void prv_information_window_push(SettingsSystemData *data) {
   // Sensor application version, for comparing units
   AS7000InfoRecord hrm_info;
   if (as7000_get_version_info(HRM, &hrm_info)) {
-    sniprintf(info->hrm_string, sizeof(info->hrm_string), "%u.%u.%u HW %u p%u.%u",
-              hrm_info.sw_version_major >> 6, hrm_info.sw_version_major & 0x3f,
-              hrm_info.sw_version_minor, hrm_info.hw_revision, hrm_info.protocol_version_major,
-              hrm_info.protocol_version_minor);
+    snprintf(info->hrm_string, sizeof(info->hrm_string), "%u.%u.%u HW %u p%u.%u",
+             hrm_info.sw_version_major >> 6, hrm_info.sw_version_major & 0x3f,
+             hrm_info.sw_version_minor, hrm_info.hw_revision, hrm_info.protocol_version_major,
+             hrm_info.protocol_version_minor);
   } else if (hrm_info.protocol_version_major != 0 || hrm_info.application_id != 0) {
-    sniprintf(info->hrm_string, sizeof(info->hrm_string), "no app (p%u app %02x)",
-              hrm_info.protocol_version_major, hrm_info.application_id);
+    snprintf(info->hrm_string, sizeof(info->hrm_string), "no app (p%u app %02x)",
+             hrm_info.protocol_version_major, hrm_info.application_id);
   } else {
     strncpy(info->hrm_string, "none", sizeof(info->hrm_string) - 1);
   }
@@ -533,19 +534,19 @@ static void prv_information_window_push(SettingsSystemData *data) {
   // Newest first
   for (int row = 0; row < AS7000_PROBE_HISTORY; row++) {
     const AS7000ProbeSample *sample =
-        &probe.history[(probe.history_next + AS7000_PROBE_HISTORY - 1 - row) %
-                       AS7000_PROBE_HISTORY];
+        &probe
+             .history[(probe.history_next + AS7000_PROBE_HISTORY - 1 - row) % AS7000_PROBE_HISTORY];
     char *title = info->hrm_history_title[row];
     char *out = info->hrm_history_string[row];
-    sniprintf(title, 4, "%02x ", sample->reg12);
+    snprintf(title, 4, "%02x ", sample->reg12);
     for (int i = 0; i < AS7000_PROBE_BLOCK_LEN; i++) {
-      sniprintf(&title[3 + i * 2], 3, "%02x", sample->first[i]);
-      sniprintf(&out[i * 2], 3, "%02x", sample->second[i]);
+      snprintf(&title[3 + i * 2], 3, "%02x", sample->first[i]);
+      snprintf(&out[i * 2], 3, "%02x", sample->second[i]);
     }
     info->subtitle_text[SystemInformationItemHrmHistory + row] = out;
   }
-  sniprintf(info->hrm_changed_string, sizeof(info->hrm_changed_string), "%06lx",
-            (unsigned long)probe.changed);
+  snprintf(info->hrm_changed_string, sizeof(info->hrm_changed_string), "%06lx",
+           (unsigned long)probe.changed);
   info->subtitle_text[SystemInformationItemHrmPrv] = info->hrm_prv_string;
   info->subtitle_text[SystemInformationItemHrmChanged] = info->hrm_changed_string;
 #endif
@@ -686,12 +687,12 @@ static int prv_motion_sensitivity_get_selection_index() {
   const uint8_t sensitivity = shell_prefs_get_motion_sensitivity();
 
   // Find closest match
-  for (int i = 0; i < (int)ARRAY_LENGTH(s_motion_sensitivity_values); i++) {
+  for (int i = 0; i < (int)PBL_ARRAY_SIZE(s_motion_sensitivity_values); i++) {
     if (sensitivity <= s_motion_sensitivity_values[i]) {
       return i;
     }
   }
-  return ARRAY_LENGTH(s_motion_sensitivity_values) - 1;
+  return PBL_ARRAY_SIZE(s_motion_sensitivity_values) - 1;
 }
 
 static void prv_motion_sensitivity_menu_select(OptionMenu *option_menu, int selection,
@@ -707,10 +708,38 @@ static void prv_motion_sensitivity_menu_push(SettingsSystemData *data) {
   };
   const char *title = pbl_i18n_noop("Motion Sensitivity");
   settings_option_menu_push(title, OptionMenuContentType_SingleLine, index, &callbacks,
-                            ARRAY_LENGTH(s_motion_sensitivity_labels), true /* icons_enabled */,
+                            PBL_ARRAY_SIZE(s_motion_sensitivity_labels), true /* icons_enabled */,
                             s_motion_sensitivity_labels, data);
 }
 #endif
+
+// Sleep algorithm
+///////////////////
+
+// Indexed by ActivitySleepAlgorithm
+static const char *s_sleep_algorithm_labels[] = {
+  pbl_i18n_noop("Kraepelin"),
+  pbl_i18n_noop("van Hees"),
+};
+static_assert(PBL_ARRAY_SIZE(s_sleep_algorithm_labels) == ActivitySleepAlgorithmCount);
+
+static void prv_sleep_algorithm_menu_select(OptionMenu *option_menu, int selection, void *context) {
+  if (selection >= 0 && selection < ActivitySleepAlgorithmCount) {
+    activity_prefs_set_sleep_algorithm((ActivitySleepAlgorithm)selection);
+  }
+  app_window_stack_remove(&option_menu->window, true /* animated */);
+}
+
+static void prv_sleep_algorithm_menu_push(SettingsSystemData *data) {
+  const OptionMenuCallbacks callbacks = {
+    .select = prv_sleep_algorithm_menu_select,
+  };
+  const char *title = pbl_i18n_noop("Sleep Algorithm");
+  settings_option_menu_push(title, OptionMenuContentType_SingleLine,
+                            activity_prefs_get_sleep_algorithm(), &callbacks,
+                            PBL_ARRAY_SIZE(s_sleep_algorithm_labels), true /* icons_enabled */,
+                            s_sleep_algorithm_labels, data);
+}
 
 // Compact growable settings DBs
 ////////////////////////////////
@@ -735,6 +764,7 @@ static const char *s_debugging_titles[DebuggingItem_Count] = {
 #endif
   [DebuggingItemAccelShakeLogInfo] = pbl_i18n_noop("Shake Log Info"),
   [DebuggingItemVibeLogInfo] = pbl_i18n_noop("Vibe Log Info"),
+  [DebuggingItemSleepAlgorithm] = pbl_i18n_noop("Sleep Algorithm"),
   [DebuggingItemCompactSettingsDbs] = pbl_i18n_noop("Compact Settings DBs"),
 #if defined(CONFIG_HRM) && defined(CONFIG_DEMO_APP_SPO2_TEST)
   [DebuggingItemSpO2Test] = pbl_i18n_noop("SpO2 Test"),
@@ -779,6 +809,9 @@ static void prv_debugging_draw_row_callback(GContext *ctx, const Layer *cell_lay
   } else if (cell_index->row == DebuggingItemVibeLogInfo) {
     subtitle_text = shell_prefs_get_vibe_log_info_enabled() ? pbl_i18n_get("Enabled", data)
                                                             : pbl_i18n_get("Disabled", data);
+  } else if (cell_index->row == DebuggingItemSleepAlgorithm) {
+    subtitle_text =
+        pbl_i18n_get(s_sleep_algorithm_labels[activity_prefs_get_sleep_algorithm()], data);
   }
   menu_cell_basic_draw(ctx, cell_layer, title, subtitle_text, nullptr);
 }
@@ -820,6 +853,9 @@ static void prv_debugging_select_callback(MenuLayer *menu_layer, MenuIndex *cell
       break;
     case DebuggingItemVibeLogInfo:
       shell_prefs_set_vibe_log_info_enabled(!shell_prefs_get_vibe_log_info_enabled());
+      break;
+    case DebuggingItemSleepAlgorithm:
+      prv_sleep_algorithm_menu_push(data);
       break;
     case DebuggingItemCompactSettingsDbs:
       prv_compact_settings_dbs();
@@ -1086,7 +1122,7 @@ static void prv_draw_regulatory_marks_cell(GContext *ctx, const Layer *cell_laye
   GSize overall_size = GSize(MARK_PADDING * (num_marks + 1), 0);
   for (uint32_t i = 0; i < num_marks; i++) {
     const GSize mark_size = cd->regulatory_marks[start_idx + i]->bounds.size;
-    overall_size.h = MAX(overall_size.h, mark_size.h);
+    overall_size.h = PBL_MAX(overall_size.h, mark_size.h);
     overall_size.w += mark_size.w;
   }
   GRect regulatory_marks_rect = (GRect){.size = overall_size};
@@ -1488,24 +1524,22 @@ static void prv_push_kcc_window(SystemCertificationData *data) {
 // Callbacks for the main settings filter list menu.
 ////////////////////////////////////////////////////
 
-static void prv_push_unplug_to_shut_down_dialog(void) {
-  SimpleDialog *simple_dialog = simple_dialog_create("Shutdown Unplug");
-  Dialog *dialog = simple_dialog_get_dialog(simple_dialog);
+// Select pressed in the shutdown dialog, so its release confirms.
+static bool s_shutdown_pressed;
 
-  dialog_set_text(dialog, pbl_i18n_get("Disconnect the charger to shut down.", simple_dialog));
-  dialog_set_icon(dialog, RESOURCE_ID_GENERIC_WARNING_LARGE);
-  dialog_set_timeout(dialog, DIALOG_TIMEOUT_INFINITE);
-
-  pbl_i18n_free_all(simple_dialog);
-
-  simple_dialog_push(simple_dialog, modal_manager_get_window_stack(ModalPriorityGeneric));
+static void prv_shutdown_press_cb(ClickRecognizerRef recognizer, void *context) {
+  s_shutdown_pressed = true;
 }
 
+// On release, as a key that wakes the system would wake it again if still held at power-off.
+// A release whose press came before the dialog is not a confirmation.
 static void prv_shutdown_confirm_cb(ClickRecognizerRef recognizer, void *context) {
-  actionable_dialog_pop((ActionableDialog *)context);
-  if (battery_ui_handle_shut_down() == -EBUSY) {
-    prv_push_unplug_to_shut_down_dialog();
+  if (!s_shutdown_pressed) {
+    return;
   }
+
+  actionable_dialog_pop((ActionableDialog *)context);
+  pbl_power_off();
 }
 
 static void prv_shutdown_back_cb(ClickRecognizerRef recognizer, void *context) {
@@ -1513,11 +1547,14 @@ static void prv_shutdown_back_cb(ClickRecognizerRef recognizer, void *context) {
 }
 
 static void prv_shutdown_click_provider(void *context) {
-  window_single_click_subscribe(BUTTON_ID_SELECT, prv_shutdown_confirm_cb);
+  window_raw_click_subscribe(BUTTON_ID_SELECT, prv_shutdown_press_cb, prv_shutdown_confirm_cb,
+                             nullptr);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_shutdown_back_cb);
 }
 
 static void prv_shutdown_cb(void *data) {
+  s_shutdown_pressed = false;
+
   ActionableDialog *a_dialog = actionable_dialog_create("Shutdown");
   Dialog *dialog = actionable_dialog_get_dialog(a_dialog);
 

@@ -7,9 +7,10 @@ bt_hci_uart: uart3
 display: display
 backlight: display
 flash: flash0
+extram: psram
 accel:
   symbol: SIM_ACCEL
-  include: pbl/drivers/imu/sim.h
+  include: pbl/drivers/sensor/sim.h
 als:
   symbol: SIM_ALS
   include: pbl/drivers/als/sim.h
@@ -23,7 +24,15 @@ mic:
 speaker: speaker
 die_temp:
   symbol: SIM_TEMP
-  include: pbl/drivers/temp/sim.h
-rtc:
-  symbol: QEMU_RTC
-  include: pbl/drivers/rtc/qemu.h
+  include: pbl/drivers/sensor/sim.h
+rtc: rtc
+charger:
+  symbol: SIM_CHARGER
+  include: pbl/drivers/power/charger/sim.h
+watchdog: wdog
+rng:
+  symbol: QEMU_RNG
+  include: pbl/drivers/rng/qemu.h
+system_clocksource: rtc
+system_clockevent: systick
+reset_cause: sysctrl

@@ -4,7 +4,7 @@
 #pragma once
 
 #include <pbl/drivers/gpio.h>
-#include <pbl/drivers/regulator.h>
+#include <pbl/drivers/regulator/driver.h>
 
 /**
  * @defgroup drivers_regulator_gpio GPIO regulator
@@ -37,12 +37,12 @@ extern const struct pbl_regulator_ops pbl_gpio_regulator_ops;
  * @param _flags Wiring flags of the enable output.
  * @param _always_on Switched on at init and never off.
  */
-#define PBL_GPIO_REGULATOR_DEFINE(sym, _name, _port, _pin, _flags, _always_on)                 \
-  PBL_REGULATOR_STATE_DEFINE(sym);                                                             \
-  const struct pbl_gpio_regulator sym = {                                                      \
-    .reg = PBL_REGULATOR_INIT(sym, _name, &(_port)->dev, &pbl_gpio_regulator_ops, _always_on), \
-    .enable = PBL_GPIO(_port, _pin, _flags),                                                   \
-  };                                                                                           \
+#define PBL_GPIO_REGULATOR_DEFINE(sym, _name, _port, _pin, _flags, _always_on)                     \
+  PBL_REGULATOR_STATE_DEFINE(sym);                                                                 \
+  const struct pbl_gpio_regulator sym = {                                                          \
+    .reg = PBL_REGULATOR_INIT(sym, _name, &(_port)->dev, &pbl_gpio_regulator_ops, 0U, _always_on), \
+    .enable = PBL_GPIO(_port, _pin, _flags),                                                       \
+  };                                                                                               \
   PBL_DEVICE_REGISTER(sym, &sym.reg.dev)
 
 /** @} */

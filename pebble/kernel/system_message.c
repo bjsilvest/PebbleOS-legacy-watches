@@ -12,16 +12,16 @@
 #include <pbl/pp/protocol.h>
 #include <pbl/pp/send.h>
 #include <pbl/pp/session.h>
-#include <pbl/services/firmware_update.h>
-#include <pbl/services/put_bytes/put_bytes.h>
 
 #include <kernel/events.h>
 #include <kernel/language_pack_protocol.h>
 #include <kernel/pebble_tasks.h>
 #include <kernel/system_message.h>
+#include <pebble/services/firmware_update.h>
+#include <pebble/services/put_bytes/put_bytes.h>
 #include <system/reboot_reason.h>
 #ifdef CONFIG_BT_OWN_SERVICE_CHANGED
-#include <comm/ble/gatt_service_changed.h>
+#include <pebble/services/bluetooth/service_changed.h>
 #endif
 
 void system_message_send(SystemMessageType type) {
@@ -35,7 +35,7 @@ void system_message_send(SystemMessageType type) {
 static void prv_reset_kernel_bg_cb(void *unused) {
   PBL_LOG_ALWAYS("Rebooting to install firmware...");
 #ifdef CONFIG_BT_OWN_SERVICE_CHANGED
-  gatt_service_changed_note_update_layout();
+  bt_service_changed_note_layout();
 #endif
   RebootReason reason = {RebootReasonCode_SoftwareUpdate, 0};
   reboot_reason_set(&reason);
@@ -192,8 +192,7 @@ void sys_msg_protocol_msg_callback(struct pbl_pp_session *session, const uint8_t
   }
 }
 
-PBL_PP_ENDPOINT_DEFINE_MAIN(PBL_PP_ENDPOINT_SYSTEM_MESSAGE, PBL_PP_ACCESS_PRIVATE,
-                            sys_msg_protocol_msg_callback);
+PBL_PP_ENDPOINT_DEFINE_MAIN(PBL_PP_ENDPOINT_SYSTEM_MESSAGE, sys_msg_protocol_msg_callback);
 
 void system_message_send_firmware_start_response(FirmwareUpdateStatus status) {
   struct PBL_PACKED {

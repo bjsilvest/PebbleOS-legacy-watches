@@ -6,23 +6,23 @@
 
 #include <string.h>
 
-#include <pbl/kernel/time.h>
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/board.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/drivers/hrm.h>
 #include <pbl/drivers/hrm/as7000.h>
 #include <pbl/drivers/watchdog.h>
 #include <pbl/kernel/delay.h>
-#include <pbl/logging/logging.h>
-#include <pbl/services/hrm/hrm_manager.h>
+#include <pbl/kernel/time.h>
 #include <pbl/kernel/work.h>
-#include <pbl/util/math.h>
+#include <pbl/logging/logging.h>
 #include <pbl/task_wdt/task_wdt.h>
+#include <pbl/util/math.h>
 #include <pbl/util/misc.h>
 #include <pbl/util/size.h>
 
 #include <applib/app_logging.h>
-#include <pbl/board.h>
 #include <mfg/mfg_info.h>
+#include <pebble/services/hrm/hrm_manager.h>
 
 PBL_LOG_MODULE_DEFINE(driver_hrm_as7000, CONFIG_DRIVER_HRM_LOG_LEVEL);
 
@@ -56,15 +56,15 @@ _Static_assert(ACCEL_RATE_MILLIHZ >= 10000 && ACCEL_RATE_MILLIHZ <= 20000,
 #define ADDR_INFO_START 0x00
 // In the loader
 #define ADDR_LOADER_STATUS         0x00
-#define ADDR_APP_IDS 0x04
+#define ADDR_APP_IDS               0x04
 #define ADDR_ACCEL_SAMPLE_FREQ_MSB 0x08
 // Host time of one sensor second, in 0.1 ms, for clock skew compensation
 #define ADDR_HOST_ONE_SECOND_TIME_MSB 0x0a
-#define ADDR_NUM_ACCEL_SAMPLES 0x0e
-#define ADDR_NUM_PPG_SAMPLES 0x0f
-#define ADDR_ACCEL_SAMPLE_IDX 0x14
-#define ADDR_PRES_DETECT_THRSH 0x26
-#define ADDR_LED_CURRENT_MSB 0x34
+#define ADDR_NUM_ACCEL_SAMPLES        0x0e
+#define ADDR_NUM_PPG_SAMPLES          0x0f
+#define ADDR_ACCEL_SAMPLE_IDX         0x14
+#define ADDR_PRES_DETECT_THRSH        0x26
+#define ADDR_LED_CURRENT_MSB          0x34
 // Reading it releases the handshake line, so it must be the last access of a handshake
 #define ADDR_SYNC 0x39
 
@@ -80,12 +80,12 @@ enum {
 #define AS7000_LOADER_STATUS_READY 0x00
 
 // Signal quality index thresholds, upper bounds
-#define SQI_EXCELLENT 2
-#define SQI_GOOD 5
+#define SQI_EXCELLENT  2
+#define SQI_GOOD       5
 #define SQI_ACCEPTABLE 8
-#define SQI_POOR 10
-#define SQI_WORST 20
-#define SQI_OFF_WRIST 254
+#define SQI_POOR       10
+#define SQI_WORST      20
+#define SQI_OFF_WRIST  254
 
 #define HR_MIN_PLAUSIBLE_BPM 25
 #define HR_MAX_PLAUSIBLE_BPM 240
@@ -120,7 +120,7 @@ static AS7000Probe s_probe;
 
 static void prv_hex(char *out, const uint8_t *data, size_t len) {
   for (size_t i = 0; i < len; i++) {
-    sniprintf(&out[i * 2], 3, "%02x", data[i]);
+    snprintf(&out[i * 2], 3, "%02x", data[i]);
   }
 }
 
@@ -319,8 +319,7 @@ static void prv_handshake_isr(void) {
 
   dev->state->missed_seconds = 0;
   if (!dev->state->handshake_pending) {
-    dev->state->handshake_pending =
-        pbl_sys_work_try_call(prv_handle_handshake, (void *)dev);
+    dev->state->handshake_pending = pbl_sys_work_try_call(prv_handle_handshake, (void *)dev);
   }
 }
 
@@ -340,7 +339,7 @@ static void prv_power_off(HRMDevice *dev) {
   } else {
     pbl_delayed_work_cancel(&state->boot_work);
   }
-  pbl_gpio_stm32_analog(&dev->int_gpio);
+  pbl_gpio_stm32f4_analog(&dev->int_gpio);
 
   const uint32_t elapsed_ms =
       (uint32_t)((pbl_uptime_ticks() - state->power_on_ticks) * 1000 / PBL_TICK_HZ);
@@ -371,7 +370,7 @@ static void prv_watchdog_system_cb(void *context) {
 
 // Every second while the sensor is on
 static void prv_watchdog_cb(struct pbl_work *work) {
-  HRMDeviceState *state = container_of(work, HRMDeviceState, watchdog.work);
+  HRMDeviceState *state = PBL_CONTAINER_OF(work, HRMDeviceState, watchdog.work);
 
   if (++state->missed_seconds == WATCHDOG_TIMEOUT_S) {
     // Restarts the sensor, which starts the watchdog again
@@ -492,7 +491,7 @@ static void prv_boot_system_cb(void *context) {
 }
 
 static void prv_boot_timer_cb(struct pbl_work *work) {
-  HRMDeviceState *state = container_of(work, HRMDeviceState, boot_work.work);
+  HRMDeviceState *state = PBL_CONTAINER_OF(work, HRMDeviceState, boot_work.work);
 
   prv_boot_system_cb((void *)state->dev);
 }
@@ -537,8 +536,8 @@ static uint8_t prv_pres_detect_thrsh(void) {
 
 static void prv_sleep_fed(uint32_t ms) {
   while (ms > 0) {
-    const uint32_t step = MIN(ms, 50U);
-    watchdog_feed();
+    const uint32_t step = PBL_MIN(ms, 50U);
+    (void)pbl_watchdog_feed(WATCHDOG);
     pbl_sleep_ms(step);
     ms -= step;
   }
@@ -567,7 +566,7 @@ void hrm_init(HRMDevice *dev) {
   pbl_delayed_work_init(&state->watchdog, prv_watchdog_cb);
   state->pres_detect_thrsh = prv_pres_detect_thrsh();
 
-  pbl_gpio_stm32_analog(&dev->int_gpio);
+  pbl_gpio_stm32f4_analog(&dev->int_gpio);
   pbl_gpio_configure(&dev->enable, PBL_GPIO_OUTPUT_ACTIVE);
   pbl_sleep_ms(BOOT_DELAY_MS);
   const bool found = prv_read(dev, ADDR_INFO_START, &info, sizeof(info));
@@ -605,8 +604,7 @@ void hrm_init(HRMDevice *dev) {
 }
 
 bool hrm_is_present(HRMDevice *dev) {
-  return dev->state->state != AS7000State_Uninitialized &&
-         dev->state->state != AS7000State_Absent;
+  return dev->state->state != AS7000State_Uninitialized && dev->state->state != AS7000State_Absent;
 }
 
 bool hrm_enable(HRMDevice *dev, HRMFeature features, bool low_latency) {

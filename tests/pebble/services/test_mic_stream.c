@@ -2,15 +2,15 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include <pbl/pp/session.h>
-#include <pbl/services/audio_endpoint.h>
-#include <pbl/services/mic_manager.h>
-#include <pbl/services/mic_stream.h>
-#include <pbl/services/voice/voice_speex.h>
-#include <pbl/services/voice_endpoint.h>
 
 #include <clar.h>
 #include <kernel/events.h>
 #include <kernel/ui/modals/modal_manager.h>
+#include <pebble/services/audio_endpoint.h>
+#include <pebble/services/mic_manager.h>
+#include <pebble/services/mic_stream.h>
+#include <pebble/services/voice/voice_speex.h>
+#include <pebble/services/voice_endpoint.h>
 #include <process_management/app_manager.h>
 #include <process_management/pebble_process_md.h>
 #include <services/mic_manager/mic_source.h>
@@ -69,21 +69,25 @@ ModalProperty modal_manager_get_properties(void) {
 
 #define FAKE_FRAME_SAMPLES (320)
 
-static bool s_speex_initialized;
+static int s_speex_users;
 static bool s_speex_init_fails;
 static int s_encode_count;
 
 bool voice_speex_is_initialized(void) {
-  return s_speex_initialized;
+  return s_speex_users > 0;
 }
 
 bool voice_speex_init(void) {
-  s_speex_initialized = !s_speex_init_fails;
-  return s_speex_initialized;
+  if (s_speex_init_fails) {
+    return false;
+  }
+  s_speex_users++;
+  return true;
 }
 
 void voice_speex_deinit(void) {
-  s_speex_initialized = false;
+  cl_assert(s_speex_users > 0);
+  s_speex_users--;
 }
 
 int voice_speex_get_frame_size(void) {
@@ -95,7 +99,7 @@ void voice_speex_get_transfer_info(AudioTransferInfoSpeex *info) {
 }
 
 int voice_speex_encode_frame(int16_t *samples, uint8_t *encoded_data, size_t max_encoded_size) {
-  cl_assert(s_speex_initialized);
+  cl_assert(s_speex_users > 0);
   s_encode_count++;
   encoded_data[0] = (uint8_t)samples[0];
   return 25;
@@ -244,7 +248,7 @@ void test_mic_stream__initialize(void) {
   s_watchface_running = false;
   s_no_phone = false;
   s_modal_focused = false;
-  s_speex_initialized = false;
+  s_speex_users = 0;
   s_speex_init_fails = false;
   s_encode_count = 0;
   s_mic_running = false;
@@ -268,6 +272,8 @@ void test_mic_stream__cleanup(void) {
   fake_mutex_assert_all_unlocked();
   fake_work_cleanup();
   fake_pbl_malloc_check_net_allocs();
+  // Every stream releases the encoder it took
+  cl_assert_equal_i(0, s_speex_users);
 }
 
 // Tests
@@ -341,8 +347,6 @@ void test_mic_stream__setup_and_data(void) {
   cl_assert_equal_i(1, s_transfer_stopped_count);
   cl_assert_equal_i(0, s_transfer_cancelled_count);
   cl_assert_equal_i(1, fake_event_get_count());
-  // The encoder's kernel heap is given back
-  cl_assert(!s_speex_initialized);
 }
 
 void test_mic_stream__refused_by_phone(void) {
@@ -410,16 +414,6 @@ void test_mic_stream__preempted_by_dictation(void) {
   cl_assert_equal_i(1, s_transfer_stopped_count);
   prv_assert_stopped_event(MicStreamServiceStopReasonPreempted);
   cl_assert(prv_start_dictation());
-}
-
-void test_mic_stream__dictation_keeps_the_encoder(void) {
-  prv_start_and_accept();
-  // As in voice_start_dictation(): the session is marked active before the stream is stopped
-  mic_manager_set_dictation_active(true);
-  mic_stream_service_handle_system_preempt();
-  cl_assert(!mic_stream_service_is_active());
-  cl_assert(s_speex_initialized);
-  mic_manager_set_dictation_active(false);
 }
 
 void test_mic_stream__preempted_through_mic_manager(void) {
