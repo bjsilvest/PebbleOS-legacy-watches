@@ -23,6 +23,38 @@ static char s_serial[CELL_LEN];
 static char s_hw_version[CELL_LEN];
 static char s_pcba_serial[CELL_LEN];
 
+#if defined(CONFIG_BOARD_SILK) || defined(CONFIG_BOARD_SNOWY) || defined(CONFIG_BOARD_SPALDING)
+// The stock watches keep the values in the OTP area of the STM32F4: 32-byte slots, then a lock
+// byte per slot, 0 once locked. The factory could write a value several times: the last locked
+// of its slots holds it.
+#define MFG_SERIALS_STM32F4_OTP
+#define OTP_SLOTS_BASE 0x1FFF7800U
+#define OTP_LOCKS_BASE 0x1FFF7A00U
+
+#if defined(CONFIG_BOARD_SILK)
+static const uint8_t s_serial_slots[] = {5, 6, 7, 8, 9};
+static const uint8_t s_hwver_slots[] = {0, 1, 2, 3, 4};
+static const uint8_t s_pcba_slots[] = {10, 11, 12};
+#else
+static const uint8_t s_serial_slots[] = {0, 3, 4, 5, 6};
+static const uint8_t s_hwver_slots[] = {1};
+static const uint8_t s_pcba_slots[] = {2, 7, 8};
+#endif
+
+static const char *prv_get_otp(const uint8_t *slots, size_t num_slots, char *buf,
+                               const char *dummy) {
+  for (size_t i = num_slots; i-- > 0U;) {
+    if (*(const volatile uint8_t *)(OTP_LOCKS_BASE + slots[i]) == 0U) {
+      memcpy(buf, (const void *)(OTP_SLOTS_BASE + (CELL_LEN * slots[i])), CELL_LEN);
+      buf[CELL_LEN - 1U] = '\0';
+      return buf;
+    }
+  }
+
+  return dummy;
+}
+#endif
+
 #if defined(CONFIG_FLASH_OTP)
 static const struct pbl_flash_otp_cell *prv_cell(const char *name) {
   const struct pbl_flash_otp_cell *cell = pbl_flash_otp_cell_get(FLASH, name);
@@ -48,6 +80,7 @@ static bool prv_is_locked(const struct pbl_flash_otp_cell *cell) {
 }
 #endif
 
+#if !defined(MFG_SERIALS_STM32F4_OTP)
 static const char *prv_get(const char *name, char *buf, const char *dummy) {
 #if defined(CONFIG_FLASH_OTP)
   const struct pbl_flash_otp_cell *cell = prv_cell(name);
@@ -59,6 +92,7 @@ static const char *prv_get(const char *name, char *buf, const char *dummy) {
 
   return dummy;
 }
+#endif
 
 static MfgSerialsResult prv_write(const char *name, const char *value) {
 #if defined(CONFIG_FLASH_OTP)
@@ -88,6 +122,19 @@ static MfgSerialsResult prv_write(const char *name, const char *value) {
 #endif
 }
 
+#if defined(MFG_SERIALS_STM32F4_OTP)
+const char *mfg_get_serial_number(void) {
+  return prv_get_otp(s_serial_slots, sizeof(s_serial_slots), s_serial, DUMMY_SERIAL);
+}
+
+const char *mfg_get_hw_version(void) {
+  return prv_get_otp(s_hwver_slots, sizeof(s_hwver_slots), s_hw_version, DUMMY_HWVER);
+}
+
+const char *mfg_get_pcba_serial_number(void) {
+  return prv_get_otp(s_pcba_slots, sizeof(s_pcba_slots), s_pcba_serial, DUMMY_PCBA_SERIAL);
+}
+#else
 const char *mfg_get_serial_number(void) {
   return prv_get(CELL_SERIAL, s_serial, DUMMY_SERIAL);
 }
@@ -99,6 +146,7 @@ const char *mfg_get_hw_version(void) {
 const char *mfg_get_pcba_serial_number(void) {
   return prv_get(CELL_PCBA_SERIAL, s_pcba_serial, DUMMY_PCBA_SERIAL);
 }
+#endif
 
 MfgSerialsResult mfg_write_serial_number(const char *serial, size_t serial_size) {
   if ((serial_size != (MFG_SERIAL_NUMBER_SIZE)) || (serial[serial_size] != '\0')) {
