@@ -17,6 +17,10 @@ RebootReasonCode reboot_reason_get_last_reboot_reason(void) {
   return s_last_reboot_reason_code;
 }
 
+void reboot_reason_copy_last(RebootReason *reason) {
+  *reason = s_last_reboot_reason;
+}
+
 static void prv_collect_reboot_reason(void) {
   static bool s_counted;
 

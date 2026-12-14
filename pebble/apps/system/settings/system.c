@@ -483,7 +483,7 @@ static void prv_information_window_push(SettingsSystemData *data) {
   // The trace is too long for one row: oldest half first.
   const char *smp = pbl_bt_hci_uart_smp_trace();
   const size_t smp_len = strlen(smp);
-  const size_t smp_split = MIN(smp_len, sizeof(info->bt_smp_string) - 1);
+  const size_t smp_split = PBL_MIN(smp_len, sizeof(info->bt_smp_string) - 1);
   memcpy(info->bt_smp_string, smp, smp_split);
   info->bt_smp_string[smp_split] = '\0';
   info->subtitle_text[SystemInformationItemBtSmp] = info->bt_smp_string;
@@ -501,7 +501,7 @@ static void prv_information_window_push(SettingsSystemData *data) {
   info->subtitle_text[SystemInformationItemBtRx] = info->bt_rx_string;
 #endif
   const char *fetch = app_fetch_trace();
-  const size_t fetch_split = MIN(strlen(fetch), sizeof(info->app_fetch_string) - 1);
+  const size_t fetch_split = PBL_MIN(strlen(fetch), sizeof(info->app_fetch_string) - 1);
   memcpy(info->app_fetch_string, fetch, fetch_split);
   info->app_fetch_string[fetch_split] = '\0';
   info->subtitle_text[SystemInformationItemAppFetch] = info->app_fetch_string;
