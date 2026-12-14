@@ -60,7 +60,7 @@ also locked in the chip (Sector Lock Range) at boot.
 | reserved | `0x040000–0x0C0000` | unused (512 KiB) |
 | `STOCK_SHARED_PRF_STORAGE` | `0x0C0000–0x0E0000` | read only |
 | `MFG_INFO` + boot FPGA bitstream | `0x0E0000–0x100000` | read only |
-| `FIRMWARE_SLOT_1` (update scratch) | `0x100000–0x200000` | read/write |
+| `SCRATCH` (updates, core dumps) | `0x100000–0x200000` | read/write |
 | `SAFE_FIRMWARE` (PRF) | `0x200000–0x300000` | read only |
 | `SYSTEM_RESOURCES_BANK_0` | `0x300000–0x380000` | read/write |
 | `SYSTEM_RESOURCES_BANK_1` | `0x380000–0x400000` | read/write |
@@ -80,7 +80,7 @@ Same contract as silk (`platform/snowy/boot/src/main.c`):
   `BOOT_BIT_SOFTWARE_FAILURE_OCCURRED` work as on silk.
 - **Forced PRF is Up + Back for 5 seconds** (silk is Up + Back + Select).
   `BOOT_BIT_FORCE_PRF` also forces it.
-- The bootloader checks the staged image's CRC in `FIRMWARE_SLOT_1` before
+- The bootloader checks the staged image's CRC in `SCRATCH` before
   erasing anything, and only erases from `FIRMWARE_BASE`. Stock snowy
   (`CAPABILITY_HAS_DEFECTIVE_FW_CRC`) uses the legacy STM32 CRC there and in
   the PRF's description, so `FIRMWARE_LEGACY_CRC` makes the OS check the PRF
@@ -131,7 +131,7 @@ the `snowy_dvt` bootloader, so the canary covers both.
 | S29VS NOR (FMC), flash guard, PRF hardware lock | hardware |
 | Memory-mapped system resources (`MMAP_RESOURCES`) | hardware |
 | iCE40LP display (SPI6 TX DMA2 stream 5, BUSY on EXTI10, FPGA bitstream, MCO1 32 kHz) | hardware |
-| MAX14690 PMIC: charger, LDO2/LDO3, battery and Vsys via MON | hardware (battery shown in 1% steps, `BATTERY_EXACT_PERCENT`) |
+| MAX14690 PMIC: charger, LDO2/LDO3, battery via MON | hardware (battery shown in 1% steps, `BATTERY_EXACT_PERCENT`) |
 | Battery curves: stock snowy (Time) and bobby (Steel) | Time: hardware |
 | BMI160 accel (SPI1) | hardware (left-handed rotation) |
 | MAG3110 compass (I2C1, data ready PF14) | hardware (looks right; not calibrated against a reference) |

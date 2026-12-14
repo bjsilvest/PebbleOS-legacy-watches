@@ -40,8 +40,8 @@ void test_flash_guard__mfg_info(void) {
 
 void test_flash_guard__os_regions_writable(void) {
   cl_assert(!flash_guard_is_protected(
-      PART_FIRMWARE_SLOT_1_OFFSET,
-      (PART_FIRMWARE_SLOT_1_OFFSET + PART_FIRMWARE_SLOT_1_SIZE) - PART_FIRMWARE_SLOT_1_OFFSET));
+      PART_SCRATCH_OFFSET,
+      (PART_SCRATCH_OFFSET + PART_SCRATCH_SIZE) - PART_SCRATCH_OFFSET));
   cl_assert(!flash_guard_is_protected(
       PART_SYSTEM_RESOURCES_BANK_1_OFFSET,
       (PART_SYSTEM_RESOURCES_BANK_1_OFFSET + PART_SYSTEM_RESOURCES_BANK_1_SIZE) - PART_SYSTEM_RESOURCES_BANK_1_OFFSET));
@@ -55,7 +55,7 @@ void test_flash_guard__os_regions_writable(void) {
 
 void test_flash_guard__oversized_length(void) {
   // A length that would wrap 32 bits must still be seen as covering PRF.
-  cl_assert(flash_guard_is_protected(PART_FIRMWARE_SLOT_1_OFFSET, UINT32_MAX));
+  cl_assert(flash_guard_is_protected(PART_SCRATCH_OFFSET, UINT32_MAX));
   // Resources bank 1 runs right up to PRF; overflowing it must be caught.
   cl_assert(flash_guard_is_protected(
       PART_SYSTEM_RESOURCES_BANK_1_OFFSET,
