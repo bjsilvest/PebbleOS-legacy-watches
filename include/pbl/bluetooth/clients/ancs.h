@@ -188,6 +188,34 @@ struct pbl_bt_ancs_client {
   PBL_BT_GATTC_NOTIFY_LISTENER_DEFINE(_name, _name##_notify_rx)
 
 /**
+ * @brief Define a client without a buffer, to give it one with pbl_bt_ancs_client_set_buf().
+ *
+ * Until it has one, requests for attributes end with -ENOBUFS.
+ *
+ * @param _name Name of the struct pbl_bt_ancs_client.
+ */
+#define PBL_BT_ANCS_CLIENT_DEFINE_NO_BUF(_name)                                                   \
+  static struct pbl_bt_ancs_client _name;                                                         \
+  static bool _name##_notify_rx(uint16_t conn_handle, uint16_t attr_handle, struct os_mbuf *om) { \
+    return pbl_bt_ancs_client_notify_rx(&_name, conn_handle, attr_handle, om);                    \
+  }                                                                                               \
+  PBL_BT_GATTC_NOTIFY_LISTENER_DEFINE(_name, _name##_notify_rx)
+
+/**
+ * @brief Gather responses in another buffer, from the next request on.
+ *
+ * The client may read the buffer it had until its callbacks for the request that used it
+ * return, even after pbl_bt_ancs_client_stop().
+ *
+ * @param client Client.
+ * @param buf The buffer.
+ * @param buf_size Its size, as for PBL_BT_ANCS_CLIENT_DEFINE().
+ * @retval 0 Done.
+ * @retval -EBUSY A request is in progress.
+ */
+int pbl_bt_ancs_client_set_buf(struct pbl_bt_ancs_client *client, uint8_t *buf, uint16_t buf_size);
+
+/**
  * @brief Look for the service on a connection.
  *
  * @param client Client.

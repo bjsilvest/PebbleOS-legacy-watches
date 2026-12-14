@@ -193,6 +193,7 @@ void test_ancs_client__initialize(void) {
 
 void test_ancs_client__cleanup(void) {
   pbl_bt_ancs_client_stop(&s_client);
+  cl_assert_equal_i(pbl_bt_ancs_client_set_buf(&s_client, s_client_buf, sizeof(s_client_buf)), 0);
 }
 
 void test_ancs_client__start_and_stop(void) {
@@ -347,6 +348,30 @@ void test_ancs_client__response_too_long(void) {
   prv_data(rsp, sizeof(rsp));
   cl_assert_equal_i(s_num_results, 1);
   cl_assert_equal_i(s_status, -ENOBUFS);
+}
+
+void test_ancs_client__set_buf(void) {
+  static uint8_t buf[sizeof(s_notif_rsp)];
+
+  prv_get_notif_attrs();
+  cl_assert_equal_i(pbl_bt_ancs_client_set_buf(&s_client, buf, sizeof(buf)), -EBUSY);
+  pbl_bt_ancs_client_cancel(&s_client);
+
+  /* Without a buffer, no response fits. */
+  cl_assert_equal_i(pbl_bt_ancs_client_set_buf(&s_client, nullptr, 0), 0);
+  prv_get_notif_attrs();
+  prv_ack(0);
+  prv_data(s_notif_rsp, sizeof(s_notif_rsp));
+  cl_assert_equal_i(s_num_results, 1);
+  cl_assert_equal_i(s_status, -ENOBUFS);
+
+  s_num_results = 0;
+  cl_assert_equal_i(pbl_bt_ancs_client_set_buf(&s_client, buf, sizeof(buf)), 0);
+  prv_get_notif_attrs();
+  prv_ack(0);
+  prv_data(s_notif_rsp, sizeof(s_notif_rsp));
+  prv_assert_notif_rsp();
+  cl_assert_equal_m(buf, s_notif_rsp, sizeof(s_notif_rsp));
 }
 
 void test_ancs_client__response_to_something_else(void) {

@@ -319,6 +319,21 @@ void pbl_bt_ancs_client_stop(struct pbl_bt_ancs_client *client) {
   pbl_mutex_unlock(&s_lock);
 }
 
+int pbl_bt_ancs_client_set_buf(struct pbl_bt_ancs_client *client, uint8_t *buf, uint16_t buf_size) {
+  int rc = 0;
+
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+  if (client->request != REQUEST_NONE) {
+    rc = -EBUSY;
+  } else {
+    client->buf = buf;
+    client->buf_size = buf_size;
+  }
+  pbl_mutex_unlock(&s_lock);
+
+  return rc;
+}
+
 int pbl_bt_ancs_client_subscribe(struct pbl_bt_ancs_client *client, enum pbl_bt_ancs_source source,
                                  bool enable) {
   return pbl_bt_gattc_service_subscribe(&client->svc, source, enable);
