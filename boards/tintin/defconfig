@@ -76,6 +76,9 @@ CONFIG_NIMBLE_BLE_SM_SC_ONLY=n
 CONFIG_NIMBLE_BLE_SM_LEGACY=y
 CONFIG_NIMBLE_BLE_SM_MITM=n
 CONFIG_NIMBLE_BLE_SM_LVL=0
+# A phone subscribes to at most 4 characteristics here (Service Changed,
+# pairing status, battery level, reversed PPoGATT): 8 cover both bonds.
+CONFIG_NIMBLE_BLE_STORE_MAX_CCCDS=8
 
 CONFIG_I2C=y
 CONFIG_REGULATOR_GPIO=y
