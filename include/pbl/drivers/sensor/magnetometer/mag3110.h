@@ -5,6 +5,7 @@
 
 #include <pbl/drivers/gpio.h>
 #include <pbl/drivers/i2c.h>
+#include <pbl/drivers/regulator.h>
 #include <pbl/drivers/sensor/driver.h>
 
 /**
@@ -34,6 +35,8 @@ struct pbl_mag3110 {
   struct pbl_i2c_dev i2c;
   /** Data ready interrupt, active high, on an EXTI line. */
   struct pbl_gpio int_gpio;
+  /** Optional switched supply, on only while sampling. */
+  const struct pbl_regulator *supply;
 };
 
 /** @cond INTERNAL_HIDDEN */
@@ -50,7 +53,7 @@ extern const struct pbl_sensor_chan pbl_mag3110_chans[3];
  * @param _bus I2C bus.
  * @param _addr 7-bit I2C address.
  * @param _mount Mounting, from PBL_SENSOR_MOUNT_MATRIX().
- * @param ... Designated initializers of the remaining fields: @c int_gpio.
+ * @param ... Designated initializers of the remaining fields: @c int_gpio and @c supply.
  */
 #define PBL_SENSOR_MAG3110_DEFINE(sym, _bus, _addr, _mount, ...)                                 \
   PBL_SENSOR_STREAM_STATE_DEFINE(sym, 2, MAG3110_FRAME_SIZE);                                    \

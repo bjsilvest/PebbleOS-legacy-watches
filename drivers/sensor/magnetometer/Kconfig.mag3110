@@ -9,4 +9,4 @@ config SENSOR_MAG_MAG3110
     select I2C
     select KERNEL_SYS_WORKQ_HIGH
     help
-      Support for the NXP MAG3110 magnetometer on snowy and spalding.
+      Support for the NXP MAG3110 magnetometer on snowy, spalding and tintin.

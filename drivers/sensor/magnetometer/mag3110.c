@@ -2,8 +2,9 @@
 /* SPDX-FileCopyrightText: 2026 Brian Silvestri */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-//! NXP MAG3110 magnetometer on I2C (snowy), as the stock firmware drove it:
-//! raw mode with automatic sensor reset, 5 or 20 Hz, an interrupt per sample.
+//! NXP MAG3110 magnetometer on I2C (snowy, tintin), as the stock firmware
+//! drove it: raw mode with automatic sensor reset, 5 or 20 Hz, an interrupt
+//! per sample. An optional switched supply is on only while sampling.
 
 #include <errno.h>
 #include <stdbool.h>
@@ -13,6 +14,7 @@
 #include <pbl/board.h>
 #include <pbl/drivers/exti.h>
 #include <pbl/drivers/i2c.h>
+#include <pbl/drivers/regulator.h>
 #include <pbl/drivers/sensor/magnetometer/mag3110.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/kernel/time.h>
@@ -68,6 +70,21 @@ static int prv_write(uint8_t reg, uint8_t data) {
 
 static ExtiConfig prv_exti(void) {
   return pbl_exti_stm32_config(&s_dev->int_gpio);
+}
+
+//! Switch the optional supply, on only while sampling.
+static void prv_supply(bool on) {
+  if (s_dev->supply == nullptr) {
+    return;
+  }
+
+  if (on) {
+    (void)pbl_regulator_enable(s_dev->supply);
+    // Supply up and the chip out of its 1.7 ms power-on reset
+    pbl_sleep_ms(10);
+  } else {
+    (void)pbl_regulator_disable(s_dev->supply);
+  }
 }
 
 //! Standby: not sampling and no interrupts. Takes up to 1/ODR (200 ms at
@@ -157,7 +174,10 @@ static int prv_init(const struct pbl_sensor *sensor) {
 
   s_dev = PBL_CONTAINER_OF(sensor, const struct pbl_mag3110, sensor);
 
-  if (prv_read(WHO_AM_I_REG, 1, &whoami) != 0 || whoami != MAG3110_WHOAMI) {
+  prv_supply(true);
+  const int ret = prv_read(WHO_AM_I_REG, 1, &whoami);
+  prv_supply(false);
+  if (ret != 0 || whoami != MAG3110_WHOAMI) {
     PBL_LOG_WRN("MAG3110 whoami 0x%x, expecting 0x%x", whoami, MAG3110_WHOAMI);
     return -ENODEV;
   }
@@ -168,9 +188,33 @@ static int prv_init(const struct pbl_sensor *sensor) {
   return 0;
 }
 
+//! Move the chip from s_rate_hz to @p rate_hz.
+static int prv_apply_rate(uint8_t rate_hz) {
+  // The rate can only change in standby.
+  int ret = prv_enter_standby_mode();
+  if (ret != 0) {
+    return ret;
+  }
+
+  if (rate_hz == 0U) {
+    exti_disable(prv_exti());
+    return 0;
+  }
+
+  if (s_rate_hz == 0U) {
+    ret = prv_write(CTRL_REG2, CTRL_REG2_AUTO_RESET_RAW);
+    if (ret != 0) {
+      return ret;
+    }
+    exti_enable(prv_exti());
+  }
+
+  return prv_write(CTRL_REG1,
+                   ((rate_hz == 20U) ? CTRL_REG1_ODR_20HZ : CTRL_REG1_ODR_5HZ) | CTRL_REG1_ACTIVE);
+}
+
 static int prv_set_rate(int32_t *mhz) {
   uint8_t rate_hz = 0U;
-  int ret;
 
   if (*mhz < 0) {
     return -EINVAL;
@@ -183,28 +227,20 @@ static int prv_set_rate(int32_t *mhz) {
   if (rate_hz != s_rate_hz) {
     PBL_LOG_DBG("Setting sample rate to %u Hz", rate_hz);
 
-    // The rate can only change in standby.
-    ret = prv_enter_standby_mode();
+    if (s_rate_hz == 0U) {
+      prv_supply(true);
+    }
+    const int ret = prv_apply_rate(rate_hz);
     if (ret != 0) {
+      if (s_rate_hz == 0U) {
+        // Starting failed: back to stopped
+        exti_disable(prv_exti());
+        prv_supply(false);
+      }
       return ret;
     }
-
     if (rate_hz == 0U) {
-      exti_disable(prv_exti());
-    } else {
-      if (s_rate_hz == 0U) {
-        ret = prv_write(CTRL_REG2, CTRL_REG2_AUTO_RESET_RAW);
-        if (ret != 0) {
-          return ret;
-        }
-        exti_enable(prv_exti());
-      }
-
-      ret = prv_write(CTRL_REG1, ((rate_hz == 20U) ? CTRL_REG1_ODR_20HZ : CTRL_REG1_ODR_5HZ) |
-                                     CTRL_REG1_ACTIVE);
-      if (ret != 0) {
-        return ret;
-      }
+      prv_supply(false);
     }
 
     s_rate_hz = rate_hz;
