@@ -87,7 +87,10 @@ static const struct pbl_bt_ancs_attr_req s_app_attr_reqs[ANCS_APP_ATTR_COUNT] = 
    ANCS_APP_ID_MAX_LENGTH + ANCS_TITLE_MAX_LENGTH + ANCS_SUBTITLE_MAX_LENGTH +                \
    ANCS_MESSAGE_MAX_LENGTH + ANCS_DATE_LENGTH)
 
-PBL_BT_ANCS_CLIENT_DEFINE(s_client, RESPONSE_MAX_LENGTH);
+// The response buffer comes from the kernel heap once the service is found, so a phone without
+// it leaves the heap that room. It is kept: a callback may still read it after the client stops.
+PBL_BT_ANCS_CLIENT_DEFINE_NO_BUF(s_client);
+static uint8_t *s_response_buf;
 
 // The client calls back on the host task; the session runs on KernelMain.
 
@@ -820,8 +823,32 @@ static void prv_invalidate_all_references(void) {
   prv_put_ancs_disconnected_event();
 }
 
+static bool prv_response_buf_ready(void) {
+  if (s_response_buf != nullptr) {
+    return true;
+  }
+
+  uint8_t *buf = pbl_malloc(RESPONSE_MAX_LENGTH);
+  if (buf == nullptr) {
+    return false;
+  }
+  if (pbl_bt_ancs_client_set_buf(&s_client, buf, RESPONSE_MAX_LENGTH) != 0) {
+    pbl_free(buf);
+    return false;
+  }
+  s_response_buf = buf;
+
+  return true;
+}
+
 static void prv_handle_service_discovered(void) {
   PBL_LOG_DBG("In ANCS service discovery CB");
+
+  if (!prv_response_buf_ready()) {
+    PBL_LOG_ERR("No memory for ANCS responses, ignoring service");
+    prv_invalidate_all_references();
+    return;
+  }
 
   // Pause while re-subscribing, it will be resumed when re-subscribed:
   prv_ancs_is_alive_stop_timer();
