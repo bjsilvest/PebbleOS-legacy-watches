@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+config CHARGER_GPIO_ADC
+    bool "Charger GPIOs and ADC"
+    depends on SOC_STM32F4
+    select EXTI
+    select GPIO
+    select KERNEL_SYS_WORKQ_HIGH
+    help
+      Charger without a PMIC: USB power and charging status on GPIOs and
+      the battery voltage on the ADC (the original Pebble).

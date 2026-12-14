@@ -23,6 +23,7 @@ config CHARGER_HIGH_LOAD
       limit on pbl_charger_high_load_request().
 
 rsource "Kconfig.as3701b"
+rsource "Kconfig.gpio_adc"
 rsource "Kconfig.max14690"
 rsource "Kconfig.npm1300"
 rsource "Kconfig.sf32lb57"
