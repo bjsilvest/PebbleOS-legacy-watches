@@ -34,11 +34,20 @@ config PLATFORM_MAX_RESOURCES_SIZE_APPSTORE_2_X
     default 98304
 
 # RAM of an app and of its runtime, as for the 3.x apps of the platform.
+# Apps and the worker sit at the end of RAM, so a 25952 + 6820 app region
+# would start 4 bytes off the 32-byte alignment the MPU needs. A 6816 runtime
+# makes the region exactly 32 KiB, which the MPU covers with one region.
 
 config APP_RAM_4X_SEGMENT_SIZE
     default 25952
 
+config APP_RAM_2X_RUNTIME_SIZE
+    default 6816
+
+config APP_RAM_3X_RUNTIME_SIZE
+    default 6816
+
 config APP_RAM_4X_RUNTIME_SIZE
-    default 6820
+    default 6816
 
 endif # PLATFORM_APLITE

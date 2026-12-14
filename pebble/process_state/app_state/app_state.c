@@ -39,11 +39,10 @@ typedef struct {
   struct pbl_tm gmtime_tm;
   struct pbl_tm localtime_tm;
   char localtime_zone[PBL_TZ_LEN];
+  // The small members fill what would be padding: aplite's app runtime RAM is full.
+  int16_t initial_obstruction_origin_y;
 
   tinymt32_t rand_seed;
-
-  ProcessAppSDKType sdk_type;
-  int16_t initial_obstruction_origin_y;
 
   ClickManager click_manager;
 
@@ -74,6 +73,9 @@ typedef struct {
   void *user_data;
 
   LogState log_state;
+  ProcessAppSDKType sdk_type;
+  bool text_perimeter_debugging_enabled;
+  TimelineItemActionSource current_timeline_item_action_source;
 
   BatteryStateServiceState battery_state_service_state;
 #ifdef CONFIG_DARK_MODE
@@ -136,7 +138,9 @@ typedef struct {
   bool touch_nav_opted_in;
 #endif
 
+#ifdef CONFIG_MODDABLE_XS
   JsMemoryAPIContext *js_memory_api_context;
+#endif
 
 #ifdef CONFIG_SERVICE_APP_GLANCES
   //! Only set while app_glance_reload runs: the glance is too big to keep in every app.
@@ -144,10 +148,6 @@ typedef struct {
 #endif
 
   TextRenderState text_render_state;
-
-  bool text_perimeter_debugging_enabled;
-
-  TimelineItemActionSource current_timeline_item_action_source;
 
   GBitmap *legacy2_framebuffer;
 
@@ -629,6 +629,7 @@ void app_touch_nav_set_participating(bool enable) {
 }
 #endif
 
+#ifdef CONFIG_MODDABLE_XS
 JsMemoryAPIContext *app_state_get_js_memory_api_context(void) {
   return s_app_state_ptr->js_memory_api_context;
 }
@@ -636,6 +637,7 @@ JsMemoryAPIContext *app_state_get_js_memory_api_context(void) {
 void app_state_set_js_memory_api_context(JsMemoryAPIContext *context) {
   s_app_state_ptr->js_memory_api_context = context;
 }
+#endif
 
 ApplibInternalEventsInfo *app_state_get_applib_internal_events_info(void) {
   return &s_app_state_ptr->applib_internal_events_info;
