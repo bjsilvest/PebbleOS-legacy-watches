@@ -121,7 +121,28 @@ static void prv_sync_cb(void) {
 }
 
 static void prv_reset_cb(int reason) {
-  PBL_LOG_WRN("NimBLE host reset (reason: 0x%04x)", (uint16_t)reason);
+  static uint32_t s_resets;
+
+  /* A host that cannot resync resets hundreds of times a second: keep what led up to it. */
+  s_resets++;
+  if (s_resets <= 3U || (s_resets % 256U) == 0U) {
+    PBL_LOG_WRN("NimBLE host reset %" PRIu32 " (reason: 0x%04x)", s_resets, (uint16_t)reason);
+  }
+#ifdef CONFIG_BT_CONTROLLER_DIAGNOSTICS
+  pbl_bt_hci_uart_snapshot();
+  if (s_resets == 1U) {
+    char status[32];
+
+    pbl_bt_hci_uart_copy_status(status, sizeof(status));
+    PBL_LOG_WRN("First reset: %s, HCI %s", pbl_bt_hci_uart_reset_snapshot(), status);
+  }
+#endif
+#ifdef CONFIG_BT_CONTROLLER_DA1468X
+  /* The controller stopped answering HCI: restart it. */
+  if (reason == BLE_HS_ETIMEOUT_HCI) {
+    pbl_bt_hci_uart_controller_unresponsive();
+  }
+#endif
 #ifdef CONFIG_BT_HOST_RESET_PANIC
   // The core dump has the controller's state, and the reboot recovers it.
   pbl_panic("NimBLE host reset 0x%04x", (uint16_t)reason);
