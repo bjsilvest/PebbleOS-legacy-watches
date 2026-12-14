@@ -116,4 +116,13 @@ int pbl_bt_prf_store_wipe(void);
  */
 void pbl_bt_prf_store_init(void);
 
+#if defined(CONFIG_BT_PRF_STORE_IMPORT_STOCK) || defined(CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2)
+/**
+ * @brief Whether pbl_bt_prf_store_init() imported the stock firmware's pairing on this boot.
+ *
+ * Phones that paired with the stock firmware keep its attribute cache.
+ */
+bool pbl_bt_prf_store_imported_stock(void);
+#endif
+
 /** @} */

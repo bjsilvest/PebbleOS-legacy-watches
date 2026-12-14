@@ -312,6 +312,12 @@ static bool prv_fetch_field(uint8_t *field_out, size_t offset, size_t field_size
   prv_fetch_field((uint8_t *)&data, offsetof(SharedPRFData, name), sizeof(data))
 
 #if defined(CONFIG_BT_PRF_STORE_IMPORT_STOCK) || defined(CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2)
+static bool s_imported_stock;
+
+bool pbl_bt_prf_store_imported_stock(void) {
+  return s_imported_stock;
+}
+
 static bool prv_key_is_nil(const uint8_t key[PBL_BT_PRF_STORE_KEY_SIZE]) {
   static const uint8_t nil_key[PBL_BT_PRF_STORE_KEY_SIZE];
   return memcmp(key, nil_key, sizeof(nil_key)) == 0;
@@ -426,6 +432,7 @@ static void prv_import_stock(void) {
   PBL_LOG_INFO("Importing the stock shared PRF storage");
   prv_erase_region_and_save(stock);
   prv_set_stock_seen_crc(stock_crc);
+  s_imported_stock = true;
 
 done:
   pbl_free(stock);
@@ -533,6 +540,7 @@ static void prv_import_stock_v2(void) {
     name[sizeof(name) - 1] = '\0';
     (void)pbl_bt_prf_store_set_pairing(&peer, &our, name);
   }
+  s_imported_stock = true;
 
 done:
   pbl_free(stock);
