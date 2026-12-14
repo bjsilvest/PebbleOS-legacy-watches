@@ -10,7 +10,7 @@ if WATCHDOG
 
 config WATCHDOG_TIMEOUT_MS
     int "Timeout in milliseconds"
-    default 8000 if WATCHDOG_NRF5 || WATCHDOG_STM32
+    default 8000 if WATCHDOG_NRF5 || WATCHDOG_STM32F4
     default 30000
     help
       Time without a feed after which the hardware watchdog resets the

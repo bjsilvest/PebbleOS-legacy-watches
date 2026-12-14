@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+config RESET_CAUSE_STM32F4_RCC
+    bool "ST STM32F2/F4 RCC"
+    default y if SOC_STM32F4
+    select HAL_STM32
+    help
+      Support for the reset flags of the STM32F2 and STM32F4 RCC.

@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Brian Silvestri
 # SPDX-License-Identifier: Apache-2.0
 
-config WATCHDOG_STM32
+config WATCHDOG_STM32F4
     bool "ST STM32F2/F4 IWDG"
     default y if SOC_STM32F4
     select HAL_STM32
     help
-      Support for the STM32F4 independent watchdog. The stock silk
-      bootloader starts it with an ~8 s timeout; it cannot be stopped.
+      Support for the STM32F4 independent watchdog. The stock bootloader
+      starts it with an ~8 s timeout; it cannot be stopped.
