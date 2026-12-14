@@ -20,6 +20,9 @@
 #include <pebble/services/bluetooth/link.h>
 #include <pebble/services/bluetooth/local_id.h>
 #include <pebble/services/bluetooth/pairability.h>
+#ifdef CONFIG_BT_OWN_SERVICE_CHANGED
+#include <pebble/services/bluetooth/service_changed.h>
+#endif
 
 PBL_LOG_MODULE_DEFINE(service_bluetooth, CONFIG_SERVICE_BLUETOOTH_LOG_LEVEL);
 
@@ -63,6 +66,9 @@ static void prv_start(void) {
   }
 
   bt_link_init();
+#ifdef CONFIG_BT_OWN_SERVICE_CHANGED
+  bt_service_changed_init();
+#endif
   bt_advertising_init();
   bt_gateway_init();
   bt_local_id_handle_start();

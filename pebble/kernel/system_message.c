@@ -21,7 +21,7 @@
 #include <pebble/services/put_bytes/put_bytes.h>
 #include <system/reboot_reason.h>
 #ifdef CONFIG_BT_OWN_SERVICE_CHANGED
-#include <comm/ble/gatt_service_changed.h>
+#include <pebble/services/bluetooth/service_changed.h>
 #endif
 
 void system_message_send(SystemMessageType type) {
@@ -35,7 +35,7 @@ void system_message_send(SystemMessageType type) {
 static void prv_reset_kernel_bg_cb(void *unused) {
   PBL_LOG_ALWAYS("Rebooting to install firmware...");
 #ifdef CONFIG_BT_OWN_SERVICE_CHANGED
-  gatt_service_changed_note_update_layout();
+  bt_service_changed_note_layout();
 #endif
   RebootReason reason = {RebootReasonCode_SoftwareUpdate, 0};
   reboot_reason_set(&reason);

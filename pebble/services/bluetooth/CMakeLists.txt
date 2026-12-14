@@ -15,5 +15,6 @@ set(sources
 pbl_library()
 pbl_library_sources(${sources})
 pbl_library_sources_ifdef(CONFIG_BT_SERVICE_BAS battery_level.c)
+pbl_library_sources_ifdef(CONFIG_BT_OWN_SERVICE_CHANGED service_changed.c)
 pbl_library_sources_ifdef(CONFIG_SETTINGS bt_settings.c)
 pbl_library_sources_ifdef(CONFIG_SHELL shell.c)
