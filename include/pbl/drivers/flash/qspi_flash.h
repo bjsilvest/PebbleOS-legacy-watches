@@ -3,12 +3,11 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <pbl/drivers/flash/qspi_flash_definitions.h>
 #include <pbl/drivers/flash/qspi_flash_part_definitions.h>
-
-#include <system/status_codes.h>
 
 /**
  * @defgroup drivers_flash_qspi_flash QSPI flash
@@ -49,9 +48,9 @@ bool qspi_flash_check_whoami(QSPIFlash *dev);
  * @brief Check whether an erase has completed.
  *
  * @param dev Device.
- * @return Erase status, as flash_impl_get_erase_status().
+ * @return 0 if done, -EBUSY while erasing, -EAGAIN if suspended.
  */
-status_t qspi_flash_is_erase_complete(QSPIFlash *dev);
+int qspi_flash_is_erase_complete(QSPIFlash *dev);
 
 /**
  * @brief Start an erase.
@@ -59,18 +58,18 @@ status_t qspi_flash_is_erase_complete(QSPIFlash *dev);
  * @param dev Device.
  * @param addr Address of the sector or subsector.
  * @param is_subsector Erase a subsector instead of a sector.
- * @return S_SUCCESS or an error.
+ * @return 0 or -EIO.
  */
-status_t qspi_flash_erase_begin(QSPIFlash *dev, uint32_t addr, bool is_subsector);
+int qspi_flash_erase_begin(QSPIFlash *dev, uint32_t addr, bool is_subsector);
 
 /**
  * @brief Suspend an in-progress erase.
  *
  * @param dev Device.
  * @param addr Address of the erase.
- * @return As flash_impl_erase_suspend().
+ * @return 0, or 1 if no erase was running.
  */
-status_t qspi_flash_erase_suspend(QSPIFlash *dev, uint32_t addr);
+int qspi_flash_erase_suspend(QSPIFlash *dev, uint32_t addr);
 
 /**
  * @brief Resume a suspended erase.
@@ -105,9 +104,9 @@ int qspi_flash_write_page_begin(QSPIFlash *dev, const void *buffer, uint32_t add
  * @brief Poll the status of a page write.
  *
  * @param dev Device.
- * @return As flash_impl_get_write_status().
+ * @return 0 if done, -EBUSY while writing.
  */
-status_t qspi_flash_get_write_status(QSPIFlash *dev);
+int qspi_flash_get_write_status(QSPIFlash *dev);
 
 /**
  * @brief Enter or leave deep power-down.
@@ -123,9 +122,9 @@ void qspi_flash_set_lower_power_mode(QSPIFlash *dev, bool active);
  * @param dev Device.
  * @param addr Address within the sector or subsector.
  * @param is_subsector Check a subsector instead of a sector.
- * @return As flash_impl_blank_check_sector().
+ * @return True if the sector is erased.
  */
-status_t qspi_flash_blank_check(QSPIFlash *dev, uint32_t addr, bool is_subsector);
+bool qspi_flash_blank_check(QSPIFlash *dev, uint32_t addr, bool is_subsector);
 
 /**
  * @brief Enable write and erase protection.
@@ -134,9 +133,9 @@ status_t qspi_flash_blank_check(QSPIFlash *dev, uint32_t addr, bool is_subsector
  * @c read_protection_status against @c block_lock.protection_enabled_mask.
  *
  * @param dev Device.
- * @return S_SUCCESS, S_NO_ACTION_REQUIRED if unsupported, or an error.
+ * @return 1 if already enabled, -EPERM otherwise.
  */
-status_t qspi_flash_write_protection_enable(QSPIFlash *dev);
+int qspi_flash_write_protection_enable(QSPIFlash *dev);
 
 /**
  * @brief Check whether the flash's block-lock write protection mode is enabled.
@@ -155,22 +154,16 @@ bool qspi_flash_protection_is_enabled(QSPIFlash *dev);
  *
  * @param dev Device.
  * @param addr Sector address.
- * @return S_SUCCESS or an error.
+ * @return 0 or -EIO.
  */
-status_t qspi_flash_lock_sector(QSPIFlash *dev, uint32_t addr);
+int qspi_flash_lock_sector(QSPIFlash *dev, uint32_t addr);
 
 /**
  * @brief Unlock all sectors, with the @c block_unlock_all instruction.
  *
  * @param dev Device.
- * @return S_SUCCESS or an error.
+ * @return 0.
  */
-status_t qspi_flash_unlock_all(QSPIFlash *dev);
-
-
-
-
-
-
+int qspi_flash_unlock_all(QSPIFlash *dev);
 
 /** @} */

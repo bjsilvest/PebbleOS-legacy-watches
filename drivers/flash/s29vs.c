@@ -22,10 +22,9 @@
 #include <pbl/kernel/delay.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/logging/logging.h>
+#include <pbl/soc/stm32/regs.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
-
-#include <pbl/soc/stm32/regs.h>
 
 #define MHZ_TO_HZ(mhz) ((mhz) * 1000000U)
 
@@ -331,7 +330,7 @@ static uint16_t prv_get_num_wait_cycles(uint32_t flash_clock_freq) {
   uint32_t wait_cycle[] = {40000000, 54000000, 66000000, 80000000, 95000000, 104000000, 120000000};
   // find number wait states based on table
   uint32_t wait_state;
-  for (wait_state = 4; wait_state < (ARRAY_LENGTH(wait_cycle) + 4); wait_state++) {
+  for (wait_state = 4; wait_state < (PBL_ARRAY_SIZE(wait_cycle) + 4); wait_state++) {
     if (flash_clock_freq < wait_cycle[wait_state - 4]) {
       break;
     }
@@ -527,7 +526,7 @@ static int prv_write_page_begin(const void *vp_buffer, const FlashAddress start_
   // page is 64 bytes in size. Split up our transactions into pages and then
   // write one page.
   const uint32_t offset_in_page = start_addr % PAGE_SIZE_BYTES;
-  const uint32_t bytes_in_page = MIN(PAGE_SIZE_BYTES - offset_in_page, len);
+  const uint32_t bytes_in_page = PBL_MIN(PAGE_SIZE_BYTES - offset_in_page, len);
 
   // We're only allowed to write whole 16-bit words during a write operation.
   // Therefore we'll need to pad out our write if it's not perfectly aligned at
@@ -756,8 +755,7 @@ static int prv_op_read(const struct pbl_flash *flash, uint32_t addr, void *buf, 
   return 0;
 }
 
-static int prv_op_write(const struct pbl_flash *flash, uint32_t addr, const void *buf,
-                        size_t len) {
+static int prv_op_write(const struct pbl_flash *flash, uint32_t addr, const void *buf, size_t len) {
   (void)flash;
   const uint8_t *src = buf;
 
