@@ -31,7 +31,6 @@
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/kernel/fatal.h>
-#include <pbl/services/app_fetch_endpoint.h>
 #include <pbl/kernel/reboot.h>
 #include <pbl/kernel/work.h>
 #include <pbl/util/math.h>
@@ -52,6 +51,7 @@
 #include <mfg/mfg_info.h>
 #include <mfg/mfg_serials.h>
 #include <pebble/services/activity/activity.h>
+#include <pebble/services/app_fetch_endpoint.h>
 #include <pebble/services/blob_db/api.h>
 #include <pebble/services/bluetooth/local_id.h>
 #include <pebble/services/light.h>
@@ -64,17 +64,16 @@
 #include <shell/system_app_ids.auto.h>
 #include <syscall/syscall.h>
 #include <system/bootbits.h>
-#include <system/reboot_reason.h>
 #include <system/die.h>
+#include <system/reboot_reason.h>
 #include <system/version.h>
 
 #ifdef CONFIG_HRM_AS7000
 #include <pbl/drivers/hrm/as7000.h>
 #endif
 #ifdef CONFIG_HRM_AS7000_PRV_PROBE
-#include <pbl/services/hrm/hrm_manager.h>
-
 #include <applib/app.h>
+#include <pebble/services/hrm/hrm_manager.h>
 #endif
 
 enum {
@@ -374,12 +373,12 @@ static void prv_format_hrm_prv(SystemInformationData *info, AS7000Probe *probe) 
     strncpy(info->hrm_prv_string, "no sensor", sizeof(info->hrm_prv_string) - 1);
     return;
   }
-  sniprintf(info->hrm_prv_string, sizeof(info->hrm_prv_string),
-            "%s%ubpm q%u s%02x p%u %u-%u r%02x a%02x%s b%u n%lu m%02x v%u",
-            prv_hrv_requested() ? "HRV " : "", probe->bpm, probe->sqi, probe->status,
-            probe->ppg_samples, probe->ppg_min, probe->ppg_max, probe->requested, probe->running,
-            probe->prv_failed ? " F" : "", probe->boots, (unsigned long)probe->handshakes,
-            probe->max_2c, probe->advances);
+  snprintf(info->hrm_prv_string, sizeof(info->hrm_prv_string),
+           "%s%ubpm q%u s%02x p%u %u-%u r%02x a%02x%s b%u n%lu m%02x v%u",
+           prv_hrv_requested() ? "HRV " : "", probe->bpm, probe->sqi, probe->status,
+           probe->ppg_samples, probe->ppg_min, probe->ppg_max, probe->requested, probe->running,
+           probe->prv_failed ? " F" : "", probe->boots, (unsigned long)probe->handshakes,
+           probe->max_2c, probe->advances);
 }
 
 //! Ask for HRV like an app would, or stop asking. The Health service API is frozen for
@@ -477,9 +476,9 @@ static void prv_information_window_push(SettingsSystemData *data) {
   info->subtitle_text[SystemInformationItemBtHci] = info->bt_hci_string;
   strncpy(info->bt_pair_string, pbl_bt_advert_pairing_trace(), sizeof(info->bt_pair_string) - 1);
   info->subtitle_text[SystemInformationItemBtPair] = info->bt_pair_string;
-  sniprintf(info->bt_reset_string, sizeof(info->bt_reset_string), "%s c%lu b%u",
-            pbl_bt_hci_uart_reset_snapshot(), (unsigned long)pbl_bt_hci_uart_acl_clamped(),
-            (unsigned)pbl_bt_hci_uart_le_acl_len_reported());
+  snprintf(info->bt_reset_string, sizeof(info->bt_reset_string), "%s c%lu b%u",
+           pbl_bt_hci_uart_reset_snapshot(), (unsigned long)pbl_bt_hci_uart_acl_clamped(),
+           (unsigned)pbl_bt_hci_uart_le_acl_len_reported());
   info->subtitle_text[SystemInformationItemBtReset] = info->bt_reset_string;
   // The trace is too long for one row: oldest half first.
   const char *smp = pbl_bt_hci_uart_smp_trace();
@@ -494,8 +493,8 @@ static void prv_information_window_push(SettingsSystemData *data) {
   RebootReason reason;
   reboot_reason_copy_last(&reason);
   const uint32_t *words = (const uint32_t *)&reason;
-  sniprintf(info->last_reboot_string, sizeof(info->last_reboot_string), "%u %08lx %08lx",
-            (unsigned)reason.code, (unsigned long)words[1], (unsigned long)words[2]);
+  snprintf(info->last_reboot_string, sizeof(info->last_reboot_string), "%u %08lx %08lx",
+           (unsigned)reason.code, (unsigned long)words[1], (unsigned long)words[2]);
   info->subtitle_text[SystemInformationItemLastReboot] = info->last_reboot_string;
 #if defined(CONFIG_BT_CONTROLLER_DA1468X) || defined(CONFIG_BT_CC2564_SLEEP)
   pbl_bt_hci_uart_copy_rx_stats(info->bt_rx_string, sizeof(info->bt_rx_string));
@@ -517,13 +516,13 @@ static void prv_information_window_push(SettingsSystemData *data) {
   // Sensor application version, for comparing units
   AS7000InfoRecord hrm_info;
   if (as7000_get_version_info(HRM, &hrm_info)) {
-    sniprintf(info->hrm_string, sizeof(info->hrm_string), "%u.%u.%u HW %u p%u.%u",
-              hrm_info.sw_version_major >> 6, hrm_info.sw_version_major & 0x3f,
-              hrm_info.sw_version_minor, hrm_info.hw_revision, hrm_info.protocol_version_major,
-              hrm_info.protocol_version_minor);
+    snprintf(info->hrm_string, sizeof(info->hrm_string), "%u.%u.%u HW %u p%u.%u",
+             hrm_info.sw_version_major >> 6, hrm_info.sw_version_major & 0x3f,
+             hrm_info.sw_version_minor, hrm_info.hw_revision, hrm_info.protocol_version_major,
+             hrm_info.protocol_version_minor);
   } else if (hrm_info.protocol_version_major != 0 || hrm_info.application_id != 0) {
-    sniprintf(info->hrm_string, sizeof(info->hrm_string), "no app (p%u app %02x)",
-              hrm_info.protocol_version_major, hrm_info.application_id);
+    snprintf(info->hrm_string, sizeof(info->hrm_string), "no app (p%u app %02x)",
+             hrm_info.protocol_version_major, hrm_info.application_id);
   } else {
     strncpy(info->hrm_string, "none", sizeof(info->hrm_string) - 1);
   }
@@ -535,19 +534,19 @@ static void prv_information_window_push(SettingsSystemData *data) {
   // Newest first
   for (int row = 0; row < AS7000_PROBE_HISTORY; row++) {
     const AS7000ProbeSample *sample =
-        &probe.history[(probe.history_next + AS7000_PROBE_HISTORY - 1 - row) %
-                       AS7000_PROBE_HISTORY];
+        &probe
+             .history[(probe.history_next + AS7000_PROBE_HISTORY - 1 - row) % AS7000_PROBE_HISTORY];
     char *title = info->hrm_history_title[row];
     char *out = info->hrm_history_string[row];
-    sniprintf(title, 4, "%02x ", sample->reg12);
+    snprintf(title, 4, "%02x ", sample->reg12);
     for (int i = 0; i < AS7000_PROBE_BLOCK_LEN; i++) {
-      sniprintf(&title[3 + i * 2], 3, "%02x", sample->first[i]);
-      sniprintf(&out[i * 2], 3, "%02x", sample->second[i]);
+      snprintf(&title[3 + i * 2], 3, "%02x", sample->first[i]);
+      snprintf(&out[i * 2], 3, "%02x", sample->second[i]);
     }
     info->subtitle_text[SystemInformationItemHrmHistory + row] = out;
   }
-  sniprintf(info->hrm_changed_string, sizeof(info->hrm_changed_string), "%06lx",
-            (unsigned long)probe.changed);
+  snprintf(info->hrm_changed_string, sizeof(info->hrm_changed_string), "%06lx",
+           (unsigned long)probe.changed);
   info->subtitle_text[SystemInformationItemHrmPrv] = info->hrm_prv_string;
   info->subtitle_text[SystemInformationItemHrmChanged] = info->hrm_changed_string;
 #endif
