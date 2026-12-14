@@ -12,7 +12,6 @@
 
 #ifdef CONFIG_SOC_STM32F4
 #include <pbl/kernel/compiler.h>
-
 #include <pbl/soc/stm32/regs.h>
 #endif
 
@@ -163,7 +162,8 @@ uint32_t boot_version_read(void) {
   return RTC_ReadBackupRegister(BOOTLOADER_VERSION_REGISTER);
 }
 
-#if defined(CONFIG_SOC_STM32F4) && !defined(CONFIG_PMIC)
+#if defined(CONFIG_SOC_STM32F4) && !defined(CONFIG_CHARGER_AS3701B) && \
+    !defined(CONFIG_CHARGER_MAX14690)
 // Without a PMIC to cut power, the stock bootloader puts the MCU in standby
 // when it finds this bit after the reset that follows.
 static void prv_power_off(enum pbl_sys_off_mode mode, void *user_data) {

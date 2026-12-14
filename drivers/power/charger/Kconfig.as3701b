@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Brian Silvestri
+# SPDX-License-Identifier: Apache-2.0
+
+config CHARGER_AS3701B
+    bool "ams AS3701B"
+    depends on SOC_STM32F4
+    select EXTI
+    select GPIO
+    select I2C
+    select KERNEL_SYS_WORKQ_HIGH
+    help
+      Support for the ams AS3701B PMIC on silk: charger, rails, display
+      VCOM clock and battery voltage measurement. Charger settings are
+      the stock firmware's.
