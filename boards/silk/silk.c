@@ -1,26 +1,24 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <pbl/board.h>
+#include <pbl/board/partitions.h>
 #include <pbl/drivers/als/stm32_adc.h>
+#include <pbl/drivers/audio/stm32/dfsdm_definitions.h>
 #include <pbl/drivers/backlight/pwm.h>
 #include <pbl/drivers/display/sharp_ls013b7dh01_stm32.h>
 #include <pbl/drivers/dma/stm32.h>
 #include <pbl/drivers/flash/mx25u.h>
 #include <pbl/drivers/i2c/stm32f4.h>
-#include <pbl/drivers/imu/bma255/bma255.h>
 #include <pbl/drivers/input/stm32_keys.h>
-#include <pbl/drivers/audio/stm32/dfsdm_definitions.h>
-#include <pbl/drivers/pmic/as3701b.h>
+#include <pbl/drivers/power/charger/as3701b.h>
 #include <pbl/drivers/pwm/stm32.h>
 #include <pbl/drivers/regulator/gpio.h>
-#include <pbl/drivers/temp/stm32.h>
+#include <pbl/drivers/sensor/accel/bma255.h>
 #include <pbl/drivers/uart/stm32f4.h>
 #include <pbl/drivers/vibe/pwm.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/util/size.h>
-
-#include <pbl/board.h>
-#include <pbl/board/partitions.h>
 
 // Debug UART
 ///////////////////////////////////////////////////////////////////////////////
@@ -36,7 +34,7 @@ static UARTDevice DBG_UART_DEVICE = {
   .af = GPIO_AF_USART1,
   .irqn = PBL_IRQN(USART1),
 };
-PBL_IRQ_CONNECT(USART1, 13, uart_irq_handler, &DBG_UART_DEVICE, 0);
+PBL_IRQ_CONNECT(USART1, 12, uart_irq_handler, &DBG_UART_DEVICE, 0);
 PBL_UART_STM32F4_DEFINE(s_dbg_uart, "usart1", 115200, &DBG_UART_DEVICE);
 
 #ifdef CONFIG_NIMBLE_HCI_UART_STM32
@@ -55,7 +53,7 @@ static const struct pbl_dma_stm32_stream BT_HCI_RX_DMA = {
   .it_tc = DMA_IT_TCIF1,
   .irqn = PBL_IRQN(DMA2_Stream1),
 };
-PBL_IRQ_CONNECT(DMA2_Stream1, 12, pbl_dma_stm32_irq_handler, &BT_HCI_RX_DMA, 0);
+PBL_IRQ_CONNECT(DMA2_Stream1, 11, pbl_dma_stm32_irq_handler, &BT_HCI_RX_DMA, 0);
 
 static UARTDeviceState s_bt_hci_rx_uart_state;
 static UARTDevice BT_HCI_RX_UART_DEVICE = {
@@ -69,7 +67,7 @@ static UARTDevice BT_HCI_RX_UART_DEVICE = {
   .rx_dma = &BT_HCI_RX_DMA,
 };
 UARTDevice *const BT_HCI_USART = &BT_HCI_RX_UART_DEVICE;
-PBL_IRQ_CONNECT(USART6, 12, uart_irq_handler, BT_HCI_USART, 0);
+PBL_IRQ_CONNECT(USART6, 11, uart_irq_handler, BT_HCI_USART, 0);
 
 static UARTDeviceState s_bt_hci_tx_uart_state;
 static UARTDevice BT_HCI_TX_UART_DEVICE = {
@@ -81,19 +79,22 @@ static UARTDevice BT_HCI_TX_UART_DEVICE = {
   .irqn = PBL_IRQN(USART2),
 };
 UARTDevice *const BT_HCI_TX_UART = &BT_HCI_TX_UART_DEVICE;
-PBL_IRQ_CONNECT(USART2, 12, uart_irq_handler, BT_HCI_TX_UART, 0);
+PBL_IRQ_CONNECT(USART2, 11, uart_irq_handler, BT_HCI_TX_UART, 0);
 #endif
 
 // Buttons: active high; Back has an external pull-down, the others use the internal one
 ///////////////////////////////////////////////////////////////////////////////
 
-PBL_STM32_KEYS_DEFINE(
-    BUTTONS, "buttons",
-    PBL_GPIO_KEYS_KEY("Back", PBL_GPIO(STM32_GPIOC, 13, 0), PBL_INPUT_KEY_BACK, 40),
-    PBL_GPIO_KEYS_KEY("Up", PBL_GPIO(STM32_GPIOD, 2, PBL_GPIO_PULL_DOWN), PBL_INPUT_KEY_UP, 40),
-    PBL_GPIO_KEYS_KEY("Select", PBL_GPIO(STM32_GPIOH, 0, PBL_GPIO_PULL_DOWN), PBL_INPUT_KEY_SELECT,
-                      40),
-    PBL_GPIO_KEYS_KEY("Down", PBL_GPIO(STM32_GPIOH, 1, PBL_GPIO_PULL_DOWN), PBL_INPUT_KEY_DOWN, 40));
+PBL_STM32_KEYS_DEFINE(BUTTONS, "buttons",
+                      PBL_INPUT_GPIO_KEYS_KEY("Back", PBL_GPIO(STM32_GPIOC, 13, 0),
+                                              PBL_INPUT_KEY_BACK, 40, false),
+                      PBL_INPUT_GPIO_KEYS_KEY("Up", PBL_GPIO(STM32_GPIOD, 2, PBL_GPIO_PULL_DOWN),
+                                              PBL_INPUT_KEY_UP, 40, false),
+                      PBL_INPUT_GPIO_KEYS_KEY("Select",
+                                              PBL_GPIO(STM32_GPIOH, 0, PBL_GPIO_PULL_DOWN),
+                                              PBL_INPUT_KEY_SELECT, 40, false),
+                      PBL_INPUT_GPIO_KEYS_KEY("Down", PBL_GPIO(STM32_GPIOH, 1, PBL_GPIO_PULL_DOWN),
+                                              PBL_INPUT_KEY_DOWN, 40, false));
 
 // Display: Sharp LS013B7DH01 on SPI2, see BOARD_CONFIG_DISPLAY
 ///////////////////////////////////////////////////////////////////////////////
@@ -136,12 +137,11 @@ PBL_FLASH_MX25U_DEFINE(s_flash, "flash", &QSPI_FLASH_DEVICE);
 // I2C3: PMIC (and HRM on Pebble 2 HR)
 ///////////////////////////////////////////////////////////////////////////////
 
-PBL_I2C_STM32F4_DEFINE(s_i2c3, "i2c3", I2C3, RCC_APB1Periph_I2C3, 400000, PBL_GPIO(STM32_GPIOA, 8, 0),
-                     GPIO_AF_I2C3, PBL_GPIO(STM32_GPIOB, 8, 0), GPIO_AF9_I2C3, nullptr);
-PBL_IRQ_CONNECT(I2C3_EV, 12, pbl_i2c_stm32f4_ev_irq_handler, &s_i2c3, 0);
-PBL_IRQ_CONNECT(I2C3_ER, 12, pbl_i2c_stm32f4_er_irq_handler, &s_i2c3, 0);
-
-static const struct pbl_i2c_dev I2C_SLAVE_AS3701B = PBL_I2C_DEV(&s_i2c3.bus, 0x40);
+PBL_I2C_STM32F4_DEFINE(s_i2c3, "i2c3", I2C3, RCC_APB1Periph_I2C3, 400000,
+                       PBL_GPIO(STM32_GPIOA, 8, 0), GPIO_AF_I2C3, PBL_GPIO(STM32_GPIOB, 8, 0),
+                       GPIO_AF9_I2C3);
+PBL_IRQ_CONNECT(I2C3_EV, 11, pbl_i2c_stm32f4_ev_irq_handler, &s_i2c3, 0);
+PBL_IRQ_CONNECT(I2C3_ER, 11, pbl_i2c_stm32f4_er_irq_handler, &s_i2c3, 0);
 
 // LED boost, shared by the backlight and the HRM LEDs
 ///////////////////////////////////////////////////////////////////////////////
@@ -154,9 +154,8 @@ PBL_GPIO_REGULATOR_DEFINE(BOARD_LED_BOOST, "led_boost", STM32_GPIOB, 13, 0, fals
 PBL_PWM_STM32_DEFINE(s_tim3, "tim3", TIM3, RCC_APB1Periph_TIM3, false, GPIO_AF_TIM3,
                      PBL_GPIO(STM32_GPIOC, 6, 0));
 
-PBL_BACKLIGHT_PWM_DEFINE(s_backlight, "backlight", {},
-                         PBL_PWM(&s_tim3.ctrl, 0, PBL_PWM_HZ(256), 0), .supply = &BOARD_LED_BOOST.reg,
-                         .max_duty_cycle_percent = 67);
+PBL_BACKLIGHT_PWM_DEFINE(s_backlight, "backlight", {}, PBL_PWM(&s_tim3.ctrl, 0, PBL_PWM_HZ(256), 0),
+                         .supply = &BOARD_LED_BOOST.reg, .max_duty_cycle_percent = 67);
 
 // Vibe: DRV2603 driven by TIM14 CH1
 ///////////////////////////////////////////////////////////////////////////////
@@ -185,17 +184,20 @@ static const struct pbl_als_lux_point s_als_lux_table[] = {
 
 static const struct pbl_als_scale s_als_scale = {
   .table = s_als_lux_table,
-  .table_len = ARRAY_LENGTH(s_als_lux_table),
+  .table_len = PBL_ARRAY_SIZE(s_als_lux_table),
 };
 
 PBL_ALS_STM32_ADC_DEFINE(s_als, &s_als_scale, .enable = PBL_GPIO(STM32_GPIOC, 0, 0),
                          .channel = ADC_Channel_13, .pin = PBL_GPIO(STM32_GPIOC, 3, 0),
                          .always_on = true);
 
-// Accelerometer: BMA255 on SPI, see BOARD_CONFIG_ACCEL
+// Accelerometer: BMA255 on SPI3, INT1 on PA6 and INT2 on PA3
 ///////////////////////////////////////////////////////////////////////////////
 
-PBL_BMA255_DEFINE(s_bma255);
+// Slope threshold tuned for 125 Hz
+PBL_SENSOR_BMA255_DEFINE(s_bma255, PBL_SENSOR_MOUNT_MATRIX(-1, 0, 0, 0, -1, 0, 0, 0, -1),
+                         .int1 = PBL_GPIO(STM32_GPIOA, 6, 0), .int2 = PBL_GPIO(STM32_GPIOA, 3, 0),
+                         .shake_threshold = 64);
 
 #ifdef CONFIG_HRM
 // HRM: AS7000 (Pebble 2 HR only, probed at boot)
@@ -219,12 +221,11 @@ HRMDevice *const HRM = &HRM_DEVICE;
 // PMIC
 ///////////////////////////////////////////////////////////////////////////////
 
-PBL_AS3701B_DEFINE(s_as3701b, &s_i2c3.bus, &I2C_SLAVE_AS3701B,
-                   .int_gpio = PBL_GPIO(STM32_GPIOC, 7, 0), .vbat_adc_channel = ADC_Channel_5,
-                   .vbat_adc_pin = PBL_GPIO(STM32_GPIOA, 5, 0),
-                   // Battery divider: R13 47k over R15 30.1k
-                   .vbat_scale_numerator = 771, .vbat_scale_denominator = 301);
-const struct pbl_as3701b *const AS3701B = &s_as3701b;
+PBL_CHARGER_AS3701B_DEFINE(s_as3701b, &s_i2c3.bus, 0x40, .int_gpio = PBL_GPIO(STM32_GPIOC, 7, 0),
+                           .vbat_adc_channel = ADC_Channel_5,
+                           .vbat_adc_pin = PBL_GPIO(STM32_GPIOA, 5, 0),
+                           // Battery divider: R13 47k over R15 30.1k
+                           .vbat_scale_numerator = 771, .vbat_scale_denominator = 301);
 
 // Microphone
 ///////////////////////////////////////////////////////////////////////////////
@@ -239,7 +240,7 @@ static const struct pbl_dma_stm32_stream DFSDM_DMA = {
   .it_tc = DMA_IT_TCIF6,
   .irqn = PBL_IRQN(DMA2_Stream6),
 };
-PBL_IRQ_CONNECT(DMA2_Stream6, 13, pbl_dma_stm32_irq_handler, &DFSDM_DMA, 0);
+PBL_IRQ_CONNECT(DMA2_Stream6, 12, pbl_dma_stm32_irq_handler, &DFSDM_DMA, 0);
 
 PBL_AUDIO_STM32_DFSDM_DEFINE(s_dfsdm, "dfsdm1", .filter = (DFSDM_TypeDef *)DFSDM1_Filter0_BASE,
                              .channel = DFSDM1_Channel2, .regular_channel = DFSDM_RegularChannel2,

@@ -8,40 +8,10 @@
 // (spalding), electrically the same but for the round display and the few
 // values below. Pins from the stock board_snowy.c/.h and board_spalding_evt.c/.h.
 
-#include <pbl/services/imu/units.h>
-
 #include "../board_stm32.h"
 
 #define BT_VENDOR_ID   0x0154
 #define BT_VENDOR_NAME "Pebble Technology"
-
-static const BoardConfigAccel BOARD_CONFIG_ACCEL = {
-  .accel_config =
-      {
-#ifdef CONFIG_BOARD_SPALDING
-        .axes_offsets[AXIS_X] = 0,
-        .axes_offsets[AXIS_Y] = 1,
-        .axes_offsets[AXIS_Z] = 2,
-        .axes_inverts[AXIS_X] = false,
-        .axes_inverts[AXIS_Y] = true,
-        .axes_inverts[AXIS_Z] = false,
-#else
-        .axes_offsets[AXIS_X] = 1,
-        .axes_offsets[AXIS_Y] = 0,
-        .axes_offsets[AXIS_Z] = 2,
-        .axes_inverts[AXIS_X] = false,
-        .axes_inverts[AXIS_Y] = false,
-        .axes_inverts[AXIS_Z] = false,
-#endif
-        .shake_thresholds[AccelThresholdHigh] = 0x64,
-        .shake_thresholds[AccelThresholdLow] = 0xf,
-        .double_tap_threshold = 12500,
-      },
-  .accel_int_gpios = {
-    PBL_GPIO(STM32_GPIOG, 5, 0),
-    PBL_GPIO(STM32_GPIOG, 6, 0),
-  },
-};
 
 extern const struct pbl_dma_stm32_stream ICE40LP_TX_DMA;
 
@@ -70,7 +40,6 @@ static const BoardConfigIce40Display BOARD_CONFIG_DISPLAY = {
 // MCO1 on PA8 outputs the LSE, the 32 kHz clock of the FPGA and the CC2564.
 static const struct pbl_gpio BOARD_MCO1 = PBL_GPIO(STM32_GPIOA, 8, 0);
 
-
 #ifdef CONFIG_NIMBLE_HCI_UART_STM32
 // CC2564B HCI: USART1 with hardware flow control.
 extern UARTDevice *const BT_HCI_USART;
@@ -83,4 +52,3 @@ static const struct pbl_gpio BOARD_BT_CTS = PBL_GPIO(STM32_GPIOA, 11, PBL_GPIO_A
 // Our RTS, normally driven by the UART; held high while the controller sleeps.
 static const struct pbl_gpio BOARD_BT_HOST_RTS = PBL_GPIO(STM32_GPIOA, 12, 0);
 #endif
-
