@@ -24,20 +24,14 @@ config FW_VERSION_SUFFIX
 config BATTERY_EXACT_PERCENT
     default y
 
-# Apps and the worker sit at the end of RAM, so the 25952 + 6820 aplite app
-# region would start 4 bytes off the 32-byte alignment the MPU needs. Nothing
-# reads the runtime part separately; 6816 makes the region exactly 32 KiB.
-config APP_RAM_APLITE_RUNTIME_SIZE
-    default 6816
-
 # Like the stock firmware, use the CC2564's factory (public, TI) address, so
 # the watch keeps its stock name and address. Fall back to one derived from
 # the serial number if the chip reports none.
-choice BT_ID_ADDR_SOURCE
-    default BT_ID_ADDR_SERIAL
+choice NIMBLE_ID_ADDR_SOURCE
+    default NIMBLE_ID_ADDR_SERIAL
 endchoice
 
-config BT_ID_ADDR_PREFER_PUBLIC
+config NIMBLE_ID_ADDR_PREFER_PUBLIC
     default y
 
 # As on snowy: four event buffers run out under notification traffic.
@@ -52,7 +46,7 @@ config BT_CC2564_SLEEP
 # The recovery firmware is the stock one, with its own (v2) shared PRF
 # storage at 0x100000. Import its keys and pairing so phones see one watch,
 # already paired, in either firmware.
-config SERVICE_SHARED_PRF_STORAGE_IMPORT_STOCK_V2
+config BT_PRF_STORE_IMPORT_STOCK_V2
     default y
 
 # Raw ADC levels: the phototransistor has no lux calibration.

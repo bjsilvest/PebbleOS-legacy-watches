@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Brian Silvestri
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+
+/dts-v1/;
+
+#include "st/stm32f205.dtsi"
+
+/ {
+	model = "Pebble";
+	compatible = "pebble,tintin", "st,stm32f205";
+};

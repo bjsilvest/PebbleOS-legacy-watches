@@ -12,12 +12,13 @@
 #include <pbl/board.h>
 #include <pbl/drivers/display/sharp_ls013b7dh01_stm32.h>
 #include <pbl/drivers/flash/n25q.h>
-#include <pbl/drivers/i2c/stm32.h>
-#include <pbl/drivers/imu/lis3dh/lis3dh.h>
-#include <pbl/drivers/imu/mag3110/mag3110.h>
+#include <pbl/drivers/i2c/stm32f4.h>
 #include <pbl/drivers/input/stm32_keys.h>
+#include <pbl/drivers/power/charger/gpio_adc.h>
 #include <pbl/drivers/regulator/gpio.h>
-#include <pbl/drivers/uart/stm32.h>
+#include <pbl/drivers/sensor/accel/lis3dh.h>
+#include <pbl/drivers/sensor/magnetometer/mag3110.h>
+#include <pbl/drivers/uart/stm32f4.h>
 #include <pbl/drivers/vibe/gpio.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/util/units.h>
@@ -26,14 +27,15 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 PBL_STM32_KEYS_DEFINE(BUTTONS, "buttons",
-                      PBL_GPIO_KEYS_KEY("Back", PBL_GPIO(STM32_GPIOC, 3, PBL_GPIO_ACTIVE_LOW),
-                                        PBL_INPUT_KEY_BACK, 40),
-                      PBL_GPIO_KEYS_KEY("Up", PBL_GPIO(STM32_GPIOA, 2, PBL_GPIO_ACTIVE_LOW),
-                                        PBL_INPUT_KEY_UP, 40),
-                      PBL_GPIO_KEYS_KEY("Select", PBL_GPIO(STM32_GPIOC, 6, PBL_GPIO_ACTIVE_LOW),
-                                        PBL_INPUT_KEY_SELECT, 40),
-                      PBL_GPIO_KEYS_KEY("Down", PBL_GPIO(STM32_GPIOA, 1, PBL_GPIO_ACTIVE_LOW),
-                                        PBL_INPUT_KEY_DOWN, 40));
+                      PBL_INPUT_GPIO_KEYS_KEY("Back", PBL_GPIO(STM32_GPIOC, 3, PBL_GPIO_ACTIVE_LOW),
+                                              PBL_INPUT_KEY_BACK, 40, false),
+                      PBL_INPUT_GPIO_KEYS_KEY("Up", PBL_GPIO(STM32_GPIOA, 2, PBL_GPIO_ACTIVE_LOW),
+                                              PBL_INPUT_KEY_UP, 40, false),
+                      PBL_INPUT_GPIO_KEYS_KEY("Select",
+                                              PBL_GPIO(STM32_GPIOC, 6, PBL_GPIO_ACTIVE_LOW),
+                                              PBL_INPUT_KEY_SELECT, 40, false),
+                      PBL_INPUT_GPIO_KEYS_KEY("Down", PBL_GPIO(STM32_GPIOA, 1, PBL_GPIO_ACTIVE_LOW),
+                                              PBL_INPUT_KEY_DOWN, 40, false));
 
 // Display: Sharp LS013B7DH01 on SPI2, see BOARD_CONFIG_DISPLAY
 ///////////////////////////////////////////////////////////////////////////////
@@ -69,9 +71,9 @@ static UARTDevice DBG_UART_DEVICE = {
   .irqn = PBL_IRQN(USART3),
 };
 PBL_IRQ_CONNECT(USART3, 13, uart_irq_handler, &DBG_UART_DEVICE, 0);
-PBL_UART_STM32_DEFINE(s_dbg_uart, "usart3", 115200, &DBG_UART_DEVICE);
+PBL_UART_STM32F4_DEFINE(s_dbg_uart, "usart3", 115200, &DBG_UART_DEVICE);
 
-#ifdef CONFIG_BT_HCI_UART_STM32
+#ifdef CONFIG_NIMBLE_HCI_UART_STM32
 // Bluetooth HCI
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -97,16 +99,18 @@ PBL_IRQ_CONNECT(USART1, 12, uart_irq_handler, BT_HCI_USART, 0);
 // I2C1: accelerometer (and on v2_0 the backlight's LED controller)
 ///////////////////////////////////////////////////////////////////////////////
 
-PBL_I2C_STM32_DEFINE(s_i2c1, "i2c1", I2C1, RCC_APB1Periph_I2C1, 400000, PBL_GPIO(STM32_GPIOB, 8, 0),
-                     GPIO_AF_I2C1, PBL_GPIO(STM32_GPIOB, 7, 0), GPIO_AF_I2C1, nullptr);
-PBL_IRQ_CONNECT(I2C1_EV, 12, pbl_i2c_stm32_ev_irq_handler, &s_i2c1, 0);
-PBL_IRQ_CONNECT(I2C1_ER, 12, pbl_i2c_stm32_er_irq_handler, &s_i2c1, 0);
+PBL_I2C_STM32F4_DEFINE(s_i2c1, "i2c1", I2C1, RCC_APB1Periph_I2C1, 400000,
+                       PBL_GPIO(STM32_GPIOB, 8, 0), GPIO_AF_I2C1, PBL_GPIO(STM32_GPIOB, 7, 0),
+                       GPIO_AF_I2C1);
+PBL_IRQ_CONNECT(I2C1_EV, 12, pbl_i2c_stm32f4_ev_irq_handler, &s_i2c1, 0);
+PBL_IRQ_CONNECT(I2C1_ER, 12, pbl_i2c_stm32f4_er_irq_handler, &s_i2c1, 0);
 
-static const struct pbl_i2c_dev I2C_SLAVE_LIS3DH = PBL_I2C_DEV(&s_i2c1.bus, 0x19);
-const struct pbl_i2c_dev *const I2C_LIS3DH = &I2C_SLAVE_LIS3DH;
-
-// Accelerometer: LIS3DH, see BOARD_CONFIG_ACCEL
-PBL_LIS3DH_DEFINE(s_lis3dh, &s_i2c1.bus);
+// Accelerometer: LIS3DH, data on PC8, clicks (the stock shake) on PC9, at the
+// stock shake threshold
+PBL_SENSOR_LIS3DH_DEFINE(s_lis3dh, &s_i2c1.bus, 0x19,
+                         PBL_SENSOR_MOUNT_MATRIX(0, -1, 0, 1, 0, 0, 0, 0, -1),
+                         .int1 = PBL_GPIO(STM32_GPIOC, 8, 0), .int2 = PBL_GPIO(STM32_GPIOC, 9, 0),
+                         .shake_threshold = 0x7f);
 
 #ifdef CONFIG_BACKLIGHT_IS31FL3196
 // Backlight and status LED: IS31FL3196, shutdown line on PB5 (active = running)
@@ -127,16 +131,17 @@ PBL_BACKLIGHT_PWM_DEFINE(s_backlight, "backlight", {},
 
 PBL_GPIO_REGULATOR_DEFINE(BOARD_RAIL_2V5, "rail_2v5", STM32_GPIOH, 0, 0, false);
 
-PBL_I2C_STM32_DEFINE(s_i2c2, "i2c2", I2C2, RCC_APB1Periph_I2C2, 400000,
-                     PBL_GPIO(STM32_GPIOB, 10, 0), GPIO_AF_I2C2, PBL_GPIO(STM32_GPIOB, 11, 0),
-                     GPIO_AF_I2C2, nullptr);
-PBL_IRQ_CONNECT(I2C2_EV, 12, pbl_i2c_stm32_ev_irq_handler, &s_i2c2, 0);
-PBL_IRQ_CONNECT(I2C2_ER, 12, pbl_i2c_stm32_er_irq_handler, &s_i2c2, 0);
+PBL_I2C_STM32F4_DEFINE(s_i2c2, "i2c2", I2C2, RCC_APB1Periph_I2C2, 400000,
+                       PBL_GPIO(STM32_GPIOB, 10, 0), GPIO_AF_I2C2, PBL_GPIO(STM32_GPIOB, 11, 0),
+                       GPIO_AF_I2C2);
+PBL_IRQ_CONNECT(I2C2_EV, 12, pbl_i2c_stm32f4_ev_irq_handler, &s_i2c2, 0);
+PBL_IRQ_CONNECT(I2C2_ER, 12, pbl_i2c_stm32f4_er_irq_handler, &s_i2c2, 0);
 
 // Compass: MAG3110, data ready active high on PC4; the 2.5 V rail also feeds
 // the unused Apple MFi chip and is on only while the compass is in use.
-PBL_MAG3110_DEFINE(s_mag3110, &s_i2c2.bus, 0x0e, .int_gpio = PBL_GPIO(STM32_GPIOC, 4, 0),
-                   .supply = &BOARD_RAIL_2V5.reg, .axis_map = {1, 0, 2}, .axis_dir = {1, -1, -1});
+PBL_SENSOR_MAG3110_DEFINE(s_mag3110, &s_i2c2.bus, 0x0e,
+                          PBL_SENSOR_MOUNT_MATRIX(0, 1, 0, -1, 0, 0, 0, 0, -1),
+                          .int_gpio = PBL_GPIO(STM32_GPIOC, 4, 0), .supply = &BOARD_RAIL_2V5.reg);
 
 // Vibe: switched, no strength control
 #ifdef CONFIG_BOARD_TINTIN_BB2
@@ -149,6 +154,22 @@ PBL_VIBE_GPIO_DEFINE(s_vibe, PBL_GPIO(STM32_GPIOB, 0, 0));
 // levels, no lux calibration
 PBL_ALS_STM32_ADC_DEFINE(s_als, nullptr, .enable = PBL_GPIO(STM32_GPIOD, 2, 0),
                          .channel = ADC_Channel_12, .pin = PBL_GPIO(STM32_GPIOC, 2, 0));
+
+// Charger: no PMIC. USB power and charging status on GPIOs (ev2_4 has no
+// charger controls), the battery through 750k over 470k on ADC channel 10,
+// with the stock driver's allowance for leakage.
+PBL_CHARGER_GPIO_ADC_DEFINE(
+    s_charger,
+#ifndef CONFIG_BOARD_TINTIN_EV2_4
+    .vusb_stat = PBL_GPIO(STM32_GPIOC, 13, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_PULL_UP),
+    .chg_fast = PBL_GPIO(STM32_GPIOB, 6, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_OPEN_DRAIN),
+    .chg_en = PBL_GPIO(STM32_GPIOB, 9, PBL_GPIO_OPEN_DRAIN),
+#else
+    .vusb_stat = PBL_GPIO(STM32_GPIOC, 12, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_PULL_UP),
+#endif
+    .chg_stat = PBL_GPIO(STM32_GPIOH, 1, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_PULL_UP),
+    .vbat_adc_channel = ADC_Channel_10, .vbat_adc_pin = PBL_GPIO(STM32_GPIOC, 0, 0),
+    .vbat_scale_numerator = 3599, .vbat_scale_denominator = 1373);
 
 void board_early_init(void) {
   // The buttons' common line

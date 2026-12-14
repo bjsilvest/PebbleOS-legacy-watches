@@ -21,7 +21,7 @@ CONFIG_INPUT_STM32_KEYS=y
 
 CONFIG_WATCHDOG=y
 
-CONFIG_BATTERY_GPIO_ADC=y
+CONFIG_CHARGER_GPIO_ADC=y
 
 CONFIG_VIBE_GPIO=y
 
@@ -42,7 +42,7 @@ CONFIG_BT_CONTROLLER_DIAGNOSTICS=n
 
 # TI CC2564A on USART1. Its 24 KB init script stays unmodified in the
 # system resources (third_party/ti_bt_sp/bluetooth_init_cc2564_2.14.bts).
-CONFIG_BT_HCI_UART_STM32=y
+CONFIG_NIMBLE_HCI_UART_STM32=y
 CONFIG_BT_CONTROLLER_CC2564=y
 CONFIG_BT_CC2564_BTS_RESOURCE=y
 CONFIG_NIMBLE_BLE_TRANSPORT_ISO_COUNT=0
@@ -80,10 +80,9 @@ CONFIG_NIMBLE_BLE_SM_LVL=0
 CONFIG_I2C=y
 CONFIG_REGULATOR_GPIO=y
 
-CONFIG_ACCEL_LIS3DH=y
+CONFIG_SENSOR_ACCEL_LIS3DH=y
 
-CONFIG_MAG=y
-CONFIG_MAG_MAG3110=y
+CONFIG_SENSOR_MAG_MAG3110=y
 
 # The 256 KiB stock resource bank has no room for Gothic 36 and LECO 60;
 # the tintin resource map aliases them to Gothic 28 and LECO 42.
@@ -94,7 +93,7 @@ CONFIG_RESOURCES_COMPACT_FONTS=y
 # Thread stacks sized for the bigger watches, measured on a Pebble Steel
 # (deepest use: HCI 752 B including controller boot, watchdog 304 B). The
 # kernel heap gets the difference.
-CONFIG_BT_HCI_THREAD_STACK_SIZE=1536
+CONFIG_NIMBLE_HCI_THREAD_STACK_SIZE=1536
 CONFIG_TASK_WDT_THREAD_STACK_SIZE=1024
 # The 4.47 kernel threads, measured in 8 core dumps from a Pebble Classic on
 # 4.47 (deepest use: main 2000 B, system work queue 1064 B, high priority

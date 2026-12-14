@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Brian Silvestri
 # SPDX-License-Identifier: Apache-2.0
 
-# No devicetree: the devices are defined in tintin.c and declared in
-# tintin_devices.h.
+# The tree only has the NVIC, SysTick and the OTP block: the other devices are defined in tintin.c
+# and declared in tintin_devices.h.
 
 console_uart:
   symbol: "&s_dbg_uart.uart"
@@ -17,20 +17,37 @@ vibe:
   symbol: "&s_vibe.vibe"
   include: tintin/tintin_devices.h
 mag:
-  symbol: "&s_mag3110.mag"
+  symbol: "&s_mag3110"
   include: tintin/tintin_devices.h
 als:
   symbol: "&s_als.als"
   include: tintin/tintin_devices.h
 accel:
-  symbol: "&s_lis3dh.accel"
+  symbol: "&s_lis3dh"
   include: tintin/tintin_devices.h
 flash:
   symbol: "&s_flash"
   include: tintin/tintin_devices.h
+charger:
+  symbol: "&s_charger"
+  include: tintin/tintin_devices.h
 die_temp:
-  symbol: STM32_TEMP
-  include: pbl/drivers/temp/stm32.h
+  symbol: "&pbl_temp_stm32f4_adc"
+  include: pbl/drivers/sensor/temperature/stm32f4_adc.h
 rtc:
   symbol: STM32_RTC
-  include: pbl/drivers/rtc/stm32.h
+  include: pbl/drivers/rtc/stm32f4.h
+system_clocksource:
+  symbol: STM32_RTC_CLOCKSOURCE
+  include: pbl/drivers/timer/stm32_rtc.h
+system_clockevent: systick
+rng:
+  symbol: "&pbl_rng_stm32f4"
+  include: pbl/drivers/rng/stm32f4.h
+watchdog:
+  symbol: "&pbl_watchdog_stm32f4"
+  include: pbl/drivers/watchdog/stm32f4.h
+reset_cause:
+  symbol: "&pbl_reset_cause_stm32f4_rcc"
+  include: pbl/drivers/reset_cause/stm32f4_rcc.h
+socinfo: romem

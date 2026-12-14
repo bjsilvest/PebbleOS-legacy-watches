@@ -13,49 +13,12 @@
 
 #include "../board_stm32.h"
 
-#include <pbl/drivers/i2c.h>
-#include <pbl/services/imu/units.h>
-
 #define BT_VENDOR_ID   0x0154
 #define BT_VENDOR_NAME "Pebble Technology"
 
 // Pressed buttons pull their line to the common line (PA0), which the board
 // drives low; the lines have external pull-ups.
 static const struct pbl_gpio BOARD_BUTTON_COM = PBL_GPIO(STM32_GPIOA, 0, 0);
-
-static const BoardConfigPower BOARD_CONFIG_POWER = {
-#ifndef CONFIG_BOARD_TINTIN_EV2_4
-  .vusb_stat = PBL_GPIO(STM32_GPIOC, 13, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_PULL_UP),
-  .chg_fast = PBL_GPIO(STM32_GPIOB, 6, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_OPEN_DRAIN),
-  .chg_en = PBL_GPIO(STM32_GPIOB, 9, PBL_GPIO_OPEN_DRAIN),
-#else
-  .vusb_stat = PBL_GPIO(STM32_GPIOC, 12, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_PULL_UP),
-#endif
-  .chg_stat = PBL_GPIO(STM32_GPIOH, 1, PBL_GPIO_ACTIVE_LOW | PBL_GPIO_PULL_UP),
-  // 750k over 470k, with the stock driver's allowance for leakage
-  .vbat_adc_channel = ADC_Channel_10,
-  .vbat_adc_pin = PBL_GPIO(STM32_GPIOC, 0, 0),
-  .vbat_scale_numerator = 3599,
-  .vbat_scale_denominator = 1373,
-};
-
-static const BoardConfigAccel BOARD_CONFIG_ACCEL = {
-  .accel_config =
-      {
-        .axes_offsets[AXIS_X] = 1,
-        .axes_offsets[AXIS_Y] = 0,
-        .axes_offsets[AXIS_Z] = 2,
-        .axes_inverts[AXIS_X] = true,
-        .axes_inverts[AXIS_Y] = false,
-        .axes_inverts[AXIS_Z] = true,
-        .shake_thresholds[AccelThresholdHigh] = 0x7f,
-        .shake_thresholds[AccelThresholdLow] = 0xa,
-      },
-  .accel_int_gpios = {
-    PBL_GPIO(STM32_GPIOC, 8, 0),
-    PBL_GPIO(STM32_GPIOC, 9, 0),
-  },
-};
 
 static const BoardConfigSharpDisplay BOARD_CONFIG_DISPLAY = {
   .spi = SPI2,
@@ -84,10 +47,7 @@ static const BoardConfigNorSpi BOARD_CONFIG_NOR_SPI = {
 // MCO1 on PA8 outputs the LSE, the CC2564's 32 kHz slow clock.
 static const struct pbl_gpio BOARD_MCO1 = PBL_GPIO(STM32_GPIOA, 8, 0);
 
-// LIS3DH on I2C1 (PB8 SCL, PB7 SDA)
-extern const struct pbl_i2c_dev *const I2C_LIS3DH;
-
-#ifdef CONFIG_BT_HCI_UART_STM32
+#ifdef CONFIG_NIMBLE_HCI_UART_STM32
 // CC2564A HCI: USART1 with hardware flow control.
 extern UARTDevice *const BT_HCI_USART;
 #define BOARD_BT_HCI_USART USART1

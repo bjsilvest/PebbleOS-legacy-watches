@@ -48,21 +48,6 @@ typedef struct {
 
   //! Approximate hours of battery life
   const uint16_t battery_capacity_hours;
-
-  // Charger without a PMIC (BATTERY_GPIO_ADC): status inputs, optional
-  // control outputs, and the battery voltage through a divider on the ADC.
-  //! USB power present (charger input)
-  const struct pbl_gpio vusb_stat;
-  //! The charger is charging
-  const struct pbl_gpio chg_stat;
-  //! Optional: fast charge, active low
-  const struct pbl_gpio chg_fast;
-  //! Optional: charger enable
-  const struct pbl_gpio chg_en;
-  const uint8_t vbat_adc_channel;
-  const struct pbl_gpio vbat_adc_pin;
-  const uint32_t vbat_scale_numerator;
-  const uint32_t vbat_scale_denominator;
 } BoardConfigPower;
 
 typedef struct {

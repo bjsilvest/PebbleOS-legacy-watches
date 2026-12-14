@@ -9,22 +9,23 @@
 #include <pbl/drivers/backlight.h>
 #include <pbl/drivers/display/sharp_ls013b7dh01_stm32.h>
 #include <pbl/drivers/flash.h>
-#include <pbl/drivers/imu/lis3dh/lis3dh.h>
-#include <pbl/drivers/imu/mag3110/mag3110.h>
-#include <pbl/drivers/uart/stm32.h>
+#include <pbl/drivers/power/charger.h>
+#include <pbl/drivers/sensor.h>
+#include <pbl/drivers/uart/stm32f4.h>
 #include <pbl/drivers/vibe/gpio.h>
 
 #ifdef CONFIG_BACKLIGHT_IS31FL3196
 #include <pbl/drivers/backlight/is31fl3196.h>
 #endif
 
-extern const struct pbl_uart_stm32 s_dbg_uart;
+extern const struct pbl_uart_stm32f4 s_dbg_uart;
 extern const struct pbl_display_sharp_stm32 s_display;
 extern const struct pbl_flash s_flash;
-extern const struct pbl_lis3dh s_lis3dh;
-extern const struct pbl_mag3110 s_mag3110;
+extern const struct pbl_sensor s_lis3dh;
+extern const struct pbl_sensor s_mag3110;
 extern const struct pbl_vibe_gpio s_vibe;
 extern const struct pbl_als_stm32_adc s_als;
+extern const struct pbl_charger s_charger;
 
 // The Pebble Steel (v2_0) has its backlight on an LED controller, the others on a PWM output.
 #ifdef CONFIG_BACKLIGHT_IS31FL3196
