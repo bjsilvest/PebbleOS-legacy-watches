@@ -57,6 +57,11 @@ static int prv_air(const struct pbl_bt_adv *adv, bool short_interval) {
   uint8_t own_addr_type;
   int rc;
 
+  /* While the host resyncs, each command would wait for its timeout. */
+  if (!ble_hs_synced()) {
+    return BLE_HS_ENOTSYNCED;
+  }
+
   rc = adv->set_data();
   if (rc != 0) {
     return rc;
@@ -120,6 +125,10 @@ static void prv_update(void) {
 
   prv_silence();
   rc = prv_air(adv, short_interval);
+  if (rc == BLE_HS_ENOTSYNCED) {
+    /* Aired again on sync. */
+    return;
+  }
   if (rc != 0) {
     PBL_LOG_ERR("Could not advertise (%d)", rc);
     pbl_delayed_work_reschedule(&pbl_sys_workq, &s_work,
