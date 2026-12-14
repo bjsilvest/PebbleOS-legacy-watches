@@ -17,13 +17,14 @@
 
 #include <errno.h>
 
-#include <pbl/drivers/rtc.h>
+#include <pbl/drivers/rtc/driver.h>
 #include <pbl/drivers/rtc/stm32f4.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/kernel/types.h>
-#include <pbl/services/time.h>
 #include <pbl/soc/stm32/regs.h>
 #include <pbl/system/rtc_registers.h>
+
+#include <pebble/services/time.h>
 
 #define RTC_ASYNC_PRESCALER 7
 #define RTC_SYNC_PRESCALER  3

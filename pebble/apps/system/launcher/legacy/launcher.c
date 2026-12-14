@@ -6,11 +6,7 @@
 #include "launcher.h"
 
 #include <pbl/kernel/malloc.h>
-#include <pbl/services/battery/battery_state.h>
-#include <pbl/services/bluetooth/bluetooth_ctl.h>
-#include <pbl/services/comm_session/session.h>
-#include <pbl/services/notifications/alerts_private.h>
-#include <pbl/services/notifications/do_not_disturb.h>
+#include <pbl/util/math.h>
 
 #include <applib/app.h>
 #include <applib/event_service_client.h>
@@ -20,6 +16,11 @@
 #include <applib/ui/ui.h>
 #include <apps/system/launcher/launcher.h>
 #include <kernel/events.h>
+#include <pebble/services/battery/battery_state.h>
+#include <pebble/services/bluetooth/bluetooth_ctl.h>
+#include <pebble/services/comm_session/session.h>
+#include <pebble/services/notifications/alerts_private.h>
+#include <pebble/services/notifications/do_not_disturb.h>
 #include <process_management/app_manager.h>
 #include <process_management/app_menu_data_source.h>
 #include <process_state/app_state/app_state.h>
@@ -80,8 +81,8 @@ static void prv_battery_layer_update(Layer *layer, GContext *ctx) {
   graphics_context_set_fill_color(ctx, GColorWhite);
   graphics_draw_rect(ctx, &body);
   graphics_fill_rect(ctx, &GRect(body.origin.x + body.size.w, body.origin.y + 2, 1, 3));
-  const int16_t fill_w = (int16_t)((body.size.w - 4) * MIN(state.charge_percent, 100) / 100);
-  graphics_fill_rect(ctx, &GRect(body.origin.x + 2, body.origin.y + 2, MAX(fill_w, 1), 3));
+  const int16_t fill_w = (int16_t)((body.size.w - 4) * PBL_MIN(state.charge_percent, 100) / 100);
+  graphics_fill_rect(ctx, &GRect(body.origin.x + 2, body.origin.y + 2, PBL_MAX(fill_w, 1), 3));
   if (state.is_charging || state.is_plugged) {
     // Plug mark left of the battery
     graphics_fill_rect(ctx, &GRect(body.origin.x - 4, body.origin.y + 1, 2, 5));

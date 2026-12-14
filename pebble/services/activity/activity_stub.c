@@ -6,11 +6,10 @@
 
 #include <string.h>
 
-#include <pbl/services/activity/activity.h>
-#include <pbl/services/activity/activity_algorithm.h>
-#include <pbl/services/activity/insights_settings.h>
-#include <pbl/services/activity/workout_service.h>
-
+#include <pebble/services/activity/activity.h>
+#include <pebble/services/activity/activity_algorithm.h>
+#include <pebble/services/activity/insights_settings.h>
+#include <pebble/services/activity/workout_service.h>
 #include <syscall/syscall_internal.h>
 
 bool activity_init(void) {

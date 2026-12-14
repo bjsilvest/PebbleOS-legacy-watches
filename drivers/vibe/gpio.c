@@ -6,11 +6,12 @@
 
 #include <pbl/drivers/vibe.h>
 #include <pbl/drivers/vibe/gpio.h>
-#include <pbl/services/battery/battery_monitor.h>
 #include <pbl/util/misc.h>
 
+#include <pebble/services/battery/battery_monitor.h>
+
 static const struct pbl_vibe_gpio *prv_get(const struct pbl_vibe *vibe) {
-  return container_of(vibe, const struct pbl_vibe_gpio, vibe);
+  return PBL_CONTAINER_OF(vibe, const struct pbl_vibe_gpio, vibe);
 }
 
 static int prv_init(const struct pbl_vibe *vibe) {

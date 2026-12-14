@@ -6,9 +6,9 @@
 #include "send_text.h"
 
 #include <pbl/i18n/i18n.h>
-#include <pbl/services/send_text_service.h>
-#include <pbl/services/timeline/timeline.h>
 
+#include <pebble/services/send_text_service.h>
+#include <pebble/services/timeline/timeline.h>
 #include <process_management/app_overlay.h>
 #include <resource/resource_ids.auto.h>
 

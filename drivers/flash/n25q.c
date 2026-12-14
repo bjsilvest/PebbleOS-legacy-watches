@@ -14,7 +14,7 @@
 #include <pbl/board.h>
 #include <pbl/board/partitions.h>
 #include <pbl/drivers/flash/n25q.h>
-#include <pbl/drivers/gpio/stm32.h>
+#include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/soc/stm32/regs.h>
@@ -118,10 +118,10 @@ static void prv_wait_ready(void) {
 static void prv_hw_init(void) {
   RCC_APB2PeriphClockCmd(BOARD_CONFIG_NOR_SPI.spi_rcc, ENABLE);
 
-  pbl_gpio_stm32_af(&BOARD_CONFIG_NOR_SPI.sclk, BOARD_CONFIG_NOR_SPI.spi_af, PBL_GPIO_PULL_DOWN,
-                    GPIO_Speed_50MHz);
-  pbl_gpio_stm32_af(&BOARD_CONFIG_NOR_SPI.miso, BOARD_CONFIG_NOR_SPI.spi_af, 0, GPIO_Speed_50MHz);
-  pbl_gpio_stm32_af(&BOARD_CONFIG_NOR_SPI.mosi, BOARD_CONFIG_NOR_SPI.spi_af, 0, GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&BOARD_CONFIG_NOR_SPI.sclk, BOARD_CONFIG_NOR_SPI.spi_af, PBL_GPIO_PULL_DOWN,
+                      GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&BOARD_CONFIG_NOR_SPI.miso, BOARD_CONFIG_NOR_SPI.spi_af, 0, GPIO_Speed_50MHz);
+  pbl_gpio_stm32f4_af(&BOARD_CONFIG_NOR_SPI.mosi, BOARD_CONFIG_NOR_SPI.spi_af, 0, GPIO_Speed_50MHz);
   pbl_gpio_configure(&BOARD_CONFIG_NOR_SPI.scs, PBL_GPIO_OUTPUT_INACTIVE);
 
   // SPI1 is on APB2 (48 MHz): /2 gives 24 MHz, well under the 54 MHz read limit.

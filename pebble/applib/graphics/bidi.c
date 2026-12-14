@@ -119,7 +119,7 @@ static BidiClass prv_class(Codepoint cp) {
   if (cp <= 0xFFFF) {
     // Last run starting at or before cp
     size_t lo = 0;
-    size_t hi = ARRAY_LENGTH(s_class_run_starts);
+    size_t hi = PBL_ARRAY_SIZE(s_class_run_starts);
     while (hi - lo > 1) {
       const size_t mid = (lo + hi) / 2;
       if (s_class_run_starts[mid] <= cp) {

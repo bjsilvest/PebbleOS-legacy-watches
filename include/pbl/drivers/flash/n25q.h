@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <pbl/drivers/flash.h>
+#include <pbl/drivers/flash/driver.h>
 #include <pbl/util/units.h>
 
 /**
@@ -30,6 +30,6 @@ extern const struct pbl_flash_ops pbl_flash_n25q_ops;
     .subsector_erase_ms = 250U,                                                                 \
   };                                                                                            \
   PBL_DEVICE_INSTANCE(sym, struct pbl_flash_n25q, struct pbl_flash, flash) {                    \
-    .flash = PBL_FLASH_INIT(sym, _name, nullptr, nullptr, &pbl_flash_n25q_ops, &sym##_geometry, \
-                            nullptr, nullptr),                                                  \
+    .flash = PBL_FLASH_INIT(sym, _name, nullptr, &pbl_flash_n25q_ops, &sym##_geometry, nullptr, \
+                            nullptr),                                                           \
   }

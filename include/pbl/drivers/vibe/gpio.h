@@ -4,7 +4,7 @@
 #pragma once
 
 #include <pbl/drivers/gpio.h>
-#include <pbl/drivers/vibe.h>
+#include <pbl/drivers/vibe/driver.h>
 
 /**
  * @defgroup drivers_vibe_gpio GPIO motor

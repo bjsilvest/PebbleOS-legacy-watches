@@ -9,14 +9,15 @@
 
 #include <errno.h>
 
-#include <pbl/drivers/backlight.h>
+#include <pbl/drivers/backlight/driver.h>
 #include <pbl/drivers/backlight/is31fl3196.h>
 #include <pbl/drivers/gpio.h>
 #include <pbl/drivers/i2c.h>
 #include <pbl/drivers/status_led.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/battery/battery_curve.h>
 #include <pbl/util/misc.h>
+
+#include <pebble/services/battery/battery_curve.h>
 
 PBL_LOG_MODULE_DEFINE(driver_backlight_is31fl3196, CONFIG_DRIVER_BACKLIGHT_LOG_LEVEL);
 
@@ -74,7 +75,7 @@ static void prv_write_outputs(uint8_t first_reg, uint32_t rgb) {
 }
 
 static int prv_init(const struct pbl_backlight *bl) {
-  s_dev = container_of(bl, const struct pbl_is31fl3196, backlight);
+  s_dev = PBL_CONTAINER_OF(bl, const struct pbl_is31fl3196, backlight);
 
   pbl_gpio_configure(&s_dev->sdb, PBL_GPIO_OUTPUT_INACTIVE);
   pbl_gpio_set(&s_dev->sdb, true);

@@ -13,12 +13,7 @@
 #include <pbl/i18n/i18n.h>
 #include <pbl/kernel/malloc.h>
 #include <pbl/kernel/time.h>
-#include <pbl/services/blob_db/pin_db.h>
-#include <pbl/services/clock.h>
-#include <pbl/services/evented_timer.h>
-#include <pbl/services/time.h>
-#include <pbl/services/timeline/timeline_layout.h>
-#include <pbl/services/timeline/timeline_resources.h>
+#include <pbl/util/math.h>
 #include <pbl/util/uuid.h>
 
 #include <applib/app.h>
@@ -28,6 +23,12 @@
 #include <applib/ui/app_window_stack.h>
 #include <applib/ui/menu_cell_layer.h>
 #include <applib/ui/ui.h>
+#include <pebble/services/blob_db/pin_db.h>
+#include <pebble/services/clock.h>
+#include <pebble/services/evented_timer.h>
+#include <pebble/services/time.h>
+#include <pebble/services/timeline/timeline_layout.h>
+#include <pebble/services/timeline/timeline_resources.h>
 #include <process_management/app_install_manager.h>
 #include <process_management/app_overlay.h>
 #include <process_management/process_manager.h>
@@ -102,8 +103,8 @@ static void prv_load_entries(TimelineLiteData *data) {
   Iterator iter;
   TimelineIterState state = {};
   timeline_init(&timeline);
-  const status_t rv = timeline_iter_init(&iter, &state, &timeline, data->direction, pbl_realtime());
-  if (rv == S_SUCCESS) {
+  const int rv = timeline_iter_init(&iter, &state, &timeline, data->direction, pbl_realtime());
+  if (rv == 0) {
     do {
       prv_fill_entry(&data->entries[data->num_entries++], &state);
     } while (data->num_entries < TIMELINE_LITE_MAX_PINS && iter_next(&iter));
@@ -131,7 +132,7 @@ static bool prv_card_shown(TimelineLiteData *data) {
 static void prv_push_card(TimelineLiteData *data, const Uuid *id, time_t current_day,
                           bool animated) {
   TimelineItem item;
-  if (pin_db_get(id, &item) != S_SUCCESS) {
+  if (pin_db_get(id, &item) != 0) {
     return;
   }
 
@@ -164,7 +165,7 @@ static void prv_inactive_timer_refresh(TimelineLiteData *data) {
 static uint16_t prv_get_num_rows(MenuLayer *menu_layer, uint16_t section_index, void *context) {
   TimelineLiteData *data = context;
   // A single row says there are no events
-  return MAX(data->num_entries, 1);
+  return PBL_MAX(data->num_entries, 1);
 }
 
 static int16_t prv_get_cell_height(MenuLayer *menu_layer, MenuIndex *cell_index, void *context) {
@@ -307,7 +308,7 @@ static void prv_init(void) {
   bool push_card = false;
   if (args && args->launch_into_pin && !uuid_is_invalid(&args->pin_id)) {
     TimelineItem pin;
-    if (pin_db_get(&args->pin_id, &pin) == S_SUCCESS) {
+    if (pin_db_get(&args->pin_id, &pin) == 0) {
       if (!args->stay_in_list_view) {
         data->direction = timeline_direction_for_item(&pin, nullptr, pbl_realtime());
         push_card = true;

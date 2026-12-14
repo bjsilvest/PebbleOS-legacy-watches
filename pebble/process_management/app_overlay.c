@@ -51,7 +51,7 @@ void *app_overlay_load(const struct app_overlay *overlay, MemorySegment *destina
     PBL_LOG_ERR("App overlay %" PRIu32 " is invalid", id);
     return nullptr;
   }
-  if (!memory_segment_split(destination, nullptr, ROUND_TO_MOD_CEIL_U(size, 8))) {
+  if (!memory_segment_split(destination, nullptr, PBL_DIV_ROUND_UP(size, 8) * 8)) {
     return nullptr;
   }
 

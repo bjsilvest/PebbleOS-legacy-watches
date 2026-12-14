@@ -31,4 +31,4 @@ const struct app_overlay g_app_overlays[] = {
   {timeline_full_get_app_info, RESOURCE_ID_APP_OVERLAY_TIMELINE},
 #endif
 };
-const size_t g_num_app_overlays = ARRAY_LENGTH(g_app_overlays);
+const size_t g_num_app_overlays = PBL_ARRAY_SIZE(g_app_overlays);

@@ -6,9 +6,8 @@
 
 #include "peek.h"
 
-#include <pbl/services/timeline/peek.h>
-
 #include <applib/graphics/graphics.h>
+#include <pebble/services/timeline/peek.h>
 #include <process_management/app_manager.h>
 
 void timeline_peek_init(void) {
