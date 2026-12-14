@@ -10,6 +10,7 @@
 #include <errno.h>
 
 #include <pbl/bluetooth/gatts.h>
+#include <pbl/bluetooth/hci_uart.h>
 #include <pbl/bluetooth/id_addr.h>
 #include <pbl/bluetooth/init.h>
 #include <pbl/kernel/assert.h>
@@ -17,6 +18,7 @@
 #include <pbl/kernel/sem.h>
 #include <pbl/kernel/types.h>
 #include <pbl/logging/logging.h>
+#include <pbl/task_wdt/task_wdt.h>
 
 #include <host/ble_hs.h>
 #include <host/ble_hs_stop.h>
@@ -29,6 +31,17 @@
 PBL_LOG_MODULE_DEFINE(bt, CONFIG_BT_LOG_LEVEL);
 
 #define START_STOP_TIMEOUT_MS 10000U
+
+#ifdef CONFIG_BT_HCI_UART_STM32
+// Long enough for the transport to retry booting its controller; the wait
+// feeds the caller's task watchdog.
+#ifdef CONFIG_BT_CONTROLLER_CC2564
+// The CC2564 is held off for seconds before each of its start attempts.
+#define BT_HCI_UART_READY_TIMEOUT_MS 30000U
+#else
+#define BT_HCI_UART_READY_TIMEOUT_MS 8000U
+#endif
+#endif
 
 static PBL_SEM_DEFINE(s_host_started, 0, 1);
 static PBL_SEM_DEFINE(s_host_stopped, 0, 1);
@@ -47,7 +60,6 @@ static enum state s_state = STATE_STOPPED;
 // What setting the identity address up gave, when the host last synchronized.
 static int s_addr_rc;
 
-static int prv_ensure_addr(void);
 #define LL_MAX_TX_OCTETS  251
 #define LL_MAX_TX_TIME_US 2120
 
@@ -55,6 +67,14 @@ static int prv_ensure_addr(void) {
 #ifdef CONFIG_NIMBLE_ID_ADDR
   ble_addr_t addr;
   int rc;
+
+#ifdef CONFIG_NIMBLE_ID_ADDR_PREFER_PUBLIC
+  // NimBLE advertises from a random address whenever one is set, so set none
+  // when the controller has a public address.
+  if (ble_hs_id_copy_addr(BLE_ADDR_PUBLIC, nullptr, nullptr) == 0) {
+    return 0;
+  }
+#endif
 
   rc = pbl_bt_id_addr_get(&addr);
   if (rc == -ENOENT) {
@@ -161,6 +181,15 @@ int pbl_bt_start(const uint8_t irk[16]) {
     return -EBUSY;
   }
 
+#ifdef CONFIG_BT_HCI_UART_STM32
+  // A controller that never came up would time the host start out below,
+  // which crashes; report the failure instead.
+  if (!pbl_bt_hci_uart_wait_ready(BT_HCI_UART_READY_TIMEOUT_MS)) {
+    PBL_LOG_ERR("HCI controller not available");
+    return -ENODEV;
+  }
+#endif
+
   s_state = STATE_STARTING;
   // One left by a host that synchronized again on its own.
   (void)pbl_sem_take(&s_host_started, PBL_NO_WAIT);
@@ -176,6 +205,7 @@ int pbl_bt_start(const uint8_t irk[16]) {
 #else
   ble_svc_gap_init();
   ble_svc_gatt_init();
+#endif
   rc = pbl_bt_gatts_add_services();
   if (rc != 0) {
     (void)ble_gatts_reset();
@@ -184,6 +214,23 @@ int pbl_bt_start(const uint8_t irk[16]) {
   }
 
   ble_hs_sched_start();
+#if defined(CONFIG_BT_CONTROLLER_DA1468X) || defined(CONFIG_BT_CONTROLLER_CC2564)
+  // A host that cannot sync with the controller leaves Bluetooth off instead
+  // of crashing, since a crash loop would end in the bootloader starting PRF.
+  // Feed the caller's task watchdog meanwhile.
+  bool started = false;
+
+  for (uint32_t waited_ms = 0U; !started && waited_ms < START_STOP_TIMEOUT_MS; waited_ms += 1000U) {
+    pbl_task_wdt_feed_self();
+    started = (pbl_sem_take(&s_host_started, PBL_MSEC(1000U)) == 0);
+  }
+  pbl_task_wdt_feed_self();
+  if (!started) {
+    PBL_LOG_ERR("NimBLE host start timed out");
+    prv_stop_host();
+    return -ETIMEDOUT;
+  }
+#else
   if (pbl_sem_take(&s_host_started, PBL_MSEC(START_STOP_TIMEOUT_MS)) != 0) {
     // core_dump wakes the LCPU itself, so its RAM is captured here too.
     pbl_panic("NimBLE host start timed out");
