@@ -33,6 +33,9 @@
 /** @brief Bytes of a frame: X, Y and Z. */
 #define LIS3DH_FRAME_SIZE 6U
 
+/** @brief Frames a buffer holds: a full FIFO takes both, more wait in the FIFO. */
+#define LIS3DH_BUF_FRAMES 16U
+
 /** @brief LIS3DH. */
 struct pbl_lis3dh {
   /** Sensor, child of the I2C bus. */
@@ -65,7 +68,7 @@ extern const struct pbl_sensor_chan pbl_lis3dh_chans[3];
  *            @c shake_threshold.
  */
 #define PBL_SENSOR_LIS3DH_DEFINE(sym, _bus, _addr, _mount, ...)                               \
-  PBL_SENSOR_STREAM_STATE_DEFINE(sym, 2, LIS3DH_BATCH_MAX *LIS3DH_FRAME_SIZE);                \
+  PBL_SENSOR_STREAM_STATE_DEFINE(sym, 2, LIS3DH_BUF_FRAMES *LIS3DH_FRAME_SIZE);               \
   PBL_DEVICE_INSTANCE(sym, struct pbl_lis3dh, struct pbl_sensor, sensor) {                    \
     .sensor = PBL_SENSOR_INIT(sym, "lis3dh", &(_bus)->dev, &pbl_lis3dh_ops, pbl_lis3dh_chans, \
                               PBL_BIT(PBL_SENSOR_EVENT_SHAKE), _mount),                       \
