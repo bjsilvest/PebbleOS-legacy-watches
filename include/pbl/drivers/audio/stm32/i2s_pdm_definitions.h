@@ -7,12 +7,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include <pbl/drivers/audio.h>
+#include <pbl/drivers/audio/driver.h>
 #include <pbl/drivers/dma/stm32.h>
 #include <pbl/drivers/gpio.h>
+#include <pbl/drivers/regulator.h>
+#include <pbl/soc/stm32/regs.h>
 
 #include <OpenPDMFilter.h>
-#include <pbl/soc/stm32/regs.h>
 
 #define I2S_PDM_SAMPLE_RATE 16000U
 #define I2S_PDM_DECIMATION  (64)
@@ -25,6 +26,8 @@ struct pbl_audio_stm32_i2s_pdm_state {
   TPDMFilter_InitStruct pdm_filter;
   //! Frames of the current period written so far.
   size_t fill;
+  //! Period being written.
+  uint8_t idx;
   //! Milliseconds of output discarded while the filter settles.
   uint8_t discarded_ms;
 };
@@ -41,6 +44,8 @@ struct pbl_audio_stm32_i2s_pdm {
   struct pbl_gpio ck_gpio;
   struct pbl_gpio sd_gpio;
   uint8_t gpio_af;
+  //! Optional. Microphone supply, switched on while capturing.
+  const struct pbl_regulator *supply;
   //! OpenPDMFilter gain (stock: 250)
   uint16_t volume;
 };
@@ -49,11 +54,10 @@ struct pbl_audio_stm32_i2s_pdm {
 extern const struct pbl_audio_dai_ops pbl_audio_stm32_i2s_pdm_ops;
 /** @endcond */
 
-#define PBL_AUDIO_STM32_I2S_PDM_DEFINE(sym, _name, ...)                                         \
-  PBL_AUDIO_DAI_STATE_DEFINE(sym);                                                              \
-  static struct pbl_audio_stm32_i2s_pdm_state sym##_pdm_state;                                  \
-  PBL_DEVICE_INSTANCE(sym, struct pbl_audio_stm32_i2s_pdm, struct pbl_audio_dai, dai) {         \
-    .dai = PBL_AUDIO_DAI_INIT(sym, _name, PBL_AUDIO_CAPTURE, &pbl_audio_stm32_i2s_pdm_ops,      \
-                              nullptr),                                                         \
-    .state = &sym##_pdm_state, __VA_ARGS__                                                      \
+#define PBL_AUDIO_STM32_I2S_PDM_DEFINE(sym, _name, ...)                                 \
+  PBL_AUDIO_DAI_STATE_DEFINE(sym);                                                      \
+  static struct pbl_audio_stm32_i2s_pdm_state sym##_pdm_state;                          \
+  PBL_DEVICE_INSTANCE(sym, struct pbl_audio_stm32_i2s_pdm, struct pbl_audio_dai, dai) { \
+    .dai = PBL_AUDIO_DAI_INIT(sym, _name, nullptr, &pbl_audio_stm32_i2s_pdm_ops),       \
+    .state = &sym##_pdm_state, __VA_ARGS__                                              \
   }

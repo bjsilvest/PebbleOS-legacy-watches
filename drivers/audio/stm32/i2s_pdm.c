@@ -10,15 +10,15 @@
 
 #include <pbl/drivers/audio/stm32/i2s_pdm_definitions.h>
 #include <pbl/drivers/gpio/stm32f4.h>
-#include <pbl/drivers/pmic.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/misc.h>
+#include <pbl/util/size.h>
 
 //! About 100 ms for the filter to settle.
 #define MS_TO_SETTLE 100U
 
 static const struct pbl_audio_stm32_i2s_pdm *prv_dev(const struct pbl_audio_dai *dai) {
-  return container_of(dai, const struct pbl_audio_stm32_i2s_pdm, dai);
+  return PBL_CONTAINER_OF(dai, const struct pbl_audio_stm32_i2s_pdm, dai);
 }
 
 static void prv_enable_gpio(const struct pbl_audio_stm32_i2s_pdm *mic) {
@@ -62,7 +62,7 @@ static void prv_dma_handler(void *context, bool is_complete) {
   const struct pbl_audio_stm32_i2s_pdm *mic = context;
   struct pbl_audio_stm32_i2s_pdm_state *state = mic->state;
   const struct pbl_audio *card = pbl_audio_dai_card(&mic->dai);
-  const struct pbl_audio_stream *stream = &card->state->stream;
+  const struct pbl_audio_stream *stream = pbl_audio_stream(card, PBL_AUDIO_CAPTURE);
   uint16_t *pdm_buffer = state->in_buffer[is_complete ? 1 : 0];
 
   // The filter takes the bytes the other way round.
@@ -79,12 +79,13 @@ static void prv_dma_handler(void *context, bool is_complete) {
       continue;
     }
 
-    for (size_t i = 0; i < ARRAY_LENGTH(pcm); i++) {
-      int16_t *period = pbl_audio_period(card, card->state->hw);
+    for (size_t i = 0; i < PBL_ARRAY_SIZE(pcm); i++) {
+      int16_t *period = pbl_audio_period(card, PBL_AUDIO_CAPTURE, state->idx);
       period[state->fill++] = (int16_t)pcm[i];
       if (state->fill == stream->period_frames) {
         state->fill = 0U;
-        pbl_audio_period_elapsed(card);
+        state->idx = (state->idx + 1U) % stream->periods;
+        pbl_audio_period_elapsed(card, PBL_AUDIO_CAPTURE);
       }
     }
   }
@@ -95,7 +96,12 @@ static int prv_init(const struct pbl_audio_dai *dai) {
   return 0;
 }
 
-static void prv_get_caps(const struct pbl_audio_dai *dai, struct pbl_audio_caps *caps) {
+static void prv_get_caps(const struct pbl_audio_dai *dai, enum pbl_audio_dir dir,
+                         struct pbl_audio_caps *caps) {
+  if (dir != PBL_AUDIO_CAPTURE) {
+    return;
+  }
+
   caps->rates = PBL_AUDIO_RATE_16000;
   caps->min_channels = 1U;
   caps->max_channels = 1U;
@@ -106,18 +112,25 @@ static void prv_get_caps(const struct pbl_audio_dai *dai, struct pbl_audio_caps 
   caps->gain_default_mdb = 0;
 }
 
-static int prv_start(const struct pbl_audio_dai *dai, const struct pbl_audio_stream *stream,
-                     int32_t gain_mdb, bool mute) {
+static int prv_start(const struct pbl_audio_dai *dai, enum pbl_audio_dir dir,
+                     const struct pbl_audio_stream *stream, int32_t gain_mdb, bool mute) {
   const struct pbl_audio_stm32_i2s_pdm *mic = prv_dev(dai);
   struct pbl_audio_stm32_i2s_pdm_state *state = mic->state;
 
-  if (stream->rate != I2S_PDM_SAMPLE_RATE || stream->channels != 1U) {
+  if (dir != PBL_AUDIO_CAPTURE || stream->rate != I2S_PDM_SAMPLE_RATE || stream->channels != 1U) {
     return -EINVAL;
   }
 
-  set_ldo3_power_state(true);
+  if (mic->supply != nullptr) {
+    int ret = pbl_regulator_enable(mic->supply);
+
+    if (ret != 0) {
+      return ret;
+    }
+  }
 
   state->fill = 0U;
+  state->idx = 0U;
   state->discarded_ms = 0U;
   state->pdm_filter = (TPDMFilter_InitStruct){
     .Fs = I2S_PDM_SAMPLE_RATE,
@@ -150,7 +163,7 @@ static int prv_start(const struct pbl_audio_dai *dai, const struct pbl_audio_str
   return 0;
 }
 
-static int prv_stop(const struct pbl_audio_dai *dai) {
+static int prv_stop(const struct pbl_audio_dai *dai, enum pbl_audio_dir dir) {
   const struct pbl_audio_stm32_i2s_pdm *mic = prv_dev(dai);
 
   pbl_dma_stm32_stop(mic->dma);
@@ -158,7 +171,9 @@ static int prv_stop(const struct pbl_audio_dai *dai) {
   RCC_APB1PeriphClockCmd(mic->spi_rcc, DISABLE);
   RCC_PLLI2SCmd(DISABLE);
   prv_disable_gpio(mic);
-  set_ldo3_power_state(false);
+  if (mic->supply != nullptr) {
+    (void)pbl_regulator_disable(mic->supply);
+  }
   soc_stm32_stop_release();
 
   return 0;
