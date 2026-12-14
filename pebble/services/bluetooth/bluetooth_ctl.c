@@ -4,6 +4,11 @@
 #include <string.h>
 
 #include <pbl/analytics/analytics.h>
+#ifdef CONFIG_SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS
+#include <pbl/bluetooth/addr.h>
+#include <pbl/bluetooth/hci_uart.h>
+#include <pbl/bluetooth/prf_store.h>
+#endif
 #include <pbl/bluetooth/init.h>
 #include <pbl/kernel/mutex.h>
 #include <pbl/kernel/work.h>
@@ -48,12 +53,32 @@ bool bt_ctl_is_bluetooth_running(void) {
   return s_running;
 }
 
+#ifdef CONFIG_SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS
+// The stock firmware's pinned address is a resolvable private one, which NimBLE does not take as
+// its own: the transport puts it on the air instead of the identity address.
+static void prv_pin_address(void) {
+  uint8_t addr[6];
+
+  if (!pbl_bt_prf_store_get_pinned_address(addr) || (addr[5] & 0xc0U) != 0x40U) {
+    pbl_bt_hci_uart_set_local_rpa(nullptr);
+    return;
+  }
+
+  PBL_LOG_INFO("Using pinned address " PBL_BT_ADDR_FMT, PBL_BT_ADDR_XPLODE(addr));
+  pbl_bt_hci_uart_set_local_rpa(addr);
+}
+#endif
+
 static void prv_start(void) {
   uint8_t root_keys[PBL_BT_PRF_STORE_ROOT_KEY_NUM][PBL_BT_PRF_STORE_KEY_SIZE];
 
   if (s_running) {
     return;
   }
+
+#ifdef CONFIG_SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS
+  prv_pin_address();
+#endif
 
   // Without root keys the stack would run with an identity anyone can resolve.
   if (bt_bonding_get_root_keys(root_keys) == 0) {

@@ -317,6 +317,26 @@ static bool s_imported_stock;
 bool pbl_bt_prf_store_imported_stock(void) {
   return s_imported_stock;
 }
+#endif
+
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK
+bool pbl_bt_prf_store_get_pinned_address(uint8_t addr_out[6]) {
+  SprfPinnedAddress data;
+  bool rv;
+
+  prv_lock();
+  rv = SPRF_FETCH_FIELD(data, pinned_address);
+  prv_unlock();
+
+  if (rv) {
+    memcpy(addr_out, data.pinned_address.octets, sizeof(data.pinned_address.octets));
+  }
+
+  return rv;
+}
+#endif
+
+#if defined(CONFIG_BT_PRF_STORE_IMPORT_STOCK) || defined(CONFIG_BT_PRF_STORE_IMPORT_STOCK_V2)
 
 static bool prv_key_is_nil(const uint8_t key[PBL_BT_PRF_STORE_KEY_SIZE]) {
   static const uint8_t nil_key[PBL_BT_PRF_STORE_KEY_SIZE];

@@ -125,4 +125,14 @@ void pbl_bt_prf_store_init(void);
 bool pbl_bt_prf_store_imported_stock(void);
 #endif
 
+#ifdef CONFIG_BT_PRF_STORE_IMPORT_STOCK
+/**
+ * @brief Get the address the stock firmware connects from, imported with its pairing.
+ *
+ * @param[out] addr_out The address, least significant octet first.
+ * @return true if one is stored.
+ */
+bool pbl_bt_prf_store_get_pinned_address(uint8_t addr_out[6]);
+#endif
+
 /** @} */

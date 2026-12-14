@@ -23,7 +23,7 @@ config BT_PRF_STORE_IMPORT_STOCK
     default y
 
 config SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS
-    default y
+    default y if NIMBLE_HCI_UART_STM32
 
 # The DA14681 completes each 27-byte ACL fragment with its own event, and the
 # HCI thread blocks when the pool runs out, so give it room.

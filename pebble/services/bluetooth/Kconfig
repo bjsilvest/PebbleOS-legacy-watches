@@ -10,11 +10,14 @@ config SERVICE_BLUETOOTH
 config SERVICE_BLUETOOTH_ALWAYS_PIN_ADDRESS
     bool "Always use the pinned address"
     depends on SERVICE_BLUETOOTH
+    depends on BT_PRF_STORE_IMPORT_STOCK
+    depends on NIMBLE_HCI_UART_STM32
     help
-      Advertise and connect from the pinned address at all times, as the
-      recovery firmware does, instead of only while a bonding needs it. Use
-      when the recovery firmware is the stock one, so phones see the same
-      address in both.
+      Advertise and connect from the stock firmware's pinned resolvable
+      private address, imported with its pairing, as the stock recovery
+      firmware does, so phones see the same address in both. The identity
+      address stays the one NimBLE knows; the HCI UART transport puts the
+      pinned address on the air.
 
 # iOS notifications. Off in the recovery firmware, which has no notification UI.
 config BT_ANCS_CLIENT
