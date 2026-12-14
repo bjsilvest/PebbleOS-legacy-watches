@@ -13,6 +13,7 @@
 #include <pbl/bluetooth/pairing_confirm.h>
 #include <pbl/drivers/rng.h>
 #include <pbl/logging/logging.h>
+#include <pbl/util/math.h>
 
 #include <host/ble_gap.h>
 #include <host/ble_hs.h>
@@ -28,6 +29,55 @@ PBL_ITERABLE_SECTION_DECLARE(const struct pbl_bt_pairing_listener, bt_pairing);
 static char s_peer_name[PBL_BT_DEVICE_NAME_BUFFER_SIZE];
 static uint16_t s_pairing_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static struct ble_gap_event_listener s_pairing_listener;
+
+#ifdef CONFIG_BT_CONTROLLER_DIAGNOSTICS
+/* How far the last pairing got, and the status codes it ended with. */
+static struct {
+  uint8_t requests;
+  uint8_t passkeys;
+  uint8_t passkey_action;
+  uint16_t pairing_status;
+  uint16_t enc_status;
+  uint16_t disconnect_reason;
+} s_pair_trace;
+static char s_pair_trace_str[32];
+
+const char *pbl_bt_gap_pairing_trace(void) {
+  snprintf(s_pair_trace_str, sizeof(s_pair_trace_str), "r%uk%ua%u p%03x e%03x d%03x",
+           PBL_MIN((unsigned)s_pair_trace.requests, 9U),
+           PBL_MIN((unsigned)s_pair_trace.passkeys, 9U), (unsigned)s_pair_trace.passkey_action,
+           (unsigned)s_pair_trace.pairing_status, (unsigned)s_pair_trace.enc_status,
+           (unsigned)s_pair_trace.disconnect_reason);
+  return s_pair_trace_str;
+}
+
+static void prv_trace(const struct ble_gap_event *event) {
+  switch (event->type) {
+    case BLE_GAP_EVENT_PAIRING_REQUEST:
+      if (s_pair_trace.requests < UINT8_MAX) {
+        s_pair_trace.requests++;
+      }
+      break;
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+      if (s_pair_trace.passkeys < UINT8_MAX) {
+        s_pair_trace.passkeys++;
+      }
+      s_pair_trace.passkey_action = event->passkey.params.action;
+      break;
+    case BLE_GAP_EVENT_PAIRING_COMPLETE:
+      s_pair_trace.pairing_status = event->pairing_complete.status;
+      break;
+    case BLE_GAP_EVENT_ENC_CHANGE:
+      s_pair_trace.enc_status = event->enc_change.status;
+      break;
+    case BLE_GAP_EVENT_DISCONNECT:
+      s_pair_trace.disconnect_reason = event->disconnect.reason;
+      break;
+    default:
+      break;
+  }
+}
+#endif
 
 static bool prv_is_bonded(const struct ble_gap_conn_desc *desc) {
   return pbl_bt_bond_get(&desc->peer_id_addr, nullptr) == 0;
@@ -187,6 +237,10 @@ static int prv_handle_repeat_pairing(const struct ble_gap_event *event) {
 }
 
 int pbl_bt_gap_event_handler(struct ble_gap_event *event, void *arg) {
+#ifdef CONFIG_BT_CONTROLLER_DIAGNOSTICS
+  prv_trace(event);
+#endif
+
   switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
       prv_handle_connect(event);

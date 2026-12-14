@@ -15,7 +15,7 @@
 #include <pbl/bluetooth/addr.h>
 #include <pbl/drivers/als.h>
 #ifdef CONFIG_BT_CONTROLLER_DIAGNOSTICS
-#include <pbl/bluetooth/advert.h>
+#include <pbl/bluetooth/gap.h>
 #include <pbl/bluetooth/hci_uart.h>
 #endif
 #ifdef CONFIG_BT_CONTROLLER_DA1468X
@@ -474,7 +474,7 @@ static void prv_information_window_push(SettingsSystemData *data) {
   pbl_bt_hci_uart_copy_status(info->bt_hci_string, sizeof(info->bt_hci_string));
   info->subtitle_text[SystemInformationItemBtRadio] = info->bt_radio_string;
   info->subtitle_text[SystemInformationItemBtHci] = info->bt_hci_string;
-  strncpy(info->bt_pair_string, pbl_bt_advert_pairing_trace(), sizeof(info->bt_pair_string) - 1);
+  strncpy(info->bt_pair_string, pbl_bt_gap_pairing_trace(), sizeof(info->bt_pair_string) - 1);
   info->subtitle_text[SystemInformationItemBtPair] = info->bt_pair_string;
   snprintf(info->bt_reset_string, sizeof(info->bt_reset_string), "%s c%lu b%u",
            pbl_bt_hci_uart_reset_snapshot(), (unsigned long)pbl_bt_hci_uart_acl_clamped(),

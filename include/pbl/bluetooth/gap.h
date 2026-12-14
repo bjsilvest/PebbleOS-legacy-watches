@@ -29,4 +29,15 @@ struct ble_gap_event;
  */
 int pbl_bt_gap_event_handler(struct ble_gap_event *event, void *arg);
 
+/**
+ * @brief Describe how far the last pairing got, for diagnostics.
+ *
+ * Formats "r<requests>k<passkey prompts>a<passkey action> p<pairing status> e<encryption status>
+ * d<disconnect reason>", the counts capped at 9 and the NimBLE status codes in hex. Only with
+ * CONFIG_BT_CONTROLLER_DIAGNOSTICS.
+ *
+ * @return A static string, valid until the next call.
+ */
+const char *pbl_bt_gap_pairing_trace(void);
+
 /** @} */
