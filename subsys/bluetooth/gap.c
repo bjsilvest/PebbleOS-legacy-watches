@@ -21,6 +21,10 @@ PBL_LOG_MODULE_DECLARE(bt, CONFIG_BT_LOG_LEVEL);
 
 PBL_ITERABLE_SECTION_DECLARE(const struct pbl_bt_pairing_listener, bt_pairing);
 
+/* Bonded peers may always pair again: the user confirms the new keys on the watch. */
+#define REPAIR_ALWAYS \
+  (MYNEWT_VAL(BLE_SM_SC_ONLY) && (MYNEWT_VAL(BLE_SM_IO_CAP) == BLE_HS_IO_DISPLAY_YESNO))
+
 static char s_peer_name[PBL_BT_DEVICE_NAME_BUFFER_SIZE];
 static uint16_t s_pairing_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 static struct ble_gap_event_listener s_pairing_listener;
@@ -144,19 +148,32 @@ static int prv_handle_pairing_request(const struct ble_gap_event *event) {
     return BLE_SM_ERR_UNSPECIFIED;
   }
 
-  /* Bonded peers are handled by the repeat pairing policy. */
-  if (prv_is_bonded(&desc)) {
-    return 0;
+  if (!prv_is_bonded(&desc)) {
+    PBL_LOG_INFO("Pairing request rejected: not pairable");
+    return BLE_SM_ERR_PAIR_NOT_SUPP;
   }
 
-  PBL_LOG_INFO("Pairing request rejected: not pairable");
+#if REPAIR_ALWAYS
+  /* Bonded peers are handled by the repeat pairing policy. */
+  return 0;
+#else
+  /* An ignored request leaves the phone waiting out its SMP timeout, on every reconnect. */
+  PBL_LOG_INFO("Pairing request from bonded peer rejected: not pairable");
   return BLE_SM_ERR_PAIR_NOT_SUPP;
+#endif
 }
 
 static int prv_handle_repeat_pairing(const struct ble_gap_event *event) {
-#if MYNEWT_VAL(BLE_SM_SC_ONLY) && (MYNEWT_VAL(BLE_SM_IO_CAP) == BLE_HS_IO_DISPLAY_YESNO)
   struct ble_gap_conn_desc desc;
   int rc;
+
+#if !REPAIR_ALWAYS
+  /* Only while pairable, so a device claiming the phone's identity cannot replace its bond. */
+  if (!pbl_bt__pairability_is_enabled()) {
+    PBL_LOG_WRN("Repeat pairing ignored");
+    return BLE_GAP_REPEAT_PAIRING_IGNORE;
+  }
+#endif
 
   rc = ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc);
   if (rc != 0) {
@@ -167,10 +184,6 @@ static int prv_handle_repeat_pairing(const struct ble_gap_event *event) {
   ble_store_util_delete_peer(&desc.peer_id_addr);
 
   return BLE_GAP_REPEAT_PAIRING_RETRY;
-#else
-  PBL_LOG_WRN("Repeat pairing ignored");
-  return BLE_GAP_REPEAT_PAIRING_IGNORE;
-#endif
 }
 
 int pbl_bt_gap_event_handler(struct ble_gap_event *event, void *arg) {
