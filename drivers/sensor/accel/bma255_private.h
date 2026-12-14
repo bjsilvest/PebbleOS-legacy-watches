@@ -3,11 +3,8 @@
 
 #pragma once
 
-#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
-
-void bma255_init(void);
-bool bma255_query_whoami(void);
 
 //! Power Modes
 //! These are the supported power modes, and some rough estimates on power consumption.
@@ -29,16 +26,16 @@ typedef enum {
 //! These are defined to the value we pur into the PMU_LPW register.
 //! See Table 3 of datasheet: "Sleep Phase Duration"
 typedef enum {
-  BMA255SleepDuration_0p5ms  = 5,
-  BMA255SleepDuration_1ms    = 6,
-  BMA255SleepDuration_2ms    = 7,
-  BMA255SleepDuration_4ms    = 8,
-  BMA255SleepDuration_6ms    = 9,
-  BMA255SleepDuration_10ms   = 10,
-  BMA255SleepDuration_25ms   = 11,
-  BMA255SleepDuration_50ms   = 12,
-  BMA255SleepDuration_100ms  = 13,
-  BMA255SleepDuration_500ms  = 14,
+  BMA255SleepDuration_0p5ms = 5,
+  BMA255SleepDuration_1ms = 6,
+  BMA255SleepDuration_2ms = 7,
+  BMA255SleepDuration_4ms = 8,
+  BMA255SleepDuration_6ms = 9,
+  BMA255SleepDuration_10ms = 10,
+  BMA255SleepDuration_25ms = 11,
+  BMA255SleepDuration_50ms = 12,
+  BMA255SleepDuration_100ms = 13,
+  BMA255SleepDuration_500ms = 14,
   BMA255SleepDuration_1000ms = 15,
 
   BMA255SleepDurationCount
@@ -49,14 +46,14 @@ typedef enum {
 //! order to run acceptably, we need to keep a bandwidth up in the 500Hz ~ 1kHz range.
 //! Please see discussion below for more information on Bandwith, TSleep and ODR.
 typedef enum {
-  BMA255Bandwidth_7p81HZ  = 8,
+  BMA255Bandwidth_7p81HZ = 8,
   BMA255Bandwidth_15p63HZ = 9,
   BMA255Bandwidth_31p25HZ = 10,
-  BMA255Bandwidth_62p5HZ  = 11,
-  BMA255Bandwidth_125HZ   = 12,
-  BMA255Bandwidth_250HZ   = 13,
-  BMA255Bandwidth_500HZ   = 14,
-  BMA255Bandwidth_1000HZ  = 15,
+  BMA255Bandwidth_62p5HZ = 11,
+  BMA255Bandwidth_125HZ = 12,
+  BMA255Bandwidth_250HZ = 13,
+  BMA255Bandwidth_500HZ = 14,
+  BMA255Bandwidth_1000HZ = 15,
 
   BMA255BandwidthCount
 } BMA255Bandwidth;
@@ -106,11 +103,33 @@ typedef enum {
 
 //! Note that these sample intervals are approximations.
 typedef enum {
-  BMA255SampleInterval_1HZ   = (1000000 / 1),
-  BMA255SampleInterval_10HZ  = (1000000 / 10),
-  BMA255SampleInterval_19HZ  = (1000000 / 19),
-  BMA255SampleInterval_83HZ  = (1000000 / 83),
+  BMA255SampleInterval_1HZ = (1000000 / 1),
+  BMA255SampleInterval_10HZ = (1000000 / 10),
+  BMA255SampleInterval_19HZ = (1000000 / 19),
+  BMA255SampleInterval_83HZ = (1000000 / 83),
   BMA255SampleInterval_125HZ = (1000000 / 125),
   BMA255SampleInterval_166HZ = (1000000 / 166),
   BMA255SampleInterval_250HZ = (1000000 / 250),
 } BMA255SampleInterval;
+
+void bma255_gpio_init(void);
+
+void bma255_enable_spi_clock(void);
+
+void bma255_disable_spi_clock(void);
+
+uint8_t bma255_send_and_receive_byte(uint8_t byte);
+
+void bma255_send_byte(uint8_t byte);
+
+void bma255_prepare_txn(uint8_t address);
+
+void bma255_end_txn(void);
+
+void bma255_burst_read(uint8_t address, uint8_t *data, size_t len);
+
+uint8_t bma255_read_register(uint8_t address);
+
+void bma255_write_register(uint8_t address, uint8_t data);
+
+void bma255_read_modify_write(uint8_t reg, uint8_t value, uint8_t mask);

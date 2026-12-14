@@ -6,11 +6,10 @@
 #include "bma255_private.h"
 #include "bma255_regs.h"
 
-#include <pbl/kernel/time.h>
 #include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/drivers/rtc.h>
 #include <pbl/kernel/delay.h>
-
+#include <pbl/kernel/time.h>
 #include <pbl/soc/stm32/regs.h>
 
 #define BMA255_SPI SPI3

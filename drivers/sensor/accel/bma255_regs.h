@@ -3,14 +3,14 @@
 
 #pragma once
 
-#include "bma255.h"
-
-#include <pbl/kernel/compiler.h>
+#include "bma255_private.h"
 
 #include <inttypes.h>
 
+#include <pbl/kernel/compiler.h>
+
 // Read & Write flags to be masked onto register addresses for raw spi transactions
-static const uint8_t BMA255_READ_FLAG  = 0x80;
+static const uint8_t BMA255_READ_FLAG = 0x80;
 static const uint8_t BMA255_WRITE_FLAG = 0x00;
 
 // BMI255 Register Map
@@ -131,30 +131,30 @@ typedef struct PBL_PACKED {
 
 typedef enum {
   BMA255FifoMode_Bypass = 0x00,
-  BMA255FifoMode_Fifo   = 0x01,
+  BMA255FifoMode_Fifo = 0x01,
   BMA255FifoMode_Stream = 0x02,
 } BMA255FifoMode;
 
 typedef enum {
   BMA255FifoDataSel_XYZ = 0x00,
-  BMA255FifoDataSel_X   = 0x01,
-  BMA255FifoDataSel_Y   = 0x02,
-  BMA255FifoDataSel_Z   = 0x03,
+  BMA255FifoDataSel_X = 0x01,
+  BMA255FifoDataSel_Y = 0x02,
+  BMA255FifoDataSel_Z = 0x03,
 } BMA255FifoDataSel;
 
 //! Configuration to be used to enter each of the supported power modes.
 //! Make sure that the PMU_LOW_POWER register is always set prior to the PMU_LPW
 //! register, as the bma255 uses this restriction.
 static const struct {
-  uint8_t low_power;  //!< PMU_LOW_POWER register
-  uint8_t lpw;        //!< PMU_LPW register
+  uint8_t low_power; //!< PMU_LOW_POWER register
+  uint8_t lpw;       //!< PMU_LPW register
 } s_power_mode[BMA255PowerModeCount] = {
-  [BMA255PowerMode_Normal]      = { .low_power = 0x0, .lpw = 0x0 },
-  [BMA255PowerMode_Suspend]     = { .low_power = 0x0, .lpw = 0x4 },
-  [BMA255PowerMode_Standby]     = { .low_power = 0x2, .lpw = 0x4 },
-  [BMA255PowerMode_DeepSuspend] = { .low_power = 0x0, .lpw = 0x1 },
-  [BMA255PowerMode_LowPower1]   = { .low_power = 0x1, .lpw = 0x2 },
-  [BMA255PowerMode_LowPower2]   = { .low_power = 0x3, .lpw = 0x2 },
+  [BMA255PowerMode_Normal] = {.low_power = 0x0, .lpw = 0x0},
+  [BMA255PowerMode_Suspend] = {.low_power = 0x0, .lpw = 0x4},
+  [BMA255PowerMode_Standby] = {.low_power = 0x2, .lpw = 0x4},
+  [BMA255PowerMode_DeepSuspend] = {.low_power = 0x0, .lpw = 0x1},
+  [BMA255PowerMode_LowPower1] = {.low_power = 0x1, .lpw = 0x2},
+  [BMA255PowerMode_LowPower2] = {.low_power = 0x3, .lpw = 0x2},
 };
 
 //! Configuration to be used for each ODR we will be using.
@@ -165,11 +165,11 @@ static const struct {
   BMA255Bandwidth bw;
   BMA255SleepDuration tsleep;
 } s_odr_settings[BMA255ODRCount] = {
-  [BMA255ODR_1HZ]   = { BMA255Bandwidth_250HZ, BMA255SleepDuration_1000ms },
-  [BMA255ODR_10HZ]  = { BMA255Bandwidth_250HZ, BMA255SleepDuration_100ms  },
-  [BMA255ODR_19HZ]  = { BMA255Bandwidth_250HZ, BMA255SleepDuration_50ms   },
-  [BMA255ODR_83HZ]  = { BMA255Bandwidth_250HZ, BMA255SleepDuration_10ms   },
-  [BMA255ODR_125HZ] = { BMA255Bandwidth_250HZ, BMA255SleepDuration_6ms    },
-  [BMA255ODR_166HZ] = { BMA255Bandwidth_250HZ, BMA255SleepDuration_4ms    },
-  [BMA255ODR_250HZ] = { BMA255Bandwidth_250HZ, BMA255SleepDuration_2ms    },
+  [BMA255ODR_1HZ] = {BMA255Bandwidth_250HZ, BMA255SleepDuration_1000ms},
+  [BMA255ODR_10HZ] = {BMA255Bandwidth_250HZ, BMA255SleepDuration_100ms},
+  [BMA255ODR_19HZ] = {BMA255Bandwidth_250HZ, BMA255SleepDuration_50ms},
+  [BMA255ODR_83HZ] = {BMA255Bandwidth_250HZ, BMA255SleepDuration_10ms},
+  [BMA255ODR_125HZ] = {BMA255Bandwidth_250HZ, BMA255SleepDuration_6ms},
+  [BMA255ODR_166HZ] = {BMA255Bandwidth_250HZ, BMA255SleepDuration_4ms},
+  [BMA255ODR_250HZ] = {BMA255Bandwidth_250HZ, BMA255SleepDuration_2ms},
 };

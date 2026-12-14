@@ -7,7 +7,6 @@
 #include "bmi160_regs.h"
 
 #include <pbl/drivers/gpio/stm32f4.h>
-
 #include <pbl/kernel/delay.h>
 #include <pbl/soc/stm32/regs.h>
 

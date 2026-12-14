@@ -6,6 +6,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
+typedef enum {
+  BMI160_Accel_Mode_Suspend = 0b00,
+  BMI160_Accel_Mode_Normal = 0b01,
+  BMI160_Accel_Mode_Low = 0b10,
+} BMI160AccelPowerMode;
+
+typedef enum {
+  BMI160_Gyro_Mode_Suspend = 0b00,
+  BMI160_Gyro_Mode_Normal = 0b01,
+  BMI160_Gyro_Mode_FastStartup = 0b11
+} BMI160GyroPowerMode;
+
 //! Set up the SPI bus and pins.
 void bmi160_spi_init(void);
 
