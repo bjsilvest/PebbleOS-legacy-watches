@@ -5,15 +5,14 @@
 //! through SYSCFG.
 
 #include <pbl/drivers/exti.h>
-#include <pbl/kernel/irq.h>
-
-#include <pbl/soc/stm32/regs.h>
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/fatal.h>
+#include <pbl/kernel/irq.h>
+#include <pbl/soc/stm32/regs.h>
 
 #define NUM_GPIO_LINES 16
 
-#define EXTI_IRQ_PRIO 14
+#define EXTI_IRQ_PRIO 13
 
 static ExtiHandlerCallback s_callbacks[NUM_GPIO_LINES];
 

@@ -7,12 +7,11 @@
 
 #include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/drivers/i2c/stm32f4.h>
+#include <pbl/kernel/assert.h>
+#include <pbl/kernel/fatal.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/soc/stm32/sleep.h>
 #include <pbl/util/misc.h>
-
-#include <pbl/kernel/assert.h>
-#include <pbl/kernel/fatal.h>
 
 #define I2C_NORMAL_MODE_CLOCK_SPEED_MAX 100000
 
@@ -29,7 +28,7 @@ static const uint32_t s_guard_events[] = {
 };
 
 static const struct pbl_i2c_stm32f4 *prv_i2c(const struct pbl_i2c_bus *bus) {
-  return container_of(bus, const struct pbl_i2c_stm32f4, bus);
+  return PBL_CONTAINER_OF(bus, const struct pbl_i2c_stm32f4, bus);
 }
 
 static uint32_t prv_pclk1(void) {

@@ -5,10 +5,9 @@
 
 #include <stdint.h>
 
-#include <pbl/drivers/gpio.h>
-#include <pbl/util/misc.h>
-
+#include <pbl/drivers/gpio/driver.h>
 #include <pbl/soc/stm32/regs.h>
+#include <pbl/util/misc.h>
 
 /**
  * @defgroup drivers_gpio_stm32 STM32 GPIO
@@ -49,7 +48,7 @@ extern const struct pbl_gpio_stm32f4 pbl_gpio_stm32f4_h;
 
 /** @brief Registers of the port a pin is on. */
 static inline GPIO_TypeDef *pbl_gpio_stm32f4_regs(const struct pbl_gpio *gpio) {
-  return container_of(gpio->port, const struct pbl_gpio_stm32f4, port)->regs;
+  return PBL_CONTAINER_OF(gpio->port, const struct pbl_gpio_stm32f4, port)->regs;
 }
 
 /**
@@ -62,7 +61,7 @@ static inline GPIO_TypeDef *pbl_gpio_stm32f4_regs(const struct pbl_gpio *gpio) {
  * @param speed Output speed (GPIO_*_Speed).
  */
 void pbl_gpio_stm32f4_af(const struct pbl_gpio *gpio, uint8_t af, uint32_t flags,
-                       GPIOSpeed_TypeDef speed);
+                         GPIOSpeed_TypeDef speed);
 
 /**
  * @brief Put a pin in analog mode (lowest power, or for the ADC).

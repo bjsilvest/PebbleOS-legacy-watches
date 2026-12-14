@@ -6,7 +6,7 @@
 #include <pbl/drivers/gpio/stm32f4.h>
 
 static const struct pbl_gpio_stm32f4 *prv_port(const struct pbl_gpio_port *port) {
-  return container_of(port, const struct pbl_gpio_stm32f4, port);
+  return PBL_CONTAINER_OF(port, const struct pbl_gpio_stm32f4, port);
 }
 
 static GPIOPuPd_TypeDef prv_pull(uint32_t flags) {
@@ -65,7 +65,7 @@ static int prv_set(const struct pbl_gpio_port *port, uint8_t pin, bool level) {
 }
 
 void pbl_gpio_stm32f4_af(const struct pbl_gpio *gpio, uint8_t af, uint32_t flags,
-                       GPIOSpeed_TypeDef speed) {
+                         GPIOSpeed_TypeDef speed) {
   GPIO_TypeDef *regs = pbl_gpio_stm32f4_regs(gpio);
 
   GPIO_PinAFConfig(regs, gpio->pin, af);
@@ -77,7 +77,8 @@ void pbl_gpio_stm32f4_analog(const struct pbl_gpio *gpio) {
 }
 
 static int prv_init(const struct pbl_device *dev) {
-  const struct pbl_gpio_stm32f4 *port = container_of(dev, const struct pbl_gpio_stm32f4, port.dev);
+  const struct pbl_gpio_stm32f4 *port =
+      PBL_CONTAINER_OF(dev, const struct pbl_gpio_stm32f4, port.dev);
 
   RCC->AHB1ENR |= 1U << port->index;
   (void)RCC->AHB1ENR;
@@ -91,16 +92,13 @@ static const struct pbl_gpio_port_ops s_ops = {
   .set = prv_set,
 };
 
-#define GPIO_STM32_DEFINE(sym, _name, _regs, _index)                     \
-  PBL_DEVICE_STATE_DEFINE(sym);                                          \
-  const struct pbl_gpio_stm32f4 sym = {                                    \
-    .port =                                                              \
-        {.dev = PBL_DEVICE_INIT(sym, _name, prv_init, nullptr, nullptr), \
-         .ops = &s_ops,                                                  \
-         .num_pins = 16},                                                \
-    .regs = (_regs),                                                     \
-    .index = (_index),                                                   \
-  };                                                                     \
+#define GPIO_STM32_DEFINE(sym, _name, _regs, _index)                                \
+  PBL_DEVICE_STATE_DEFINE(sym);                                                     \
+  const struct pbl_gpio_stm32f4 sym = {                                             \
+    .port = PBL_GPIO_PORT_INIT(sym, _name, prv_init, nullptr, &s_ops, 16, nullptr), \
+    .regs = (_regs),                                                                \
+    .index = (_index),                                                              \
+  };                                                                                \
   PBL_DEVICE_REGISTER(sym, &sym.port.dev)
 
 GPIO_STM32_DEFINE(pbl_gpio_stm32f4_a, "gpio_a", GPIOA, 0);

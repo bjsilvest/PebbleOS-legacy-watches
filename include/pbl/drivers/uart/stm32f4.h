@@ -5,11 +5,10 @@
 
 #include <stdint.h>
 
+#include <pbl/board.h>
 #include <pbl/drivers/dma/stm32.h>
 #include <pbl/drivers/gpio.h>
-#include <pbl/drivers/uart.h>
-
-#include <pbl/board.h>
+#include <pbl/drivers/uart/driver.h>
 #include <pbl/soc/stm32/regs.h>
 
 //! STM32F4 USART. Besides the @ref drivers_uart class, with PBL_UART_STM32F4_DEFINE(), a port has
@@ -239,7 +238,6 @@ UARTRXErrorFlags uart_has_errored_out(UARTDevice *dev);
  */
 void uart_clear_all_interrupt_flags(UARTDevice *dev);
 
-
 typedef struct UARTDeviceState {
   /** Initialized. */
   bool initialized;
@@ -307,10 +305,10 @@ extern const struct pbl_uart_ops pbl_uart_stm32f4_ops;
  * @param _baudrate Initial baud rate.
  * @param _dev USART.
  */
-#define PBL_UART_STM32F4_DEFINE(sym, _name, _baudrate, _dev)                       \
-  PBL_UART_STATE_DEFINE(sym);                                                    \
-  const struct pbl_uart_stm32f4 sym = {                                            \
-    .uart = PBL_UART_INIT(sym, _name, &pbl_uart_stm32f4_ops, _baudrate, nullptr), \
-    .dev = (_dev),                                                               \
-  };                                                                             \
+#define PBL_UART_STM32F4_DEFINE(sym, _name, _baudrate, _dev)                      \
+  PBL_UART_STATE_DEFINE(sym);                                                     \
+  const struct pbl_uart_stm32f4 sym = {                                           \
+    .uart = PBL_UART_INIT(sym, _name, nullptr, &pbl_uart_stm32f4_ops, _baudrate), \
+    .dev = (_dev),                                                                \
+  };                                                                              \
   PBL_DEVICE_REGISTER(sym, &sym.uart.dev)

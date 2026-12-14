@@ -13,12 +13,13 @@
 #include <pbl/util/bits.h>
 #include <pbl/util/math.h>
 #include <pbl/util/misc.h>
+#include <pbl/util/size.h>
 #include <pbl/util/units.h>
 
 #define RELOAD_MAX 0xFFFFU
 
 static const struct pbl_pwm_stm32 *prv_pwm(const struct pbl_pwm_controller *ctrl) {
-  return container_of(ctrl, const struct pbl_pwm_stm32, ctrl);
+  return PBL_CONTAINER_OF(ctrl, const struct pbl_pwm_stm32, ctrl);
 }
 
 static void prv_clock(const struct pbl_pwm_stm32 *pwm, bool enable) {
@@ -61,8 +62,8 @@ static void prv_oc_init(const struct pbl_pwm_stm32 *pwm, uint8_t channel, uint32
   const uint32_t ccer_shift = channel * 4U;
 
   tim->CCER &= ~(TIM_CCER_CC1E << ccer_shift);
-  *ccmr = (*ccmr & ~(0xFFU << ccmr_shift)) |
-          ((TIM_OCMode_PWM1 | TIM_OCPreload_Enable) << ccmr_shift);
+  *ccmr =
+      (*ccmr & ~(0xFFU << ccmr_shift)) | ((TIM_OCMode_PWM1 | TIM_OCPreload_Enable) << ccmr_shift);
   (&tim->CCR1)[channel] = pulse;
   tim->CCER = (tim->CCER & ~((TIM_CCER_CC1P | TIM_CCER_CC1NP) << ccer_shift)) |
               ((TIM_CCER_CC1E | (inversed ? TIM_CCER_CC1P : 0U)) << ccer_shift);
@@ -113,7 +114,7 @@ static int prv_apply(const struct pbl_pwm_controller *ctrl, uint8_t channel,
 
   const uint32_t tick_hz = clock / (prescaler + 1U);
   const uint32_t pulse =
-      MIN((uint32_t)(((uint64_t)state->duty_cycle * tick_hz) / PBL_NSEC_PER_SEC), reload + 1U);
+      PBL_MIN((uint32_t)(((uint64_t)state->duty_cycle * tick_hz) / PBL_NSEC_PER_SEC), reload + 1U);
 
   if (st->running == 0U) {
     // TIMx stops in STOP mode.
@@ -145,10 +146,10 @@ static int prv_apply(const struct pbl_pwm_controller *ctrl, uint8_t channel,
 }
 
 int pbl_pwm_stm32_init(const struct pbl_device *dev) {
-  const struct pbl_pwm_stm32 *pwm = container_of(dev, const struct pbl_pwm_stm32, ctrl.dev);
+  const struct pbl_pwm_stm32 *pwm = PBL_CONTAINER_OF(dev, const struct pbl_pwm_stm32, ctrl.dev);
   int ret;
 
-  for (uint8_t i = 0U; i < ARRAY_LENGTH(pwm->out); i++) {
+  for (uint8_t i = 0U; i < PBL_ARRAY_SIZE(pwm->out); i++) {
     if (!pbl_gpio_is_connected(&pwm->out[i])) {
       continue;
     }

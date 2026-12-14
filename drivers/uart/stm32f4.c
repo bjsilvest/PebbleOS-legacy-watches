@@ -10,10 +10,9 @@
 #include <pbl/drivers/gpio/stm32f4.h>
 #include <pbl/drivers/uart.h>
 #include <pbl/drivers/uart/stm32f4.h>
-#include <pbl/kernel/irq.h>
-
 #include <pbl/kernel/assert.h>
 #include <pbl/kernel/fatal.h>
+#include <pbl/kernel/irq.h>
 #include <pbl/util/misc.h>
 
 // Fixed point precision for the baud rate divider, as the ST library uses.
@@ -344,7 +343,7 @@ void uart_clear_rx_dma_buffer(UARTDevice *dev) {
 ///////////////////////////////////////////////////////////////////////////////
 
 static UARTDevice *prv_dev(const struct pbl_uart *uart) {
-  return container_of(uart, const struct pbl_uart_stm32f4, uart)->dev;
+  return PBL_CONTAINER_OF(uart, const struct pbl_uart_stm32f4, uart)->dev;
 }
 
 static void prv_class_rx(UARTDevice *dev, uint8_t data, const UARTRXErrorFlags *err_flags) {

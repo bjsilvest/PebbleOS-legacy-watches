@@ -6,20 +6,23 @@
 //! strength does not change as the battery discharges. H-bridge (snowy): 50%
 //! is stopped and lower duty cycles run the motor in reverse, for braking.
 
-#include <pbl/drivers/pmic.h>
-#include <pbl/drivers/pwm.h>
+#ifdef CONFIG_CHARGER_AS3701B
+#include <pbl/drivers/power/charger/as3701b.h>
+#endif
+#include <pbl/drivers/pwm/driver.h>
 #include <pbl/drivers/vibe.h>
 #include <pbl/drivers/vibe/pwm.h>
-#include <pbl/services/battery/battery_monitor.h>
-#include <pbl/services/battery/battery_state.h>
 #include <pbl/util/math.h>
 #include <pbl/util/misc.h>
+
+#include <pebble/services/battery/battery_monitor.h>
+#include <pebble/services/battery/battery_state.h>
 
 //! Duty cycles are integers in [0, 100].
 #define PWM_DUTY_CYCLE_FULL (100)
 
 static const struct pbl_vibe_pwm *prv_get(const struct pbl_vibe *vibe) {
-  return container_of(vibe, const struct pbl_vibe_pwm, vibe);
+  return PBL_CONTAINER_OF(vibe, const struct pbl_vibe_pwm, vibe);
 }
 
 static uint32_t prv_duty_cycle_off(const struct pbl_vibe_pwm *dev) {
@@ -41,10 +44,14 @@ static int prv_init(const struct pbl_vibe *vibe) {
 }
 
 static uint16_t prv_get_vsys_mv(void) {
-  if (battery_get_charge_state().is_plugged) {
-    // Plugged in: the motor runs from Vsys rather than Vbat.
-    return pmic_get_vsys();
+#ifdef CONFIG_CHARGER_AS3701B
+  uint16_t mv;
+
+  // Plugged in: the motor runs from Vsys rather than Vbat.
+  if (battery_get_charge_state().is_plugged && pbl_charger_as3701b_get_vsup_mv(&mv) == 0) {
+    return mv;
   }
+#endif
   return battery_state_get_voltage();
 }
 
@@ -57,7 +64,7 @@ static uint32_t prv_duty_cycle(const struct pbl_vibe_pwm *dev, int8_t strength) 
   }
 
   // Treat "reverse" strength as forward strength.
-  uint32_t duty_cycle = ABS(strength);
+  uint32_t duty_cycle = PBL_ABS(strength);
 
   if (dev->vsys_scale > 0U) {
     const uint16_t vsys_mv = prv_get_vsys_mv();
@@ -66,7 +73,7 @@ static uint32_t prv_duty_cycle(const struct pbl_vibe_pwm *dev, int8_t strength) 
     }
   }
 
-  return MIN(duty_cycle, PWM_DUTY_CYCLE_FULL);
+  return PBL_MIN(duty_cycle, PWM_DUTY_CYCLE_FULL);
 }
 
 static void prv_raw_ctl(const struct pbl_vibe_pwm *dev, bool on, uint32_t duty_cycle) {

@@ -10,15 +10,14 @@
 
 #include <errno.h>
 
-#include <pbl/drivers/rtc.h>
+#include <pbl/drivers/rtc/driver.h>
 #include <pbl/drivers/rtc/stm32f4.h>
 #include <pbl/kernel/delay.h>
 #include <pbl/kernel/irq.h>
 #include <pbl/kernel/types.h>
-#include <pbl/services/time.h>
-#include <pbl/system/rtc_registers.h>
-
 #include <pbl/soc/stm32/regs.h>
+#include <pbl/system/rtc_registers.h>
+#include <pbl/util/time.h>
 
 #define LSE_HZ 32768U
 
@@ -195,7 +194,8 @@ static const struct pbl_rtc_ops s_ops = {
 };
 
 PBL_DEVICE_STATE_DEFINE(pbl_rtc_stm32f4);
-const struct pbl_rtc pbl_rtc_stm32f4 = PBL_RTC_INIT(pbl_rtc_stm32f4, "rtc", prv_init, &s_ops);
+const struct pbl_rtc pbl_rtc_stm32f4 =
+    PBL_RTC_INIT(pbl_rtc_stm32f4, "rtc", prv_init, nullptr, &s_ops);
 PBL_DEVICE_REGISTER(pbl_rtc_stm32f4, &pbl_rtc_stm32f4.dev);
 
 // Backup registers
@@ -220,7 +220,7 @@ static void prv_rtc_wkup_irq_handler(void) {
   }
 }
 
-PBL_IRQ_CONNECT(RTC_WKUP, 14, prv_rtc_wkup_irq_handler, , 0);
+PBL_IRQ_CONNECT(RTC_WKUP, 13, prv_rtc_wkup_irq_handler, , 0);
 
 uint32_t stm32_rtc_wakeup_max_us(void) {
   return (uint32_t)((65536ULL * 1000000U) / WAKEUP_HZ);

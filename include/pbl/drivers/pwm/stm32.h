@@ -7,8 +7,7 @@
 #include <stdint.h>
 
 #include <pbl/drivers/gpio.h>
-#include <pbl/drivers/pwm.h>
-
+#include <pbl/drivers/pwm/driver.h>
 #include <pbl/soc/stm32/regs.h>
 
 /**
@@ -71,18 +70,18 @@ int pbl_pwm_stm32_init(const struct pbl_device *dev);
  * @param _af Alternate function of the outputs.
  * @param ... Outputs of channels 0 to 3 (CH1 to CH4), from PBL_GPIO().
  */
-#define PBL_PWM_STM32_DEFINE(sym, _name, _timer, _rcc, _apb2, _af, ...)                         \
-  PBL_PWM_CONTROLLER_STATE_DEFINE(sym, 4);                                                      \
-  static struct pbl_pwm_stm32_state sym##_stm32_state;                                          \
-  const struct pbl_pwm_stm32 sym = {                                                            \
+#define PBL_PWM_STM32_DEFINE(sym, _name, _timer, _rcc, _apb2, _af, ...)                           \
+  PBL_PWM_CONTROLLER_STATE_DEFINE(sym, 4);                                                        \
+  static struct pbl_pwm_stm32_state sym##_stm32_state;                                            \
+  const struct pbl_pwm_stm32 sym = {                                                              \
     .ctrl = PBL_PWM_CONTROLLER_INIT(sym, _name, pbl_pwm_stm32_init, nullptr, &pbl_pwm_stm32_ops), \
-    .state = &sym##_stm32_state,                                                                \
-    .timer = (_timer),                                                                          \
-    .rcc = (_rcc),                                                                              \
-    .apb2 = (_apb2),                                                                            \
-    .af = (_af),                                                                                \
-    .out = {__VA_ARGS__},                                                                       \
-  };                                                                                            \
+    .state = &sym##_stm32_state,                                                                  \
+    .timer = (_timer),                                                                            \
+    .rcc = (_rcc),                                                                                \
+    .apb2 = (_apb2),                                                                              \
+    .af = (_af),                                                                                  \
+    .out = {__VA_ARGS__},                                                                         \
+  };                                                                                              \
   PBL_DEVICE_REGISTER(sym, &sym.ctrl.dev)
 
 /** @} */
