@@ -36,19 +36,26 @@
         *(.bss.kstack.*)
 
         /* NimBLE, but for buffer pools left in SRAM for a larger kernel heap here (the thread
-           stacks take much of CCM since 4.47), and, with the DA1468X, the UART RX DMA buffer,
-           which must stay in SRAM. */
+           stacks take much of CCM since 4.47). */
 #if defined(CONFIG_BOARD_SPALDING)
         EXCLUDE_FILE(*transport.c.obj *os_msys.c.obj) *nimble.dir*(.bss .bss.* COMMON)
-#elif defined(CONFIG_BT_CONTROLLER_DA1468X)
-        EXCLUDE_FILE(*hci_uart_legacy.c.obj) *nimble.dir*(.bss .bss.* COMMON)
 #else
         EXCLUDE_FILE(*transport.c.obj) *nimble.dir*(.bss .bss.* COMMON)
 #endif
+        /* Its port, bond store and HCI transport, built on their own since 4.48. The transport's
+           UART RX DMA buffer, only there with the DA1468X, must stay in SRAM. */
+        *third_party__nimble__port.dir*(.bss .bss.* COMMON)
+        *third_party__nimble__store.dir*(.bss .bss.* COMMON)
+#ifndef CONFIG_BT_CONTROLLER_DA1468X
+        *third_party__nimble__transport.dir*(.bss .bss.* COMMON)
+#endif
         /* The app mic stream's state and encoded frame. */
         *services__mic_stream.dir*(.bss .bss.*)
+        /* Kernel-only state that pushed SRAM over in v4.48, and on spalding already in v4.42. */
+        *subsys__analytics.dir*(.bss .bss.*)
+        *services__music.dir*(.bss .bss.*)
 #ifdef CONFIG_BOARD_SPALDING
-        /* Kernel-only state that pushed spalding's SRAM over in v4.42. */
+        *services__activity.dir*(.bss .bss.*)
         *do_not_disturb.c.obj(.bss .bss.*)
         *kernel_ui.c.obj(.bss .bss.*)
 #endif
@@ -105,5 +112,12 @@
     .kernel_heap (NOLOAD) : {
         _heap_start = .;
     } >REGION_KERNEL_HEAP
-    _heap_end = __kernel_ram_end__;
+    _heap_end = __kernel_heap_end__;
     ASSERT(_heap_start <= _heap_end, "Kernel RAM overflows into the RAM reserved after it")
+#if CONFIG_CCM_SIZE
+    /* The heap is not the last thing in SRAM here, so check what is. */
+    ASSERT(__bss_end <= __kernel_ram_end__, "Kernel SRAM overflows into the RAM reserved after it")
+#if !CONFIG_ISR_STACK_CCM
+    ASSERT(_estack <= __kernel_ram_end__, "Kernel SRAM overflows into the RAM reserved after it")
+#endif
+#endif
