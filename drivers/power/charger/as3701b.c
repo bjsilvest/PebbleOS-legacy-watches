@@ -57,7 +57,11 @@ enum {
 // PMIC GPIO driving the battery divider enable
 #define PMIC_GPIO5 PBL_BIT(4)
 
-//! The interrupt handler has no context: one PMIC per board.
+//! Reported when the PMIC did not answer at init. A made-up low value would make the system try,
+//! and fail, to power off through the absent PMIC.
+#define BATTERY_NOMINAL_MV 3900
+
+//! The interrupt handler has no context: one PMIC per board. Null if it did not answer at init.
 static const struct pbl_charger_as3701b *s_pmic;
 
 //! GPIO output states, so single outputs change without a read-modify-write.
@@ -229,13 +233,15 @@ static int prv_init(const struct pbl_charger *charger) {
     return ret;
   }
 
-  // Absent under emulation
+  // The system uses the charger throughout and asserts that it is ready: without the PMIC, as
+  // under emulation, come up with a nominal battery instead of failing.
   if (prv_read(pmic, REG_CHIP_ID, &chip_id) != 0) {
-    return -ENODEV;
+    PBL_LOG_ERR("AS3701B not found; battery state unknown");
+    return 0;
   }
   if (chip_id != AS3701B_CHIP_ID) {
     PBL_LOG_ERR("AS3701B whoami 0x%x, expecting 0x%x", chip_id, AS3701B_CHIP_ID);
-    return -ENODEV;
+    return 0;
   }
 
   s_pmic = pmic;
@@ -310,6 +316,15 @@ static int prv_get_measurements(const struct pbl_charger *charger,
   uint32_t vref_total;
   uint32_t vmon_total;
 
+  // No current or temperature measurement
+  meas->current_ua = 0;
+  meas->temp_mc = 25000;
+
+  if (s_pmic == nullptr) {
+    meas->voltage_mv = BATTERY_NOMINAL_MV;
+    return 0;
+  }
+
   // PMIC GPIO5 driven low enables the battery divider
   if (prv_set_gpio_outputs(pmic, PMIC_GPIO5, 0) != 0) {
     PBL_LOG_WRN("Failed to enable battery measure. Battery voltage reading will be bogus.");
@@ -317,11 +332,8 @@ static int prv_get_measurements(const struct pbl_charger *charger,
   pbl_adc_stm32_read(pmic->vbat_adc_channel, &pmic->vbat_adc_pin, &vref_total, &vmon_total);
   (void)prv_set_gpio_outputs(pmic, 0, PMIC_GPIO5);
 
-  // No current or temperature measurement
   meas->voltage_mv = (int32_t)pbl_adc_stm32_to_mv(
       vref_total, vmon_total, pmic->vbat_scale_numerator, pmic->vbat_scale_denominator);
-  meas->current_ua = 0;
-  meas->temp_mc = 25000;
 
   return 0;
 }
