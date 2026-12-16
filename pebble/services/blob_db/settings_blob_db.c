@@ -865,7 +865,9 @@ int settings_blob_db_insert_with_timestamp(const uint8_t *key, int key_len, cons
   // Keep suppressed through prefs_private_handle_blob_db_event() because validation failures
   // can trigger prefs_private_write_backing() which would fire the callback again.
   s_suppress_change_callback = true;
-  status = pbl_settings_set(&file, key, key_len, val, val_len);
+  // Keep the time of the change: the time of the sync would make the value look newer than the
+  // ones of another phone, which would then be refused.
+  status = pbl_settings_set_with_timestamp(&file, key, key_len, val, val_len, (uint32_t)timestamp);
 
   if (status >= 0) {
     // Mark as synced - the record came from the phone so it's already in sync
