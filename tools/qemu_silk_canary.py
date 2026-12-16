@@ -69,6 +69,8 @@ BOARDS = {
         "resources_begin": 0x120000,
         "flash_args": lambda path: ["-drive", f"if=mtd,format=raw,file={path}"],
         "cpu": "cortex-m3",
+        # No console in the firmware, so no boot message
+        "boot_message": False,
     },
 }
 BOARDS["spalding"] = dict(
@@ -260,9 +262,10 @@ def main():
         guard_hits = log.count(GUARD_MESSAGE)
         print(f"flash guard assertions     {guard_hits}")
         ok &= guard_hits == 0
-        boots = log.count(BOOT_MESSAGE)
-        print(f"firmware boots             {boots}")
-        ok &= boots == 1
+        if board.get("boot_message", True):
+            boots = log.count(BOOT_MESSAGE)
+            print(f"firmware boots             {boots}")
+            ok &= boots == 1
         crashes = max(log.count(CRASH_MESSAGE), log.count(RESET_MESSAGE))
         print(f"crashes                    {crashes}")
         ok &= crashes == 0
