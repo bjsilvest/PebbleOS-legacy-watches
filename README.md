@@ -38,7 +38,7 @@ Then point the firmware build at them:
 
 ```shell
 pbl configure --board silk \
-  -DCONFIG_BT_HCI_UART=y -DCONFIG_BT_CONTROLLER_DA1468X=y \
+  -DCONFIG_NIMBLE_HCI_UART_STM32=y -DCONFIG_BT_CONTROLLER_DA1468X=y \
   -DCONFIG_BT_DA1468X_STAGE2_IMAGE=$PWD/tools/silk_bt/build/silk_bt_stage2.bin \
   -DCONFIG_BT_DA1468X_CONTROLLER_IMAGE=$PWD/tools/silk_bt/build/silk_bt.bin
 pbl bundle
