@@ -46,7 +46,7 @@ int pbl_time_minute_of_day_adjust(int minute, int delta) {
   return minute;
 }
 
-void pbl_time_breakdown(time_t t, struct tm *tm) {
+void pbl_time_breakdown(time_t t, struct pbl_tm *tm) {
   int32_t days = t / PBL_SEC_PER_DAY;
   int32_t rem = t % PBL_SEC_PER_DAY;
   while (rem < 0) {
@@ -93,4 +93,13 @@ void pbl_time_breakdown(time_t t, struct tm *tm) {
     days -= ip[tm->tm_mon];
   }
   tm->tm_mday = days + 1;
+}
+
+time_t pbl_time_from_time32(pbl_time32_t t, time_t reference) {
+  if (reference <= INT32_MAX) {
+    return t;
+  }
+  // The signed difference of the low 32 bits is the offset to the closest match.
+  const int32_t delta = (int32_t)((uint32_t)t - (uint32_t)reference);
+  return reference + delta;
 }

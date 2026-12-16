@@ -5,7 +5,11 @@ pbl_library()
 pbl_include_directories(.)
 pbl_library_sources(
   init.c
-  sleep.c
-  idle.c
+  reset.c
+  syscfg.c
+  lpsys.c
+  lpsys_halt.c
+  mpu_regions.c
+  retained.c
 )
-pbl_linker_sources(ramfunc ramfunc.ld)
+pbl_library_sources_ifdef(CONFIG_CPU_IDLE idle.c)

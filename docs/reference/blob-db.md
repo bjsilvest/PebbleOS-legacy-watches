@@ -3,10 +3,10 @@
 BlobDB is the key-value store the phone uses to push data to the watch
 (notifications, timeline pins, app metadata, weather, settings, …). Two
 Pebble Protocol endpoints speak it: `0xb1db` for phone-initiated writes
-(`fw/services/blob_db/endpoint.c`) and `0xb2db` for watch-initiated
-sync (`fw/services/blob_db/endpoint2.c`). Command opcodes and
-response codes are in `include/pbl/services/blob_db/endpoint_private.h`,
-database ids in `include/pbl/services/blob_db/api.h`. All multi-byte
+(`pebble/services/blob_db/endpoint.c`) and `0xb2db` for watch-initiated
+sync (`pebble/services/blob_db/endpoint2.c`). Command opcodes and
+response codes are in `pebble/include/pebble/services/blob_db/endpoint_private.h`,
+database ids in `pebble/include/pebble/services/blob_db/api.h`. All multi-byte
 fields are little-endian.
 
 ## Commands (endpoint `0xb1db`)
@@ -66,4 +66,17 @@ in `endpoint2.c`.
 | `0x06` | iOSNotifPref |        |               |
 
 New databases register a `BlobDBId` and an entry in `s_blob_dbs` in
-`fw/services/blob_db/api.c`.
+`pebble/services/blob_db/api.c`.
+
+## App permissions
+
+Firmware with capability bit 27 (`app_permissions_support`) accepts an optional
+little-endian `uint32_t` permissions field appended to existing AppDB metadata.
+The watch keeps it in a separate record keyed by the app UUID. Only the
+extended form sets or clears it; legacy-size metadata leaves it unchanged. The
+watch trusts the companion to set it only from its own consent UI, see the
+Trust section of [Local microphone capture](local-microphone.md).
+
+| Bit | Permission |
+|---|---|
+| 0 | Microphone, see [Local microphone capture](local-microphone.md) |

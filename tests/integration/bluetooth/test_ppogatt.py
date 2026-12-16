@@ -1,19 +1,21 @@
 # SPDX-FileCopyrightText: 2026 Core Devices LLC
 # SPDX-License-Identifier: Apache-2.0
 
-"""The Pebble Protocol over GATT, as the watch runs it: windows sized to the
-link, transfers larger than a window, resets from either side, lost
-packets, and the versions it agrees on with a phone hosting the service."""
+"""The Pebble Protocol over GATT, as the watch runs it: the windows it agrees
+on, transfers larger than a window, dictation with late Acks, resets from
+either side, lost packets, and the versions it agrees on with a phone
+hosting the service."""
 
 import re
 import time
 import uuid
 
 import pytest
-from harness.ble import FORWARD, PPOG_FORWARD_META
-from harness.ble.ppogatt import SN_MOD
+from harness.ble import FORWARD, PPOG_FORWARD_META, REVERSED
+from harness.ble.ppogatt import SN_MOD, LateAcks
 from harness.errors import Unsupported, WatchTimeout
 from harness.helpers.ui import Ui
+from harness.helpers.voice import VoicePhone, assert_session_ends, start
 
 pytestmark = pytest.mark.integration_boards("qemu_emery", "getafix@dvt2")
 BOTH = pytest.mark.variants("normal", "prf")
@@ -23,20 +25,30 @@ SESSION_OPENED = (
 )
 SESSION_CLOSED = r"Session event: is_open=0"
 MIN_MTU = 23
-# What the harness asks for; the watch supports up to 256.
+# What the harness asks for; the watch supports up to 247.
 LARGE_MTU = 339
 # The windows the harness offers.
 PHONE_WINDOW = 25
-V0_WINDOW = 4
 PINGS = 100
+STRESS_ROUNDS = 10
 SETTLE_S = 5.0
 APP_UUID = uuid.UUID("3b0b7c4f-0e1a-4d3a-9c47-6a0c3d1e2f50")
+# An idle link: 45 ms, peripheral latency 30. With Acks 6 events late,
+# about 14 audio frames are in flight: more than a window of 4, fewer than
+# 25. A watch quiet for 3 events, longer than the emulator stalls, sleeps.
+IDLE_LINK = LateAcks(interval_s=0.045, latency=30, events=6, quiet_events=3)
+DICTATION_S = 3.0
+FRAME_S = 0.02
+DROPPED_FRAMES = r"Dropped \d+ frames during audio transfer"
 
 
-def _meta(min_version, max_version, app=None, session_type=True):
+def _meta(min_version, max_version, app=None):
     """A forward PPoGATT meta characteristic value."""
-    value = bytes([min_version, max_version]) + (app.bytes if app else bytes(16))
-    return value + bytes([0]) if session_type else value
+    return (
+        bytes([min_version, max_version])
+        + (app.bytes if app else bytes(16))
+        + bytes([0])
+    )
 
 
 def _opened(dut, since, timeout=15):
@@ -80,15 +92,15 @@ def _ping_all(pebble, count, timeout=60.0):
 
 @BOTH
 @pytest.mark.parametrize("mtu", [MIN_MTU, LARGE_MTU], ids=["mtu23", "mtu_large"])
-def test_window_follows_mtu(dut, watch, phones, mtu):
-    """With the minimum MTU the watch sends a full window, with a large one
-    the version 0 window; either way it takes the phone's."""
+def test_window_is_phones(dut, watch, phones, mtu):
+    """Whatever the MTU, the watch offers its largest window and takes the
+    phone's."""
     since = dut.logs.mark()
     phone = phones(mtu=mtu).connect()
     role, version, tx, rx = _opened(dut, since)
     assert (role, version) == ("reversed", 1)
-    assert phone.link.att_mtu == min(mtu, 256)
-    assert tx == (PHONE_WINDOW if mtu == MIN_MTU else V0_WINDOW)
+    assert phone.link.att_mtu == min(mtu, 247)
+    assert tx == PHONE_WINDOW
     assert 0 < rx <= PHONE_WINDOW
 
 
@@ -116,6 +128,66 @@ def test_large_transfer(dut, watch, phones, mtu):
         if b"".join(bytes(r) for r in rows) == image.tobytes():
             return
     pytest.fail("the screenshot differs from the screen")
+
+
+@pytest.mark.parametrize("accept_parameters", [False, True], ids=["kept", "granted"])
+def test_transfers_among_messages(dut, watch, phones, accept_parameters):
+    """Screenshots sent while a hundred messages are answered, round after
+    round, with the link's parameters changing under them when the phone
+    grants what each transfer asks for: nothing is lost and the session
+    stays up."""
+    from libpebble2.protocol.system import Ping, PingPong, Pong
+
+    phone = _settled(phones(accept_parameters=accept_parameters).connect())
+    since = dut.logs.mark()
+    size = None
+    for _ in range(STRESS_ROUNDS):
+        pongs = phone.pebble.get_endpoint_queue(PingPong)
+        try:
+            for cookie in range(PINGS):
+                phone.pebble.send_packet(
+                    PingPong(cookie=cookie, message=Ping(idle=False))
+                )
+            rows = phone.screenshot()
+            assert len({len(r) for r in rows}) == 1
+            assert size in (None, (len(rows[0]), len(rows)))
+            size = (len(rows[0]), len(rows))
+
+            cookies = set()
+            deadline = time.monotonic() + 60
+            while len(cookies) < PINGS:
+                message = pongs.get(timeout=max(0.0, deadline - time.monotonic()))
+                if isinstance(message.message, Pong):
+                    cookies.add(message.cookie)
+        finally:
+            pongs.close()
+    assert phone.link.is_connected
+    assert dut.logs.find(SESSION_CLOSED, since) is None
+
+
+@pytest.mark.requires_config(
+    "CONFIG_SHELL", "CONFIG_SERVICE_VOICE", "CONFIG_SERVICE_VOICE_ENDPOINT"
+)
+@pytest.mark.parametrize("ppogatt", [REVERSED, FORWARD])
+def test_dictation_with_late_acks(dut, prompt, watch, phones, ppogatt):
+    """Dictation started on an idle link sends every audio frame: the
+    window covers the Acks' round trip, so the watch always has a packet to
+    send and never skips the events that bring them."""
+    phone = _settled(phones(ppogatt=ppogatt, late_acks=IDLE_LINK).connect())
+    voice = VoicePhone(phone.pebble)
+    since = dut.logs.mark()
+    start(prompt)
+    session = voice.wait_session()
+    voice.wait_frames(session, 1)
+    time.sleep(DICTATION_S)
+    prompt("pebble voice stop")
+    # The watch logs its drops before the stop it queues behind the frames.
+    voice.wait_stopped(session)
+    voice.send_result(session, ["hello"])
+    dropped = dut.logs.find(DROPPED_FRAMES, since)
+    assert dropped is None, str(dropped)
+    assert len(session.frames) >= 0.9 * DICTATION_S / FRAME_S
+    assert_session_ends(prompt, voice)
 
 
 @BOTH
@@ -174,30 +246,27 @@ def test_watch_resends_lost_data(dut, watch, phones):
 
 @BOTH
 @pytest.mark.parametrize(
-    "meta,version,window",
-    [
-        (_meta(0, 0, session_type=False), 0, V0_WINDOW),
-        (PPOG_FORWARD_META, 1, None),
-        (_meta(0, 5), 1, None),
-    ],
-    ids=["v0", "v1", "newer"],
+    "meta",
+    [PPOG_FORWARD_META, _meta(0, 5)],
+    ids=["v1", "newer"],
 )
-def test_forward_version(dut, watch, phones, meta, version, window):
-    """A phone hosting the service gets the highest version both support."""
+def test_forward_version(dut, watch, phones, meta):
+    """A phone hosting the service gets version 1, the only one, and the
+    watch takes the phone's TX window."""
     since = dut.logs.mark()
     phone = phones(ppogatt=FORWARD, forward_meta=meta).connect()
-    role, agreed, tx, rx = _opened(dut, since)
-    assert (role, agreed) == ("forward", version)
-    if window is not None:
-        assert (tx, rx) == (window, window)
+    role, agreed, tx, _rx = _opened(dut, since)
+    assert (role, agreed) == ("forward", 1)
+    assert tx == PHONE_WINDOW
     assert phone.watch_version() is not None
 
 
 @BOTH
-def test_forward_version_unsupported(dut, watch, phones):
-    """A phone that needs a newer version than the watch's gets no session."""
+@pytest.mark.parametrize("meta", [_meta(0, 0), _meta(2, 2)], ids=["older", "newer"])
+def test_forward_version_unsupported(dut, watch, phones, meta):
+    """A phone that does not speak the watch's version gets no session."""
     since = dut.logs.mark()
-    phone = phones(ppogatt=FORWARD, forward_meta=_meta(2, 2))
+    phone = phones(ppogatt=FORWARD, forward_meta=meta)
     with pytest.raises(WatchTimeout):
         phone.connect()
     dut.wait_for_log(r"Failed handling PPoGATT meta", 10, since)
@@ -205,16 +274,11 @@ def test_forward_version_unsupported(dut, watch, phones):
 
 
 @BOTH
-def test_forward_app_session(dut, build, watch, phones):
-    """A third-party app's service opens an app session; PRF only talks to
-    the Pebble app."""
+def test_forward_app_service_refused(dut, watch, phones):
+    """A third-party app's service gets no session."""
     since = dut.logs.mark()
     phone = phones(ppogatt=FORWARD, forward_meta=_meta(0, 1, APP_UUID))
-    if build.variant == "prf":
-        with pytest.raises(WatchTimeout):
-            phone.connect()
-        dut.wait_for_log(r"not connecting in PRF", 10, since)
-        return
-    phone.connect()
-    prefix = str(APP_UUID)[:8]
-    dut.wait_for_log(rf"is_open=1, destination=A, app_uuid=\{{{prefix}", 10, since)
+    with pytest.raises(WatchTimeout):
+        phone.connect()
+    dut.wait_for_log(r"Not the service of the Pebble app", 10, since)
+    assert not dut.logs.find(SESSION_OPENED, since)

@@ -1,18 +1,28 @@
 # SPDX-FileCopyrightText: 2026 Core Devices LLC
 # SPDX-License-Identifier: Apache-2.0
 
-config CRC_SF32LB
-    bool "SiFli SF32LB CRC unit"
-    default y if SOC_SF32LB52
-    select HAL_SIFLI
-    select CRC_HW_ACCEL
+menuconfig CRC_HW
+    bool "Hardware CRC units"
+    depends on CRC
     help
-      Computes CRC-32 and the legacy checksum on the SF32LB CRC unit.
+      CRC unit class (pbl/drivers/crc.h) and its drivers, which the CRC
+      subsystem uses instead of computing in software.
 
-if CRC_SF32LB
+if CRC_HW
 
 module = DRIVER_CRC
 module-str = CRC
 source "subsys/logging/Kconfig.template.log_level"
 
-endif
+rsource "Kconfig.sf32lb"
+rsource "Kconfig.stm32"
+
+config CRC_SHELL
+    bool "Shell commands"
+    default DRIVER_SHELL
+    depends on SHELL && CRC_HW_ACCEL
+    help
+      The crc shell command, to check the CRC unit against the software
+      implementation and time both.
+
+endif # CRC_HW

@@ -61,7 +61,7 @@ class PebbleData:
 
 
 def local_address(dut):
-    """The watch's address, as ``bt mac`` prints it."""
+    """The watch's address, as ``pebble bt mac`` prints it."""
     (line,) = dut.prompt(dut.command("bt_mac"))
     octets = line.strip().removeprefix("0x")
     return ":".join(octets[i : i + 2] for i in range(0, 12, 2)).upper()
@@ -69,6 +69,8 @@ def local_address(dut):
 
 def scan(dut, duration=SCAN_S, link=None):
     """The watch's advertising heard within ``duration``, or None."""
+    if link is None and not dut.ble_controller:
+        pytest.skip("no controller to scan from")
     scanner = Scanner(link=link) if link else Scanner(dut.ble_controller)
     return scanner.scan(duration).get(local_address(dut))
 

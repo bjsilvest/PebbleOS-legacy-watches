@@ -1,9 +1,12 @@
 # SPDX-FileCopyrightText: 2024 Google LLC
 # SPDX-License-Identifier: Apache-2.0
 
+import os
+
 import inject_metadata
+import pebble_project
+from waflib import Logs
 from waflib.Configure import conf
-from waflib.Errors import BuildError
 
 
 def configure(conf):
@@ -14,12 +17,20 @@ def configure(conf):
     :return: None
     """
     CROSS_COMPILE_PREFIX = "arm-none-eabi-"
+    path = conf.environ.get("PATH", "").split(os.pathsep)
 
-    conf.env.AS = CROSS_COMPILE_PREFIX + "gcc"
-    conf.env.AR = CROSS_COMPILE_PREFIX + "ar"
-    conf.env.CC = CROSS_COMPILE_PREFIX + "gcc"
-    conf.env.LD = CROSS_COMPILE_PREFIX + "ld"
-    conf.env.SIZE = CROSS_COMPILE_PREFIX + "size"
+    def tool(name):
+        # The absolute path PATH resolves, so the configure log shows the binary that runs (pebble
+        # puts the SDK's toolchain first). Unresolved, waf reports it missing as before.
+        # A list, so a path with spaces stays one argument.
+        name = CROSS_COMPILE_PREFIX + name
+        return [conf.find_binary([name], [""], path) or name]
+
+    conf.env.AS = tool("gcc")
+    conf.env.AR = tool("ar")
+    conf.env.CC = tool("gcc")
+    conf.env.LD = tool("ld")
+    conf.env.SIZE = tool("size")
 
     optimize_flag = "-Os"
 
@@ -67,6 +78,10 @@ def configure(conf):
     ]
     if "FROZEN_AT_REVISION" not in conf.env.PLATFORM:
         pebble_linkflags.append("-nostartfiles")
+        # Without crt0 nothing pulls __errno out of libc before the linker script loads libm.a,
+        # which lands after gcc's -lgcc -lc group. Link libm ahead of that group (LDFLAGS end
+        # the link line) so libc resolves what sqrtf, fmod and friends reference.
+        conf.env.append_value("LDFLAGS", ["-lm"])
 
     conf.env.prepend_value("CFLAGS", pebble_cflags)
     conf.env.prepend_value("LINKFLAGS", pebble_linkflags)
@@ -139,6 +154,7 @@ def gen_inject_metadata_rule(
     has_pkjs,
     has_worker,
     max_binary_size=None,
+    project_info=None,
 ):
     """
     Copy from src_bin_file to dst_bin_file and inject the correct meta-data into the
@@ -152,6 +168,7 @@ def gen_inject_metadata_rule(
     :param has_pkjs: boolean for whether the project contains code using PebbleKit JS
     :param has_worker: boolean for whether the project has a worker binary
     :param max_binary_size: the platform's maximum app image size, or None for the default
+    :param project_info: the project info, to check its permissions against the binary
     """
 
     def inject_data_rule(task):
@@ -163,12 +180,21 @@ def gen_inject_metadata_rule(
             res_path = None
         tgt_path = task.outputs[0].abspath()
 
+        if project_info is not None:
+            error = pebble_project.undeclared_health_error(
+                project_info, inject_metadata.elf_symbol_names(elf_path)
+            )
+            if error:
+                Logs.error(error)
+                return 1
+
         # First copy the raw bin that the compiler produced to a new location. This way we'll have
         # the raw binary around to inspect just in case anything went wrong while we were injecting
         # metadata.
         cp_result = task.exec_command(f'cp "{bin_path}" "{tgt_path}"')
         if cp_result < 0:
-            raise BuildError(f"Failed to copy {bin_path} to {tgt_path}!")
+            Logs.error(f"Failed to copy {bin_path} to {tgt_path}!")
+            return 1
 
         # Now actually inject the metadata into the new copy of the binary.
         inject_metadata.inject_metadata(

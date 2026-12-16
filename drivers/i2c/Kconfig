@@ -4,24 +4,22 @@
 menuconfig I2C
     bool "I2C"
     help
-      I2C Drivers
+      I2C bus class (pbl/drivers/i2c.h), selected by the drivers of the
+      devices on an I2C bus.
 
 if I2C
 
-config I2C_NRF5
-    bool "Nordic nRF5 I2C Controller"
-    default y if SOC_NRF52
-    select HAL_NORDIC
-    help
-      Support for the Nordic nRF5 I2C controller.
+rsource "Kconfig.nrf5"
+rsource "Kconfig.sf32lb"
+rsource "Kconfig.stm32"
 
-config I2C_SF32LB
-    bool "SiFli SF32LB I2C Controller"
-    default y if SOC_SF32LB52
-    select HAL_SIFLI
-    select HAL_SIFLI_I2C
+config I2C_SHELL
+    bool "Shell commands"
+    default DRIVER_SHELL
+    depends on SHELL && DEVICE_NAMES
     help
-      Support for the SiFli SF32LB I2C controller.
+      The i2c shell command, to list the buses, scan them and read or
+      write device registers.
 
 module = DRIVER_I2C
 module-str = I2C

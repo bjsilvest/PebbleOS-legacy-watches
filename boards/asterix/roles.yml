@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+console_uart: uart0
+display: display
+backlight: backlight
+flash: flash0
+accel: lsm6dso
+mag: mmc5603nj
+als: opt3001
+pressure: bmp390
+vibe: drv2604
+mic: mic
+speaker: speaker
+die_temp: temp
+battery: battery
+charger: pmic
+watchdog: wdt
+rng: rng
+socinfo: ficr
+system_clocksource: rtc1_timer
+system_clockevent: rtc1_timer
+reset_cause: clock

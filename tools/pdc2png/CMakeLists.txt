@@ -12,36 +12,44 @@ add_executable(pdc2png
   ${PBL_BASE}/third_party/uzlib/uzlib/src/tinflate.c
   ${PBL_BASE}/third_party/uzlib/uzlib/src/adler32.c
   ${PBL_BASE}/third_party/uzlib/uzlib/src/crc32.c
-  ${PBL_BASE}/fw/applib/graphics/8_bit/bitblt_private.c
-  ${PBL_BASE}/fw/applib/graphics/8_bit/framebuffer.c
-  ${PBL_BASE}/fw/applib/graphics/bitblt.c
-  ${PBL_BASE}/fw/applib/graphics/framebuffer.c
-  ${PBL_BASE}/fw/applib/graphics/gbitmap.c
-  ${PBL_BASE}/fw/applib/graphics/gbitmap_png.c
-  ${PBL_BASE}/fw/applib/graphics/gcolor_definitions.c
-  ${PBL_BASE}/fw/applib/graphics/gdraw_command.c
-  ${PBL_BASE}/fw/applib/graphics/gdraw_command_frame.c
-  ${PBL_BASE}/fw/applib/graphics/gdraw_command_image.c
-  ${PBL_BASE}/fw/applib/graphics/gdraw_command_list.c
-  ${PBL_BASE}/fw/applib/graphics/gdraw_command_sequence.c
-  ${PBL_BASE}/fw/applib/graphics/gpath.c
-  ${PBL_BASE}/fw/applib/graphics/graphics.c
-  ${PBL_BASE}/fw/applib/graphics/graphics_circle.c
-  ${PBL_BASE}/fw/applib/graphics/graphics_line.c
-  ${PBL_BASE}/fw/applib/graphics/graphics_private.c
-  ${PBL_BASE}/fw/applib/graphics/graphics_private_raw.c
-  ${PBL_BASE}/fw/applib/graphics/gtypes.c
+  ${PBL_BASE}/pebble/applib/graphics/8_bit/bitblt_private.c
+  ${PBL_BASE}/pebble/applib/graphics/8_bit/framebuffer.c
+  ${PBL_BASE}/pebble/applib/graphics/bitblt.c
+  ${PBL_BASE}/pebble/applib/graphics/framebuffer.c
+  ${PBL_BASE}/pebble/applib/graphics/gbitmap.c
+  ${PBL_BASE}/pebble/applib/graphics/gbitmap_png.c
+  ${PBL_BASE}/pebble/applib/graphics/gcolor_definitions.c
+  ${PBL_BASE}/pebble/applib/graphics/gdraw_command.c
+  ${PBL_BASE}/pebble/applib/graphics/gdraw_command_frame.c
+  ${PBL_BASE}/pebble/applib/graphics/gdraw_command_image.c
+  ${PBL_BASE}/pebble/applib/graphics/gdraw_command_list.c
+  ${PBL_BASE}/pebble/applib/graphics/gdraw_command_sequence.c
+  ${PBL_BASE}/pebble/applib/graphics/gpath.c
+  ${PBL_BASE}/pebble/applib/graphics/graphics.c
+  ${PBL_BASE}/pebble/applib/graphics/graphics_circle.c
+  ${PBL_BASE}/pebble/applib/graphics/graphics_line.c
+  ${PBL_BASE}/pebble/applib/graphics/graphics_private.c
+  ${PBL_BASE}/pebble/applib/graphics/graphics_private_raw.c
+  ${PBL_BASE}/pebble/applib/graphics/gtypes.c
+  ${PBL_BASE}/lib/util/gmtime.c
   ${PBL_BASE}/lib/util/keyed_circular_cache.c
   ${PBL_BASE}/lib/util/math.c
   ${PBL_BASE}/lib/util/platform.c
+  ${PBL_BASE}/lib/util/time.c
   ${PBL_BASE}/lib/util/trig.c
+  ${PBL_BASE}/tests/stubs/default/app_state.c
+  ${PBL_BASE}/tests/stubs/default/applib_resource.c
+  ${PBL_BASE}/tests/stubs/default/heap.c
+  ${PBL_BASE}/tests/stubs/default/logging.c
+  ${PBL_BASE}/tests/stubs/default/process_regions.c
+  ${PBL_BASE}/tests/stubs/default/pbl_malloc.c
+  ${PBL_BASE}/tests/stubs/default/resources.c
+  ${PBL_BASE}/tests/stubs/default/syscalls.c
 )
 
 target_include_directories(pdc2png PRIVATE
-  # Ahead of the rest: this time.h deliberately shadows the host's.
-  ${PBL_BASE}/lib/c/include
   ${PBL_BASE}/tests/stubs
-  ${PBL_BASE}/tests/fw/graphics
+  ${PBL_BASE}/tests/pebble/graphics
   ${PBL_BASE}/third_party/upng
   ${PBL_BASE}/third_party/upng/upng
   ${PBL_BASE}/third_party/uzlib/uzlib/src
@@ -49,7 +57,8 @@ target_include_directories(pdc2png PRIVATE
   ${PBL_BASE}/include
   ${PBL_BASE}/kernel/arch/posix/include
   ${PBL_BASE}/subsys
-  ${PBL_BASE}/fw
+  ${PBL_BASE}/pebble/include
+  ${PBL_BASE}/pebble
 )
 
 # pdc2png resolves pbi2png against its own directory, so it gets a copy.
@@ -61,17 +70,12 @@ add_custom_command(TARGET pdc2png POST_BUILD
 target_compile_definitions(pdc2png PRIVATE
   UNITTEST
   CONFIG_SCREEN_COLOR_DEPTH_BITS=8
-  # TODO: PBL-21014 Support arbitrary display sizes
-  DISP_COLS=144
-  DISP_ROWS=168
-  DISPLAY_FRAMEBUFFER_BYTES=24192
-  PBL_COLOR
-  PBL_RECT
+  CONFIG_PLATFORM_COLOR=1
+  CONFIG_PLATFORM_DISPLAY_WIDTH=144
+  CONFIG_PLATFORM_DISPLAY_HEIGHT=168
+  CONFIG_PLATFORM_MAX_FONT_GLYPH_SIZE=512
   CONFIG_BOARD_OBELIX=1
   CONFIG_PLATFORM_EMERY=1
-  CONFIG_FLASH_GD25Q256E=1
-  # Check that our <time.h> is the one that got included.
-  _TIME_H_
   "PBI2PNG_EXE=\"pbi2png.py\""
   "UPNG_CONFIG_FILE=\"upng_config.h\""
   UZLIB_CONF_PARANOID_CHECKS=1

@@ -5,46 +5,56 @@
 
 #include <stdint.h>
 
-#include <pbl/drivers/uart.h>
-
-#include <board/board.h>
+#include <pbl/drivers/uart/driver.h>
+#include <pbl/kernel/irq.h>
 
 /**
  * @defgroup drivers_uart_qemu QEMU
  * @ingroup drivers_uart
- * @brief QEMU UART device definition.
+ * @brief @ref drivers_uart driver for the QEMU simple UART.
+ *
+ * The port has no line settings: any baud rate is accepted. While reception is disabled, QEMU
+ * holds the incoming bytes back.
  * @{
  */
 
-/** @brief QEMU UART state, owned by the driver. */
-typedef struct UARTDeviceState {
-  /** Receive handler. */
-  UARTRXInterruptHandler rx_irq_handler;
-  /** Transmit handler. */
-  UARTTXInterruptHandler tx_irq_handler;
-  /** Receive interrupt enabled. */
-  bool rx_int_enabled;
-  /** Transmit interrupt enabled. */
-  bool tx_int_enabled;
-} UARTDeviceState;
-
-/**
- * @brief QEMU UART device.
- *
- * Completes the UARTDevice type forward-declared by the board header.
- */
-struct UARTDevice {
-  /** Driver state. */
-  UARTDeviceState *state;
+/** @brief QEMU serial port. */
+struct pbl_uart_qemu {
+  /** Serial port. */
+  struct pbl_uart uart;
   /** Register base address. */
-  uint32_t base_addr;
-  /** Interrupt number. */
-  int irqn;
+  uintptr_t base;
+  /** Interrupt line. */
+  pbl_irq_t irqn;
 };
 
 /** @cond INTERNAL_HIDDEN */
-/* UART interrupt handler, documented with the nRF5 backend. */
-void uart_irq_handler(UARTDevice *dev);
+extern const struct pbl_uart_ops pbl_uart_qemu_ops;
 /** @endcond */
+
+/**
+ * @brief Define a QEMU serial port.
+ *
+ * @param sym Symbol of the port.
+ * @param _name Name.
+ * @param _base Register base address.
+ * @param _irq Interrupt line.
+ * @param _baudrate Initial baud rate, in bits per second.
+ */
+#define PBL_UART_QEMU_DEFINE(sym, _name, _base, _irq, _baudrate)               \
+  PBL_UART_STATE_DEFINE(sym);                                                  \
+  PBL_DEVICE_INSTANCE(sym, struct pbl_uart_qemu, struct pbl_uart, uart){       \
+    .uart = PBL_UART_INIT(sym, _name, nullptr, &pbl_uart_qemu_ops, _baudrate), \
+    .base = (_base),                                                           \
+    .irqn = (_irq),                                                            \
+  };                                                                           \
+  PBL_IRQ_CONNECT_NUM(_irq, CONFIG_UART_QEMU_IRQ_PRIO, pbl_uart_qemu_irq_handler, &sym##_inst, 0)
+
+/**
+ * @brief Interrupt handler, connected by PBL_UART_QEMU_DEFINE().
+ *
+ * @param uart Port.
+ */
+void pbl_uart_qemu_irq_handler(const struct pbl_uart_qemu *uart);
 
 /** @} */

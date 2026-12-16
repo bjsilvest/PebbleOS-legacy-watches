@@ -31,12 +31,14 @@ class NativeAdapter(DeviceAdapter):
         self._bt_hci = None
 
     def _command_line(self):
+        bt_addr = self._bt_addr("CONFIG_NIMBLE_ID_ADDR_POSIX")
         return [
             self.build.executable,
             "-f", os.path.join(self.workdir, FLASH_IMAGE),
             "-c", str(self.console_port),
             "-p", str(self.pebble_port),
             *(["-b", str(self._bt_hci)] if self._bt_hci else []),
+            *(["-a", bt_addr] if bt_addr else []),
         ]  # fmt: skip
 
     def _start(self):
@@ -119,8 +121,4 @@ class NativeAdapter(DeviceAdapter):
         return True
 
     def default_connections(self):
-        console = f"serial:socket://127.0.0.1:{self.console_port}"
-        # With a Bluetooth controller, the phone holds the protocol session.
-        if self.build.config.get("CONFIG_BT_HCI_UART"):
-            return [console]
-        return [console, f"qemu:127.0.0.1:{self.pebble_port}"]
+        return [f"serial:socket://127.0.0.1:{self.console_port}"]

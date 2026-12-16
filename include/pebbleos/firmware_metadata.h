@@ -152,17 +152,6 @@ static_assert(sizeof(struct FirmwareMetadata) ==
               "FirmwareMetadata bitfields not packed correctly");
 
 /**
- * @brief Value of @ref FirmwareMetadata::is_recovery_firmware for this build.
- *
- * true when built with @c CONFIG_RECOVERY_FW.
- */
-#ifdef CONFIG_RECOVERY_FW
-#define FIRMWARE_METADATA_IS_RECOVERY_FIRMWARE (true)
-#else
-#define FIRMWARE_METADATA_IS_RECOVERY_FIRMWARE (false)
-#endif
-
-/**
  * @brief Value of @ref FirmwareMetadata::hw_platform for the board being built.
  *
  * @ref FirmwareMetadataPlatformUnknown for boards without an entry.
@@ -179,11 +168,14 @@ static_assert(sizeof(struct FirmwareMetadata) ==
 #define FIRMWARE_METADATA_HW_PLATFORM (FirmwareMetadataPlatformPebbleGetafixDVT)
 #elifdef CONFIG_BOARD_GETAFIX_DVT2
 #define FIRMWARE_METADATA_HW_PLATFORM (FirmwareMetadataPlatformPebbleGetafixDVT2)
-#elif defined(CONFIG_BOARD_QEMU_EMERY) || defined(CONFIG_BOARD_NATIVE_EMERY)
+#elif defined(CONFIG_BOARD_QEMU_EMERY) || \
+    (defined(CONFIG_BOARD_NATIVE) && defined(CONFIG_PLATFORM_EMERY))
 #define FIRMWARE_METADATA_HW_PLATFORM (FirmwareMetadataPlatformPebbleEmeryEmu)
-#elifdef CONFIG_BOARD_QEMU_FLINT
+#elif defined(CONFIG_BOARD_QEMU_FLINT) || \
+    (defined(CONFIG_BOARD_NATIVE) && defined(CONFIG_PLATFORM_FLINT))
 #define FIRMWARE_METADATA_HW_PLATFORM (FirmwareMetadataPlatformPebbleFlintEmu)
-#elifdef CONFIG_BOARD_QEMU_GABBRO
+#elif defined(CONFIG_BOARD_QEMU_GABBRO) || \
+    (defined(CONFIG_BOARD_NATIVE) && defined(CONFIG_PLATFORM_GABBRO))
 #define FIRMWARE_METADATA_HW_PLATFORM (FirmwareMetadataPlatformPebbleGabbroEmu)
 #else
 #define FIRMWARE_METADATA_HW_PLATFORM (FirmwareMetadataPlatformUnknown)

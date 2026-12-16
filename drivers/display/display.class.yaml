@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+class: display
+type: struct pbl_display
+include: pbl/drivers/display.h
+driver-include: pbl/drivers/display/driver.h
+roles:
+  display: DISPLAY

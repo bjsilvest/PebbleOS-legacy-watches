@@ -13,9 +13,6 @@
 [submodule "third_party/tinymt/TinyMT"]
 	path = third_party/tinymt/TinyMT
 	url = https://github.com/MersenneTwister-Lab/TinyMT
-[submodule "third_party/hal_sifli/SiFli-SDK"]
-	path = third_party/hal_sifli/SiFli-SDK
-	url = https://github.com/coredevices/SiFli-SDK.git
 [submodule "third_party/qr_code_generator/QR-Code-generator"]
 	path = third_party/qr_code_generator/QR-Code-generator
 	url = https://github.com/nayuki/QR-Code-generator
@@ -43,3 +40,23 @@
 [submodule "third_party/upng/upng"]
 	path = third_party/upng/upng
 	url = https://github.com/coredevices/upng.git
+[submodule "third_party/fff/fff"]
+	path = third_party/fff/fff
+	url = https://github.com/meekrosoft/fff
+[submodule "third_party/samsa/samsa"]
+	path = third_party/samsa/samsa
+	url = https://github.com/coredevices/samsa.git
+[submodule "third_party/devicetree/devicetree-rebasing"]
+	path = third_party/devicetree/devicetree-rebasing
+	url = https://github.com/coredevices/devicetree-rebasing.git
+	shallow = true
+[submodule "third_party/bootloaders/pebbleos-bootloaders"]
+	path = third_party/bootloaders/pebbleos-bootloaders
+	url = https://github.com/coredevices/PebbleOS-bootloaders.git
+[submodule "third_party/lvgl/lvgl"]
+	path = third_party/lvgl/lvgl
+	url = https://github.com/lvgl/lvgl
+	shallow = true
+[submodule "third_party/fatfs/fatfs"]
+	path = third_party/fatfs/fatfs
+	url = https://github.com/coredevices/fatfs.git

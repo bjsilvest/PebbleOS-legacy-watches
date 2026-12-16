@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+compatible: nordic,nrf52832-gpio
+config: GPIO_NRF5
+class: [gpio, intc]
+define: PBL_GPIO_NRF5_DEFINE
+symbol:
+  gpio: "{sym}"
+  intc: "{sym}_intc"
+header: pbl/soc/nrf/psel.h
+provides:
+  # Cells are <pin flags>: the pin select value peripherals route the pin by
+  psel: "PBL_SOC_NRF_PSEL({prop:nordic,port}, {0})"
+args:
+  - name: true
+  - reg: 0
+  - prop: nordic,port
+  - phandle: nordic,gpiote
+    as: nrf5_gpiote
+  - prop: ngpios
+    default: 32

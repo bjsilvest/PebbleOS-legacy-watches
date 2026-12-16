@@ -7,8 +7,9 @@ import shlex
 import subprocess
 import time
 
+from harness.connections import Capability
 from harness.device import DeviceAdapter
-from harness.errors import HarnessError
+from harness.errors import HarnessError, PromptError, Unsupported
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +20,14 @@ POWER_OFF_S = 1.0
 # How often a command run on a repowered watch is tried.
 REPOWERED_ATTEMPTS = 3
 # The smallest erasable unit, all a slot header needs.
-FLASH_SUBSECTOR_SIZE = 0x1000
+SLOT_HEADER_SIZE = 0x1000
+# How long a USB console may take to come back after the watch resets.
+CONSOLE_RETURN_S = 15.0
+CONSOLE_RETRY_S = 0.25
+# The dialog a watch booting on a charger raises, and how long it may take to.
+CHARGING_DIALOG = "Battery Status"
+CHARGING_DIALOG_S = 5.0
+CHARGING_POLL_S = 0.25
 
 
 class HardwareAdapter(DeviceAdapter):
@@ -34,31 +42,84 @@ class HardwareAdapter(DeviceAdapter):
         if not self.config.serial:
             return []
         tty = self.config.serial[0]
-        if self.build.config.get("CONFIG_PULSE_EVERYWHERE"):
-            return [f"pulse:{tty}"]
-        return [f"serial:{tty}@{self.config.serial_baud}"]
+        baud = self.config.serial_baud or self.build.config.get(
+            "CONFIG_CONSOLE_BAUDRATE"
+        )
+        return [f"serial:{tty}@{baud}" if baud else f"serial:{tty}"]
 
     def _flash_command(self):
         if self.config.flash_command:
             return shlex.split(self.config.flash_command)
-        command = ["pbl", "-b", self.build.path, "flash"]
+        command = ["pbl", "-b", self.build.path, "run"]
         if self.build.variant != "prf":
             command.append("--resources")
+        elif not self._has_slots:
+            command.append("--provision")
         if self.config.serial:
             command += ["--tty", self.config.serial[0]]
         return command
 
     def connect(self):
-        self._hold_console()
-        super().connect()
+        """Open the connections. A USB console goes away while the watch
+        resets and comes back as it boots: it is retried meanwhile."""
+        import serial
+
+        deadline = time.monotonic() + CONSOLE_RETURN_S
+        while True:
+            try:
+                self._hold_console()
+                super().connect()
+                return
+            except (OSError, serial.SerialException):
+                self._release_console()
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(CONSOLE_RETRY_S)
+
+    def wait_ready(self, timeout=None):
+        super().wait_ready(timeout)
+        self._close_charging_dialog()
+
+    def _is_plugged(self):
+        try:
+            lines = self.prompt("pebble battery status")
+        except (PromptError, Unsupported):
+            return False
+        return any(line.strip() == "plugged: YES" for line in lines)
+
+    def _close_charging_dialog(self):
+        """A watch charging from the harness' cable, as one whose console is
+        its USB port, raises the charging dialog as it boots. Its animation
+        keeps the screen changing and the CPU busy, so it is closed as a user
+        would."""
+        if not self.has(Capability.PROMPT) or not self._is_plugged():
+            return
+        from harness.helpers.ui import Button, Ui
+
+        ui = Ui(self)
+        deadline = time.monotonic() + CHARGING_DIALOG_S
+        while time.monotonic() < deadline:
+            if CHARGING_DIALOG in ui.modal_stack():
+                ui.press(Button.BACK)
+                logger.info("closed the charging dialog")
+                return
+            time.sleep(CHARGING_POLL_S)
 
     def _hold_console(self):
         """Keep the debug port open, RTS released, while the harness runs.
         RTS resets the watch, and the OS asserts it whenever the port is
         first opened: without this, every reconnect restarted the watch."""
-        if self._console_holder is not None or not self.config.serial:
+        if not self.config.serial:
             return
         import serial
+
+        if self._console_holder is not None:
+            try:
+                # A USB console that went away leaves the port dead
+                _ = self._console_holder.in_waiting
+                return
+            except (OSError, serial.SerialException):
+                self._release_console()
 
         holder = serial.Serial()
         holder.port = self.config.serial[0]
@@ -68,7 +129,10 @@ class HardwareAdapter(DeviceAdapter):
 
     def _release_console(self):
         if self._console_holder is not None:
-            self._console_holder.close()
+            try:
+                self._console_holder.close()
+            except OSError:
+                pass
             self._console_holder = None
 
     def _run_repowered(self, command, what):
@@ -86,9 +150,9 @@ class HardwareAdapter(DeviceAdapter):
                 f.write(shlex.join(command) + "\n")
                 f.flush()
                 if supply is not None:
-                    supply.power_off()
+                    supply.off()
                     time.sleep(POWER_OFF_S)
-                    supply.power_on()
+                    supply.on()
                 result = subprocess.run(
                     command,
                     cwd=self.build.topdir,
@@ -103,57 +167,61 @@ class HardwareAdapter(DeviceAdapter):
                 )
         raise HarnessError(f"{what} failed ({result.returncode}); see {log}")
 
+    @property
+    def _has_slots(self):
+        """Whether the bootloader boots the firmware from slots, falling back
+        to PRF, rather than copying the firmware or PRF into place, which
+        flashing PRF with --provision sets up."""
+        return bool(self.build.config.get("CONFIG_PBLBOOT"))
+
     def flash(self):
-        if self.build.variant == "prf":
+        if self.build.variant == "prf" and self._has_slots:
             self.invalidate_firmware_slots()
         self._run_repowered(self._flash_command(), "flash")
 
-    def _erase_regions(self, regions, what, purpose):
-        sftool = self.build.tool("sftool")
-        soc = self.build.config.get("CONFIG_SOC")
-        if not (sftool and soc and self.config.serial):
-            raise HarnessError(
-                f"{purpose} needs sftool and --device-serial (board {self.build.board})"
-            )
-        command = [sftool, "-c", soc, "-p", self.config.serial[0], "erase_region"]
-        command += [f"{address:#x}:{size:#x}" for address, size in regions]
+    def _erase_regions(self, regions, what):
+        """Erase flash regions (``NAME`` or ``NAME:SIZE``) with the board's
+        runner."""
+        command = ["pbl", "-b", self.build.path, "erase"]
+        for region in regions:
+            command += ["--region", region]
+        if self.config.serial:
+            command += ["--tty", self.config.serial[0]]
         self._run_repowered(command, what)
 
     def invalidate_firmware_slots(self):
         """Erase the normal firmware slots' headers, as PRF does when it
         boots: the bootloader only falls back to PRF without a valid slot."""
-        regions = []
-        for name in ("FIRMWARE_SLOT_0", "FIRMWARE_SLOT_1"):
-            address, _ = self.build.flash_region(name)
-            regions.append((address, FLASH_SUBSECTOR_SIZE))
-        self._erase_regions(regions, "invalidate", "booting PRF")
+        regions = [
+            f"{name}:{SLOT_HEADER_SIZE:#x}"
+            for name in ("FIRMWARE_SLOT_0", "FIRMWARE_SLOT_1")
+        ]
+        self._erase_regions(regions, "invalidate")
 
     def boot_recovery(self):
         """Boot PRF again, e.g. after a test installed the normal firmware."""
-        # sftool needs the serial port the connections hold.
+        # The runner may need the serial port the connections hold.
         self.disconnect()
-        self.invalidate_firmware_slots()
-        if not self._hard_reset():
-            raise HarnessError("booting PRF needs a power supply (--ppk2)")
+        if self._has_slots:
+            self.invalidate_firmware_slots()
+            if not self._hard_reset():
+                raise HarnessError("booting PRF needs a power supply")
+        else:
+            self._run_repowered(self._flash_command(), "flash")
         self.connect()
         self.wait_ready()
 
     def erase_filesystem(self):
         """Erase the filesystem (bondings, settings, apps and data), and the
         bonding kept for PRF, which the firmware restores from otherwise."""
-        regions = [self.build.flash_region("FILESYSTEM")]
-        try:
-            regions.append(self.build.flash_region("SHARED_PRF_STORAGE"))
-        except HarnessError:
-            pass
-        self._erase_regions(regions, "erase", "erasing the filesystem")
+        self._erase_regions(["FILESYSTEM", "SHARED_PRF_STORAGE"], "erase")
 
     def wipe(self):
-        # sftool needs the serial port the connections hold.
+        # The runner may need the serial port the connections hold.
         self.disconnect()
         self.erase_filesystem()
         if not self._hard_reset():
-            raise HarnessError("booting after an erase needs a power supply (--ppk2)")
+            raise HarnessError("booting after an erase needs a power supply")
         self.connect()
         self.wait_ready()
 
@@ -165,7 +233,7 @@ class HardwareAdapter(DeviceAdapter):
         elif self.config.erase_fs and self._hard_reset():
             pass
         elif self.config.power_supply is not None:
-            self.config.power_supply.power_on()
+            self.config.power_supply.on()
             time.sleep(POWER_ON_SETTLE_S)
 
     def _close_device(self):
@@ -175,6 +243,6 @@ class HardwareAdapter(DeviceAdapter):
         supply = self.config.power_supply
         if supply is None:
             return False
-        supply.power_cycle(POWER_OFF_S)
+        supply.cycle(POWER_OFF_S)
         time.sleep(POWER_ON_SETTLE_S)
         return True

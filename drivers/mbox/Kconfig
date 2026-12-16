@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig MBOX
+    bool "Mailbox controllers"
+    help
+      Mailbox controller class (pbl/drivers/mbox.h), selected by the
+      drivers that ring mailbox channels.
+
+if MBOX
+
+rsource "Kconfig.sf32lb"
+rsource "Kconfig.stm32_hsem"
+
+config MBOX_SHELL
+    bool "Mailbox shell commands"
+    default DRIVER_SHELL
+    depends on SHELL && DEVICE_NAMES
+    help
+      The mbox shell command, to list the controllers with their channel
+      counters and ring a channel.
+
+endif # MBOX

@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Core Devices LLC
 # SPDX-License-Identifier: Apache-2.0
 #
-# Linker script assembly. Libraries that need additions to the master
-# script (fw/linker/pebbleos.ld) register fragments against one of its
+# Linker script assembly. The master script (kernel/pebbleos.ld) includes
+# the common sections from kernel/linker and the architecture's fragments.
+# Libraries that need additions to it register fragments against one of its
 # hook points; the fragments are aggregated into snippets-<location>.ld
 # files that the master script includes.
 
@@ -10,7 +11,7 @@
 # links with the host's default one instead: Mach-O linkers cannot gather
 # sections sorted by name, and ELF hosts do not insert the fragments (yet).
 # Without the script, PBL_SECTION() is a no-op and code collecting objects
-# across files uses PBL_UNSORTED_SECTION().
+# across files uses PBL_ITERABLE_SECTION().
 if(CONFIG_ARCH_POSIX)
   set(PBL_LINKER_SCRIPT OFF)
   add_compile_definitions(PBL_NO_LINKER_SCRIPT)
@@ -27,6 +28,20 @@ endforeach()
 
 define_property(GLOBAL PROPERTY PBL_RAMFUNC_OBJECTS
   BRIEF_DOCS "Linker input patterns for the objects placed in .ramfunc")
+
+define_property(GLOBAL PROPERTY PBL_LINKER_INCLUDE_DIRS
+  BRIEF_DOCS "Directories searched by the master linker script's #include")
+
+# Adds directories to the master linker script's include path, for the
+# fragments it includes by name (e.g. the architecture's).
+function(pbl_linker_include_directories)
+  foreach(dir ${ARGN})
+    if(NOT IS_ABSOLUTE ${dir})
+      set(dir ${CMAKE_CURRENT_SOURCE_DIR}/${dir})
+    endif()
+    set_property(GLOBAL APPEND PROPERTY PBL_LINKER_INCLUDE_DIRS ${dir})
+  endforeach()
+endfunction()
 
 # Fragments are included sorted by (sort key, registration order).
 function(pbl_linker_sources location)
@@ -49,6 +64,40 @@ function(pbl_linker_sources location)
     set_property(GLOBAL APPEND PROPERTY PBL_LINKER_SNIPPETS_${location}
       "${ARG_SORT_KEY}|${src}")
   endforeach()
+endfunction()
+
+# Gathers the iterable section i_<tag> (PBL_ITERABLE_SECTION()) in flash, or
+# in .ramfunc with RAMFUNC when CONFIG_RAMFUNC is set, its entries sorted by
+# key, or in link order with UNSORTED.
+function(pbl_iterable_section tag)
+  cmake_parse_arguments(ARG "UNSORTED;RAMFUNC" "" "" ${ARGN})
+  if(NOT PBL_LINKER_SCRIPT)
+    return()
+  endif()
+  if(ARG_UNSORTED)
+    set(input "*(.i_${tag}.*)")
+  else()
+    set(input "*(SORT_BY_NAME(.i_${tag}.*))")
+  endif()
+  set(fragment ${PROJECT_BINARY_DIR}/linker/iterable/${tag}.ld)
+  if(ARG_RAMFUNC AND CONFIG_RAMFUNC)
+    file(CONFIGURE OUTPUT ${fragment} CONTENT
+"        . = ALIGN(4);
+        __start_i_${tag} = .;
+        KEEP(${input})
+        __stop_i_${tag} = .;
+")
+    pbl_linker_sources(ramfunc ${fragment})
+  else()
+    file(CONFIGURE OUTPUT ${fragment} CONTENT
+"    .i_${tag} : ALIGN(4) {
+        __start_i_${tag} = .;
+        KEEP(${input})
+        __stop_i_${tag} = .;
+    } >FLASH
+")
+    pbl_linker_sources(rom-start ${fragment})
+  endif()
 endfunction()
 
 # Run the given sources of the current library from RAM: their code and
@@ -103,11 +152,20 @@ function(pbl_linker_script out_script out_depends)
   file(CONFIGURE OUTPUT ${dir}/ramfunc-objects.ld CONTENT "${content}" @ONLY)
   list(APPEND depends ${dir}/ramfunc-objects.ld)
 
+  get_property(include_dirs GLOBAL PROPERTY PBL_LINKER_INCLUDE_DIRS)
+  list(PREPEND include_dirs ${PBL_BASE}/kernel/linker)
+  set(include_flags "")
+  set(globs "")
+  foreach(include_dir ${include_dirs})
+    list(APPEND include_flags -I${include_dir})
+    list(APPEND globs ${include_dir}/*.ld)
+  endforeach()
+
   # Fragments included by the master script and by the SoC fragments.
-  file(GLOB_RECURSE common CONFIGURE_DEPENDS ${PBL_BASE}/fw/linker/*.ld)
+  file(GLOB_RECURSE common CONFIGURE_DEPENDS ${globs})
   list(APPEND depends ${common} ${PBL_AUTOCONF_H})
 
-  set(master ${PBL_BASE}/fw/linker/pebbleos.ld)
+  set(master ${PBL_BASE}/kernel/pebbleos.ld)
   set(script ${PROJECT_BINARY_DIR}/pebbleos.ld.pre)
 
   # The linker script goes through the C preprocessor, which gives it
@@ -115,7 +173,7 @@ function(pbl_linker_script out_script out_depends)
   add_custom_command(
     OUTPUT ${script}
     COMMAND ${CMAKE_C_COMPILER} -x assembler-with-cpp -nostdinc -undef -E -P
-            -I${dir} -I${PBL_BASE}/fw/linker
+            -I${dir} ${include_flags}
             -include ${PBL_AUTOCONF_H} ${master} -o ${script}
     DEPENDS ${master} ${depends}
     COMMENT "Preprocessing linker script"

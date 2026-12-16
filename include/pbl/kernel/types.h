@@ -7,6 +7,8 @@
 #include <stdint.h>
 
 #include <pbl/kernel/backend.h>
+#include <pbl/util/math.h>
+#include <pbl/util/units.h>
 
 /**
  * @defgroup kernel_types Time and priorities
@@ -27,7 +29,7 @@
 /** @brief Kernel tick count. Wraps around; compare differences, not absolute values. */
 typedef uint32_t pbl_tick_t;
 
-/** @brief Tick rate in Hz, from @c CONFIG_KERNEL_TICK_HZ. Matches the RTC tick rate. */
+/** @brief Tick rate in Hz, from @c CONFIG_KERNEL_TICK_HZ. */
 #define PBL_TICK_HZ CONFIG_KERNEL_TICK_HZ
 /** @brief Tick count that stands for an infinite timeout. */
 #define PBL_TICK_FOREVER UINT32_MAX
@@ -81,6 +83,14 @@ pbl_tick_t pbl_ms_to_ticks(uint32_t ms);
  * @return Milliseconds.
  */
 uint32_t pbl_ticks_to_ms(pbl_tick_t ticks);
+
+/**
+ * @brief Convert microseconds to ticks, rounding up; a constant expression.
+ *
+ * @param us Microseconds.
+ */
+#define PBL_US_TO_TICKS_CEIL(us) \
+  ((pbl_tick_t)PBL_DIV_ROUND_UP((uint64_t)(us) * PBL_TICK_HZ, PBL_USEC_PER_SEC))
 
 /**
  * @brief Check whether a timeout is @ref PBL_FOREVER.

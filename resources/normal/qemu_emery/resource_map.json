@@ -37,9 +37,9 @@
       "builtin": true
     },
     {
-      "type": "raw",
+      "type": "pdc",
       "name": "BATTERY_ICON_CHARGING_LARGE",
-      "file": "normal/snowy/images/animated_pdcs/Pebble_80x80_Battery_currently_charging.pdc",
+      "file": "normal/snowy/images/Pebble_80x80_Battery_currently_charging.svg",
       "builtin": true
     },
     {
@@ -354,26 +354,6 @@
       "type": "pdc",
       "name": "SMART_ALARM_TINY",
       "file": "normal/snowy/images/Pebble_25x25_Smart_alarm.svg"
-    },
-    {
-      "type": "png",
-      "name": "BLE_HRM_SHARE_REQUEST_LARGE",
-      "file": "normal/silk/images/ble_hrm_share_request.png"
-    },
-    {
-      "type": "pdc",
-      "name": "BLE_HRM_SHARED",
-      "file": "normal/silk/images/ble_hrm_shared.svg"
-    },
-    {
-      "type": "png",
-      "name": "BLE_HRM_NOT_SHARED",
-      "file": "normal/silk/images/ble_hrm_not_shared.png"
-    },
-    {
-      "type": "png",
-      "name": "CONNECTIVITY_SHARING_HRM",
-      "file": "normal/silk/images/ble_hrm_sharing_app_glance.png"
     },
     {
      "type": "pdc",

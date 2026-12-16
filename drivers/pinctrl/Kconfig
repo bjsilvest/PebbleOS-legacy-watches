@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig PINCTRL
+    bool "Pin controllers"
+    help
+      Pin controller class (pbl/drivers/pinctrl.h), selected by the drivers
+      that route peripheral signals to pins.
+
+if PINCTRL
+
+rsource "Kconfig.sf32lb52"
+rsource "Kconfig.sf32lb57"
+rsource "Kconfig.stm32"
+
+config PINCTRL_SHELL
+    bool "Pin controller shell commands"
+    default DRIVER_SHELL
+    depends on SHELL
+    help
+      The pinctrl shell command, to dump the pad registers of every pin
+      controller.
+
+endif # PINCTRL

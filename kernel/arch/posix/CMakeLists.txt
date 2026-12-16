@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 pbl_library_sources(
-  arch.c
+  cycle.c
   mcu.c
+)
+pbl_library_sources_ifdef(CONFIG_ARCH_POSIX_FIBERS fiber.c)
+pbl_library_sources_ifndef(CONFIG_ARCH_POSIX_FIBERS
+  arch.c
   native.c
 )
 

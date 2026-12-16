@@ -106,7 +106,7 @@ class QemuAdapter(DeviceAdapter):
         if not machine or machine == "unknown":
             raise HarnessError(f"board {self.build.board} declares no QEMU machine")
 
-        if config.get("CONFIG_PLATFORM_EMERY") or config.get("CONFIG_PLATFORM_FLINT"):
+        if config.get("CONFIG_DT_HAS_QEMU_PEBBLE_AUDIO_ENABLED"):
             machine_args = [
                 "-machine",
                 f"{machine},audiodev=snd0",
@@ -116,6 +116,10 @@ class QemuAdapter(DeviceAdapter):
         else:
             machine_args = ["-machine", machine]
 
+        bt_addr = self._bt_addr("CONFIG_NIMBLE_ID_ADDR_QEMU")
+        if bt_addr:
+            machine_args += ["-global", f"pebble-sysctrl.bt-addr={bt_addr}"]
+
         return [
             self._qemu(),
             "-rtc", f"base={self.config.qemu_rtc or 'localtime'}",
@@ -123,8 +127,8 @@ class QemuAdapter(DeviceAdapter):
             "-monitor", f"unix:{self.monitor_socket},server=on,wait=off",
             "-qmp", f"unix:{self.qmp_socket},server=on,wait=off",
             "-serial", f"file:{os.path.join(self.workdir, 'uart1.log')}",
-            "-serial", "tcp:127.0.0.1:0,server=on,wait=off",
-            "-serial", "tcp:127.0.0.1:0,server=on,wait=off",
+            "-serial", "tcp:127.0.0.1:0,server=on,wait=off,nodelay=on",
+            "-serial", "tcp:127.0.0.1:0,server=on,wait=off,nodelay=on",
             *(["-serial", self._bt_hci] if self._bt_hci else []),
             *machine_args,
             "-kernel", self.build.elf,
@@ -165,27 +169,37 @@ class QemuAdapter(DeviceAdapter):
             command, stdout=self._qemu_log, stderr=subprocess.STDOUT
         )
 
-        # QMP answers once every chardev is up; QEMU picks the TCP ports.
+        # QMP can answer before the -serial chardevs exist; QEMU picks the
+        # TCP ports.
         deadline = time.monotonic() + 10
         while True:
-            if self._process.poll() is not None:
-                raise HarnessError(
-                    f"QEMU exited with {self._process.returncode}; see "
-                    f"{os.path.join(self.workdir, 'qemu.log')}"
-                )
-            if time.monotonic() > deadline:
-                raise HarnessError("QEMU did not answer on its QMP socket")
+            self._check_alive(deadline, "QEMU did not answer on its QMP socket")
             try:
                 qmp = _Qmp(self.qmp_socket)
                 break
             except (OSError, ValueError):
                 time.sleep(0.05)
         try:
-            chardevs = {c["label"]: c for c in qmp.execute("query-chardev")["return"]}
+            while True:
+                reply = qmp.execute("query-chardev")["return"]
+                chardevs = {c["label"]: c for c in reply}
+                if "serial1" in chardevs and "serial2" in chardevs:
+                    break
+                self._check_alive(deadline, "QEMU did not create its serial ports")
+                time.sleep(0.05)
         finally:
             qmp.close()
         self.pebble_port = _tcp_port(chardevs["serial1"])
         self.console_port = _tcp_port(chardevs["serial2"])
+
+    def _check_alive(self, deadline, timeout_message):
+        if self._process.poll() is not None:
+            raise HarnessError(
+                f"QEMU exited with {self._process.returncode}; see "
+                f"{os.path.join(self.workdir, 'qemu.log')}"
+            )
+        if time.monotonic() > deadline:
+            raise HarnessError(timeout_message)
 
     def _close_device(self):
         if self._process is not None and self._process.poll() is None:
@@ -225,9 +239,7 @@ class QemuAdapter(DeviceAdapter):
 
     def default_connections(self):
         console = f"socket://127.0.0.1:{self.console_port}"
-        if self.build.config.get("CONFIG_PULSE_EVERYWHERE"):
-            return [f"pulse:{console}"]
-        return [f"serial:{console}", f"qemu:127.0.0.1:{self.pebble_port}"]
+        return [f"serial:{console}"]
 
     def set_battery(self, percent, charging=False):
         from libpebble2.communication.transports.qemu import (
@@ -236,14 +248,7 @@ class QemuAdapter(DeviceAdapter):
         )
         from libpebble2.communication.transports.qemu.protocol import QemuBattery
 
-        from harness.connections.qemu import QemuProtocolConnection
-
         packet = QemuBattery(percent=percent, charging=charging)
-        for connection in self.connections:
-            if isinstance(connection, QemuProtocolConnection):
-                connection.send_to_qemu(packet)
-                return
-        # The port serves one client at a time; nothing holds it.
         transport = QemuTransport("127.0.0.1", self.pebble_port)
         transport.connect()
         try:

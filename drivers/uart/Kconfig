@@ -4,36 +4,25 @@
 menuconfig UART
     bool "UART"
     help
-      UART Drivers
+      UART class (pbl/drivers/uart.h) and its drivers.
 
 if UART
 
-config UART_NRF5
-    bool "Nordic nRF5 UART Controller"
-    default y if SOC_NRF52
-    select HAL_NORDIC
-    help
-      Support for the Nordic nRF5 UART controller.
+rsource "Kconfig.nrf5"
+rsource "Kconfig.nrf54l"
+rsource "Kconfig.sf32lb"
+rsource "Kconfig.stm32"
+rsource "Kconfig.qemu"
+rsource "Kconfig.rtt"
+rsource "Kconfig.posix"
 
-config UART_SF32LB
-    bool "SiFli SF32LB UART Controller"
-    default y if SOC_SF32LB52
-    select HAL_SIFLI
-    select HAL_SIFLI_UART
+config UART_SHELL
+    bool "Shell commands"
+    default DRIVER_SHELL
+    depends on SHELL && DEVICE_NAMES
     help
-      Support for the SiFli SF32LB UART controller.
-
-config UART_QEMU
-    bool "QEMU Simple UART"
-    default y if SOC_QEMU
-    help
-      Support for the QEMU simple UART peripheral.
-
-config UART_POSIX
-    bool "POSIX UART"
-    default y if SOC_POSIX
-    help
-      UART backed by a host file descriptor.
+      The uart shell command, to list the ports, change their line
+      settings and send text.
 
 module = DRIVER_UART
 module-str = UART

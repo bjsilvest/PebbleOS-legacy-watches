@@ -1,25 +1,24 @@
 /* SPDX-FileCopyrightText: 2025 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <pbl/analytics/analytics.h>
+#include <pbl/board.h>
 #include <pbl/drivers/hrm.h>
 #include <pbl/drivers/hrm/gh3x2x.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/analytics/analytics.h>
-
-#include <board/board.h>
+#include <pbl/util/math.h>
 
 #ifdef CONFIG_GH3X2X_ALGO
 #include <math.h>
 
-#include <pbl/services/hrm/hrm_manager.h>
-#include <pbl/services/system_task.h>
+#include <pbl/kernel/work.h>
 
 #include <gh3x2x_demo_mp.h>
 #include <gh_demo.h>
 #include <gh_demo_inner.h>
 #include <goodix_hba.h>
 #include <kernel/events.h>
-#include <kernel/util/delay.h>
+#include <pebble/services/hrm/hrm_manager.h>
 #endif // CONFIG_GH3X2X_ALGO
 
 PBL_LOG_MODULE_DEFINE(driver_hrm_gh3x2x, CONFIG_DRIVER_HRM_LOG_LEVEL);
@@ -56,7 +55,6 @@ extern void Gh3x2xSetHbaMode(GS32 nHbaScenario);
 #define GH3X2X_HRV_MAX_RRI_PER_RESULT 4
 
 static volatile uint32_t s_hrm_int_flag = false;
-static volatile uint32_t s_hrm_timer_flag = false;
 
 // GH3X2X library glue code
 
@@ -67,17 +65,13 @@ void gh3026_i2c_init(void) {
 }
 
 void gh3026_i2c_write(uint8_t device_id, const uint8_t write_buffer[], uint16_t length) {
-  pbl_i2c_use(HRM->i2c);
-  pbl_i2c_write_block(HRM->i2c, length, write_buffer);
-  pbl_i2c_release(HRM->i2c);
+  pbl_i2c_write(HRM->i2c, write_buffer, length);
 }
 
 void gh3026_i2c_read(uint8_t device_id, const uint8_t write_buffer[], uint16_t write_length,
                      uint8_t read_buffer[], uint16_t read_length) {
-  pbl_i2c_use(HRM->i2c);
-  pbl_i2c_write_block(HRM->i2c, write_length, write_buffer);
-  pbl_i2c_read_block(HRM->i2c, read_length, read_buffer);
-  pbl_i2c_release(HRM->i2c);
+  pbl_i2c_write(HRM->i2c, write_buffer, write_length);
+  pbl_i2c_read(HRM->i2c, read_buffer, read_length);
 }
 
 static void prv_conv_fs4g_mg_to_lsb512(AccelRawData *data) {
@@ -104,19 +98,38 @@ static void gh3026_int_callback_function(void *context) {
   Gh3x2xDemoInterruptProcess();
 }
 
-static void gh3026_int_irq_callback(void) {
+static void gh3026_int_irq_callback(void *arg) {
   hal_gh3x2x_int_handler_call_back();
 
   if (s_hrm_int_flag == false) {
-    if (system_task_add_callback_from_isr(gh3026_int_callback_function, nullptr)) {
+    if (pbl_sys_work_call_from_isr(gh3026_int_callback_function, nullptr)) {
       s_hrm_int_flag = true;
     }
   }
 }
 
 void gh3026_int_pin_init(void) {
-  exti_configure_pin(HRM->int_exti, ExtiTrigger_Falling, gh3026_int_irq_callback);
-  exti_enable(HRM->int_exti);
+  int ret;
+
+  // Called again on each sensor initialization
+  (void)pbl_intc_free(&HRM->int_irq);
+
+  ret = pbl_gpio_configure(&HRM->int_input, PBL_GPIO_INPUT);
+  if (ret != 0) {
+    PBL_LOG_ERR("Could not configure the interrupt input (%d)", ret);
+    return;
+  }
+
+  ret = pbl_intc_request(&HRM->int_irq, gh3026_int_irq_callback, nullptr);
+  if (ret != 0) {
+    PBL_LOG_ERR("Could not request the interrupt (%d)", ret);
+    return;
+  }
+
+  ret = pbl_intc_enable(&HRM->int_irq);
+  if (ret != 0) {
+    PBL_LOG_ERR("Could not enable the interrupt (%d)", ret);
+  }
 }
 
 void gh3x2x_print_fmt(const char *fmt, ...) {
@@ -124,7 +137,7 @@ void gh3x2x_print_fmt(const char *fmt, ...) {
   char buffer[128];
   va_list ap;
   va_start(ap, fmt);
-  vsniprintf(buffer, sizeof(buffer), fmt, ap);
+  vsnprintf(buffer, sizeof(buffer), fmt, ap);
   va_end(ap);
   PBL_LOG_ALWAYS("%s", buffer);
 #endif
@@ -136,34 +149,22 @@ void gh3x2x_print_fmt(const char *fmt, ...) {
 #define GH3X2X_HR_MIN_PLAUSIBLE_BPM 25
 #define GH3X2X_HR_MAX_PLAUSIBLE_BPM 240
 
-void gh3x2x_hr_result_report(uint8_t bpm, uint8_t quality) {
+void gh3x2x_hr_result_report(uint8_t bpm, uint8_t valid_score) {
   HRMData hrm_data = {};
 
-  PBL_LOG_DBG("GH3X2X BPM %" PRIu8 " (quality=%" PRIu8 ", wear=%u)", bpm, quality,
+  PBL_LOG_DBG("GH3X2X BPM %" PRIu8 " (score=%" PRIu8 ", wear=%u)", bpm, valid_score,
               HRM->state->is_wear);
 
   hrm_data.features = HRMFeature_BPM;
 
   if (!HRM->state->is_wear) {
-    hrm_data.hrm_quality = HRMQuality_OffWrist;
+    hrm_data.off_wrist = true;
   } else if (bpm < GH3X2X_HR_MIN_PLAUSIBLE_BPM || bpm > GH3X2X_HR_MAX_PLAUSIBLE_BPM) {
-    // Implausible reading: report as worst quality with no BPM so consumers discard it.
+    // Implausible reading: report no BPM and no confidence so consumers discard it.
     PBL_LOG_WRN("GH3X2X dropping implausible BPM %" PRIu8, bpm);
-    hrm_data.hrm_quality = HRMQuality_Worst;
   } else {
     hrm_data.hrm_bpm = bpm;
-
-    if (quality >= 98U) {
-      hrm_data.hrm_quality = HRMQuality_Excellent;
-    } else if (quality >= 90U) {
-      hrm_data.hrm_quality = HRMQuality_Good;
-    } else if (quality >= 80U) {
-      hrm_data.hrm_quality = HRMQuality_Acceptable;
-    } else if (quality >= 70U) {
-      hrm_data.hrm_quality = HRMQuality_Poor;
-    } else {
-      hrm_data.hrm_quality = HRMQuality_Worst;
-    }
+    hrm_data.hrm_confidence = PBL_MIN(valid_score, 100U);
   }
 
   hrm_manager_new_data_cb(&hrm_data);
@@ -181,31 +182,12 @@ void gh3x2x_spo2_result_report(uint8_t pct, uint8_t confidence, uint8_t valid_le
 
   hrm_data.features = HRMFeature_SpO2;
 
-  // Always carry the raw algorithm values through for debugging.
+  // Always carry the algorithm values through; valid_level is for debugging only.
   hrm_data.spo2_percent = pct;
-  hrm_data.spo2_confidence = confidence;
+  hrm_data.spo2_confidence = PBL_MIN(confidence, 100U);
   hrm_data.spo2_valid_level = valid_level;
   hrm_data.spo2_invalid = (invalid_flg != 0);
-
-  // Map the algorithm confidence coefficient (0-100) onto our quality scale. Thresholds are tuned
-  // to what this sensor actually produces on the wrist; the old 90/98 cut-offs were unreachable, so
-  // nothing ever scored Good and no downstream gate fired. A reading the algorithm rejects
-  // (invalid_flg) is never treated as usable.
-  if (!HRM->state->is_wear) {
-    hrm_data.spo2_quality = HRMQuality_OffWrist;
-  } else if (invalid_flg) {
-    hrm_data.spo2_quality = HRMQuality_Worst;
-  } else if (confidence >= 85U) {
-    hrm_data.spo2_quality = HRMQuality_Excellent;
-  } else if (confidence >= 65U) {
-    hrm_data.spo2_quality = HRMQuality_Good;
-  } else if (confidence >= 45U) {
-    hrm_data.spo2_quality = HRMQuality_Acceptable;
-  } else if (confidence >= 25U) {
-    hrm_data.spo2_quality = HRMQuality_Poor;
-  } else {
-    hrm_data.spo2_quality = HRMQuality_Worst;
-  }
+  hrm_data.off_wrist = !HRM->state->is_wear;
 
   hrm_manager_new_data_cb(&hrm_data);
 }
@@ -216,7 +198,7 @@ void gh3x2x_hrv_result_report(const int32_t *rri, int32_t confidence, int32_t va
   if (!HRM->state->is_wear) {
     HRMData hrm_data = {};
     hrm_data.features = HRMFeature_HRV;
-    hrm_data.hrv_quality = HRMQuality_OffWrist;
+    hrm_data.off_wrist = true;
     hrm_manager_new_data_cb(&hrm_data);
     return;
   }
@@ -231,17 +213,7 @@ void gh3x2x_hrv_result_report(const int32_t *rri, int32_t confidence, int32_t va
     HRMData hrm_data = {};
     hrm_data.features = HRMFeature_HRV;
     hrm_data.hrv_ppi_ms = (uint16_t)rri[i];
-    if (confidence >= 98) {
-      hrm_data.hrv_quality = HRMQuality_Excellent;
-    } else if (confidence >= 90) {
-      hrm_data.hrv_quality = HRMQuality_Good;
-    } else if (confidence >= 80) {
-      hrm_data.hrv_quality = HRMQuality_Acceptable;
-    } else if (confidence >= 70) {
-      hrm_data.hrv_quality = HRMQuality_Poor;
-    } else {
-      hrm_data.hrv_quality = HRMQuality_Worst;
-    }
+    hrm_data.hrv_confidence = (uint8_t)PBL_CLAMP(confidence, 0, 100);
     hrm_manager_new_data_cb(&hrm_data);
   }
 }
@@ -253,93 +225,10 @@ void gh3x2x_wear_evt_notify(bool is_wear) {
   HRM->state->is_wear = is_wear;
 }
 
-#ifdef CONFIG_BT_GH3X2X_TUNING_SERVICE
-void gh3x2x_timer_init(uint32_t period_ms) {
-  if (HRM) {
-    HRM->state->timer_period_ms = period_ms;
-  }
-}
-
-static void gh3x2x_timer_callback(void *data) {
-  uint32_t param = (uint32_t)data;
-  if (param != 0x87965421) {
-    // Coalesce repeated timer firings - only queue one callback at a time
-    if (s_hrm_timer_flag == false) {
-      if (system_task_add_callback(gh3x2x_timer_callback, (void *)0x87965421)) {
-        s_hrm_timer_flag = true;
-      }
-    }
-    return;
-  }
-  s_hrm_timer_flag = false;
-  Gh3x2xSerialSendTimerHandle();
-}
-
-static void gh3x2x_timer_start_handle(void *arg) {
-  if (HRM == nullptr || HRM->state->timer != nullptr) {
-    return;
-  }
-  if (HRM->state->timer_period_ms == 0) {
-    return;
-  }
-  HRM->state->timer = app_timer_register_repeatable(HRM->state->timer_period_ms,
-                                                    gh3x2x_timer_callback, nullptr, true);
-}
-
-static void gh3x2x_timer_stop_handle(void *arg) {
-  if (HRM && HRM->state->timer) {
-    app_timer_cancel(HRM->state->timer);
-    HRM->state->timer = nullptr;
-  }
-}
-
-void gh3x2x_timer_start(void) {
-  return;
-  PebbleEvent e = {
-    .type = PEBBLE_CALLBACK_EVENT,
-    .callback.callback = gh3x2x_timer_start_handle,
-  };
-  event_put(&e);
-}
-
-void gh3x2x_timer_stop(void) {
-  return;
-  PebbleEvent e = {
-    .type = PEBBLE_CALLBACK_EVENT,
-    .callback.callback = gh3x2x_timer_stop_handle,
-  };
-  event_put(&e);
-}
-
-static void gh3x2x_ble_data_recv_handle(void *context) {
-  if (context == nullptr) {
-    return;
-  }
-
-  uint32_t data_len;
-  uint8_t *p_data = (uint8_t *)context;
-  memcpy(&data_len, p_data, sizeof(uint32_t));
-  p_data += sizeof(uint32_t);
-  Gh3x2xDemoProtocolProcess((GU8 *)p_data, data_len);
-  free(context);
-}
-
-bool gh3x2x_ble_data_recv(void *context) {
-  if (context == nullptr) {
-    return false;
-  }
-
-  if (!system_task_add_callback(gh3x2x_ble_data_recv_handle, context)) {
-    return false;
-  }
-  return true;
-}
-#endif
-
 // GH3X2X calibration/factory testing
 
 void gh3x2x_rawdata_notify(uint32_t *p_rawdata, uint32_t data_count) {
-#ifdef CONFIG_MFG
+#ifdef CONFIG_HRM_GH3X2X_FACTORY_TEST
   HRMDevice *p_dev = HRM;
   if (p_dev == nullptr || p_dev->state->enabled == false) {
     return;
@@ -420,7 +309,7 @@ void gh3x2x_rawdata_notify(uint32_t *p_rawdata, uint32_t data_count) {
 #endif
 }
 
-#ifdef CONFIG_MFG
+#ifdef CONFIG_HRM_GH3X2X_FACTORY_TEST
 void gh3x2x_factory_test_enable(HRMDevice *dev, GH3x2xFTType test_type) {
   uint32_t mode = 0;
   if (test_type == HRM_FACTORY_TEST_CTR) { // CTR
@@ -458,25 +347,25 @@ void gh3x2x_factory_test_enable(HRMDevice *dev, GH3x2xFTType test_type) {
   Gh3x2xDemoStartSamplingWithCfgSwitch(mode, 1);
 }
 
-// shoud be called in system task
+// shoud be called in background work queue
 static void gh3x2x_ft_ctr_start_handle(void *data) {
   gh3x2x_factory_test_enable(HRM, HRM_FACTORY_TEST_CTR);
 }
 
 void gh3x2x_start_ft_ctr(void) {
-  system_task_add_callback(gh3x2x_ft_ctr_start_handle, nullptr);
+  pbl_sys_work_call(gh3x2x_ft_ctr_start_handle, nullptr);
 }
 
-// shoud be called in system task
+// shoud be called in background work queue
 static void gh3x2x_ft_leakage_start_handle(void *data) {
   gh3x2x_factory_test_enable(HRM, HRM_FACTORY_TEST_LIGHT_LEAK);
 }
 
 void gh3x2x_start_ft_leakage(void) {
-  system_task_add_callback(gh3x2x_ft_leakage_start_handle, nullptr);
+  pbl_sys_work_call(gh3x2x_ft_leakage_start_handle, nullptr);
 }
 
-// shoud be called in system task
+// shoud be called in background work queue
 static void gh3x2x_factory_test_disable_handle(void *data) {
   HRMDevice *dev = (HRMDevice *)data;
   dev->state->enabled = false;
@@ -488,7 +377,7 @@ static void gh3x2x_factory_test_disable_handle(void *data) {
 }
 
 void gh3x2x_factory_test_disable(void) {
-  system_task_add_callback(gh3x2x_factory_test_disable_handle, (void *)HRM);
+  pbl_sys_work_call(gh3x2x_factory_test_disable_handle, (void *)HRM);
 }
 
 void gh3x2x_set_work_mode(int32_t mode) {
@@ -496,7 +385,7 @@ void gh3x2x_set_work_mode(int32_t mode) {
   // always enable soft adt
   state->work_mode = mode | GH3X2X_FUNCTION_SOFT_ADT_IR;
 }
-#endif // CONFIG_MFG
+#endif // CONFIG_HRM_GH3X2X_FACTORY_TEST
 
 #endif // CONFIG_GH3X2X_ALGO
 
@@ -521,7 +410,9 @@ void hrm_init(HRMDevice *dev) {
   pbl_gpio_configure(&dev->int_input, PBL_GPIO_INPUT | PBL_GPIO_PULL_DOWN);
 #endif
 
-  dev->state->is_wear = false;
+  // Wear state is unknown until the soft ADT reaches a verdict, which can take minutes while the
+  // wearer moves. Assume worn until then: the ADT reports off-wrist as well as on-wrist.
+  dev->state->is_wear = true;
   dev->state->initialized = true;
 }
 
@@ -558,7 +449,7 @@ bool hrm_enable(HRMDevice *dev, HRMFeature features, bool low_latency) {
       dev->state->spo2_assumed_wear = false;
     }
   }
-#ifdef CONFIG_MFG
+#ifdef CONFIG_HRM_GH3X2X_FACTORY_TEST
   dev->state->work_mode = GH3X2X_FUNCTION_HR | GH3X2X_FUNCTION_SPO2 | GH3X2X_FUNCTION_SOFT_ADT_IR;
 #endif
 

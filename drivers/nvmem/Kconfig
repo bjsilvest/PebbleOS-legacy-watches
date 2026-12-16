@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig NVMEM
+    bool "Non-volatile memories"
+    help
+      Non-volatile memory class (pbl/drivers/nvmem.h), selected by the
+      code that reads cells.
+
+if NVMEM
+
+rsource "Kconfig.sf32lb"
+rsource "Kconfig.nrf_ficr"
+rsource "Kconfig.stm32_romem"
+
+config NVMEM_SHELL
+    bool "Non-volatile memory shell commands"
+    default DRIVER_SHELL
+    depends on SHELL && DEVICE_NAMES
+    help
+      The nvmem shell command, to list the memories and read from them.
+
+endif # NVMEM

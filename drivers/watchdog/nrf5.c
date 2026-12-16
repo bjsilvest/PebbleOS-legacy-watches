@@ -1,50 +1,71 @@
 /* SPDX-FileCopyrightText: 2025 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <pbl/drivers/watchdog.h>
-#include <pbl/logging/logging.h>
+#include <stdint.h>
 
-#include <hal/nrf_wdt.h>
-#include <helpers/nrfx_reset_reason.h>
-#include <nrfx.h>
+#include <pbl/devicetree.h>
+#include <pbl/drivers/watchdog/driver.h>
+#include <pbl/drivers/watchdog/nrf5.h>
+#include <pbl/kernel/irq.h>
+#include <pbl/kernel/mmio.h>
+#include <pbl/util/misc.h>
 
-void watchdog_init(void) {
+#include <hardware/nrf52_wdt.h>
+
+static inline const struct pbl_watchdog_nrf5 *prv_nrf5(const struct pbl_watchdog *wdt) {
+  return PBL_CONTAINER_OF(wdt, const struct pbl_watchdog_nrf5, wdt);
+}
+
+// Two 32.768 kHz cycles before the reset: only time for the callback to note where the CPU was
+void pbl_watchdog_nrf5_irq_handler(const struct pbl_watchdog_nrf5 *nrf5) {
+  if (nrf5->state->cb != nullptr) {
+    nrf5->state->cb(nrf5->state->arg);
+  }
+}
+
+static int prv_init(const struct pbl_watchdog *wdt) {
+  const struct pbl_watchdog_nrf5 *nrf5 = prv_nrf5(wdt);
+
   // No effect if the bootloader already started it: a running WDT keeps its configuration.
-  nrf_wdt_reload_request_enable(NRF_WDT, NRF_WDT_RR0);
-  nrf_wdt_reload_value_set(NRF_WDT, (32768ULL * CONFIG_WATCHDOG_TIMEOUT_MS) / 1000U);
+  pbl_writel(pbl_readl(nrf5->base + NRF52_WDT_RREN_OFFSET) | WDT_RREN_RR(0),
+             nrf5->base + NRF52_WDT_RREN_OFFSET);
+  pbl_writel((32768ULL * CONFIG_WATCHDOG_TIMEOUT_MS) / 1000U, nrf5->base + NRF52_WDT_CRV_OFFSET);
+  // Unlike the rest, the interrupt can be enabled while it runs
+  pbl_writel(WDT_INT_TIMEOUT, nrf5->base + NRF52_WDT_INTENSET_OFFSET);
+  pbl_irq_enable(nrf5->irq);
+
+  pbl_writel(1U, nrf5->base + NRF52_WDT_TASKS_START_OFFSET);
+
+  return 0;
 }
 
-void watchdog_start(void) {
-  nrf_wdt_task_trigger(NRF_WDT, NRF_WDT_TASK_START);
+static int prv_feed(const struct pbl_watchdog *wdt) {
+  pbl_writel(WDT_RR_RELOAD, prv_nrf5(wdt)->base + NRF52_WDT_RR_OFFSET(0));
+
+  return 0;
 }
 
-void watchdog_feed(void) {
-  nrf_wdt_reload_request_set(NRF_WDT, NRF_WDT_RR0);
+static bool prv_is_running(const struct pbl_watchdog *wdt) {
+  return (pbl_readl(prv_nrf5(wdt)->base + NRF52_WDT_RUNSTATUS_OFFSET) & WDT_RUNSTATUS_RUNNING) !=
+         0U;
 }
 
-bool watchdog_check_reset_flag(void) {
-  return (nrfx_reset_reason_get() & NRFX_RESET_REASON_DOG_MASK) != 0;
+static int prv_set_callback(const struct pbl_watchdog *wdt, pbl_watchdog_callback_t cb, void *arg) {
+  const struct pbl_watchdog_nrf5 *nrf5 = prv_nrf5(wdt);
+
+  pbl_irq_lock();
+  nrf5->state->cb = cb;
+  nrf5->state->arg = arg;
+  pbl_irq_unlock();
+
+  return 0;
 }
 
-static McuRebootReason s_cached_reset_flag;
+const struct pbl_watchdog_ops pbl_watchdog_nrf5_ops = {
+  .init = prv_init,
+  .feed = prv_feed,
+  .is_running = prv_is_running,
+  .set_callback = prv_set_callback,
+};
 
-McuRebootReason watchdog_clear_reset_flag(void) {
-  uint32_t reason = nrfx_reset_reason_get();
-  nrfx_reset_reason_clear(0xFFFFFFFF);
-
-  s_cached_reset_flag = (McuRebootReason){
-    .brown_out_reset = 0,
-    .pin_reset = (reason & NRFX_RESET_REASON_RESETPIN_MASK) != 0,
-    .power_on_reset = (reason & NRFX_RESET_REASON_VBUS_MASK) != 0,
-    .software_reset = (reason & NRFX_RESET_REASON_SREQ_MASK) != 0,
-    .independent_watchdog_reset = (reason & NRFX_RESET_REASON_DOG_MASK) != 0,
-    .window_watchdog_reset = 0,
-    .low_power_manager_reset = 0,
-  };
-
-  return s_cached_reset_flag;
-}
-
-McuRebootReason watchdog_get_reset_flag(void) {
-  return s_cached_reset_flag;
-}
+#include PBL_DT_INSTANCES(nordic_nrf52832_wdt)

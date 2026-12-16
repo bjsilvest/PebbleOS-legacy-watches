@@ -1,0 +1,201 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <pbl/device.h>
+
+/**
+ * @defgroup drivers_display Display
+ * @ingroup drivers
+ * @brief Display class.
+ *
+ * A display is a struct pbl_display device that scans a framebuffer out to a panel: a controller
+ * driving its panel, or a panel with its own memory on a bus. The framebuffer is owned by the
+ * caller and has the display's size and @ref pbl_display_format; an update sends a range of its
+ * rows. As in Linux, a panel's mounting rotation is part of the display, and the image is turned
+ * by a further 180 degrees on request, e.g. for left-hand wear.
+ *
+ * A board may also reserve memory for the display's framebuffer, as the devicetree memory-region
+ * of the controller, for frames too large for the heap: pbl_display_get_framebuffer() gives it.
+ * Memory in a @ref drivers_ram device, only powered while it has users, is kept powered by the
+ * display.
+ *
+ * @code{.c}
+ * static void prv_done(int status, void *arg) {
+ *   // Runs from the display's interrupt
+ * }
+ *
+ * struct pbl_display_buffer buf = {.data = fb, .pitch = FB_PITCH};
+ *
+ * ret = pbl_display_update(DISPLAY, &buf, y0, y1, prv_done, nullptr);
+ * @endcode
+ *
+ * An update runs in the background and reports its outcome to a callback run from the display's
+ * interrupt, or before pbl_display_update() returns for displays that update synchronously. The
+ * display may modify the updated rows while it runs, but restores them before the callback.
+ *
+ * An update of a display whose driver can abort one ends with @c -ETIMEDOUT when it does not
+ * complete within CONFIG_DISPLAY_UPDATE_TIMEOUT_MS, as when the panel stops answering. Calls are
+ * made from task context and return 0 or a negative errno: @c -EBUSY while an update is in
+ * progress, @c -EINVAL for an invalid row range and @c -ENODEV if the display is not ready.
+ * @{
+ */
+
+/** @brief Pixel formats of the framebuffer. */
+enum pbl_display_format {
+  /** 1 bit per pixel, leftmost pixel in the least significant bit, set for white. */
+  PBL_DISPLAY_FORMAT_MONO,
+  /** 8 bits per pixel, 2 bits per alpha, red, green and blue, from the most significant bit. */
+  PBL_DISPLAY_FORMAT_ARGB2222,
+  /** 16 bits per pixel, little-endian, 5 bits of red, 6 of green and 5 of blue, from the most
+   *  significant bit. */
+  PBL_DISPLAY_FORMAT_RGB565,
+};
+
+/** @brief Properties of a display. */
+struct pbl_display_props {
+  /** Width, in pixels. */
+  uint16_t width;
+  /** Height, in pixels. */
+  uint16_t height;
+  /** Framebuffer format. */
+  enum pbl_display_format format;
+  /** Panel mounted upside down. */
+  bool rotated;
+  /**
+   * Pixels hidden at each end of the rows of the top half of a round panel, mirrored in the bottom
+   * half, or NULL.
+   */
+  const uint8_t *round_mask;
+};
+
+/** @brief Framebuffer handed to an update. */
+struct pbl_display_buffer {
+  /** First row. */
+  uint8_t *data;
+  /** Bytes from one row to the next. */
+  uint32_t pitch;
+};
+
+/**
+ * @brief Completion callback of pbl_display_update().
+ *
+ * @param status 0 or a negative errno.
+ * @param arg Callback argument.
+ */
+typedef void (*pbl_display_callback_t)(int status, void *arg);
+
+struct pbl_display;
+
+/** @brief The display, defined by the board. */
+extern const struct pbl_display *const DISPLAY;
+
+/**
+ * @brief Bring up a display, for a user that runs before the devices are initialized.
+ *
+ * @param disp Display.
+ * @return 0, or @c -ENODEV if the display failed to come up.
+ */
+int pbl_display_init(const struct pbl_display *disp);
+
+/**
+ * @brief Get the properties of a display.
+ *
+ * @param disp Display.
+ * @return Its properties.
+ */
+const struct pbl_display_props *pbl_display_get_props(const struct pbl_display *disp);
+
+/**
+ * @brief Get the pixels hidden at each end of a row of a round panel.
+ *
+ * @param disp Display, with a @ref pbl_display_props.round_mask.
+ * @param y Row.
+ * @return Pixels hidden at each end of the row.
+ */
+uint16_t pbl_display_round_inset(const struct pbl_display *disp, uint16_t y);
+
+/**
+ * @brief Turn the panel on.
+ *
+ * @param disp Display.
+ * @return 0 or a negative errno.
+ */
+int pbl_display_enable(const struct pbl_display *disp);
+
+/**
+ * @brief Turn the panel off.
+ *
+ * @param disp Display.
+ * @return 0 or a negative errno.
+ */
+int pbl_display_disable(const struct pbl_display *disp);
+
+/**
+ * @brief Turn the image by 180 degrees, on top of the mounting rotation, from the next update.
+ *
+ * @param disp Display.
+ * @param rotated Turn the image.
+ * @return 0 or a negative errno.
+ */
+int pbl_display_set_rotated(const struct pbl_display *disp, bool rotated);
+
+/**
+ * @brief Clear the image held by the panel, if the display supports it.
+ *
+ * @param disp Display.
+ * @return 0, @c -ENOTSUP if the display cannot, or another negative errno.
+ */
+int pbl_display_clear(const struct pbl_display *disp);
+
+/**
+ * @brief Send rows of a framebuffer to the panel, returning once the update has started.
+ *
+ * @param disp Display.
+ * @param buf Framebuffer, valid until @p cb is called.
+ * @param y0 First row.
+ * @param y1 Last row.
+ * @param cb Completion callback.
+ * @param arg Callback argument.
+ * @return 0 if @p cb will be called, or a negative errno.
+ */
+int pbl_display_update(const struct pbl_display *disp, const struct pbl_display_buffer *buf,
+                       uint16_t y0, uint16_t y1, pbl_display_callback_t cb, void *arg);
+
+/**
+ * @brief Get the framebuffer the board reserves for a display.
+ *
+ * It has the display's size and format, and is cleared to 0 when the display comes up.
+ *
+ * @param disp Display.
+ * @param[out] buf Framebuffer.
+ * @return 0, @c -ENOENT if the board reserves none, or @c -ENODEV if the display is not ready.
+ */
+int pbl_display_get_framebuffer(const struct pbl_display *disp, struct pbl_display_buffer *buf);
+
+/**
+ * @brief Send rows of a framebuffer to the panel and wait for the update to end.
+ *
+ * @param disp Display.
+ * @param buf Framebuffer.
+ * @param y0 First row.
+ * @param y1 Last row.
+ * @return 0 or a negative errno.
+ */
+int pbl_display_update_sync(const struct pbl_display *disp, const struct pbl_display_buffer *buf,
+                            uint16_t y0, uint16_t y1);
+
+/**
+ * @brief Check whether an update is in progress.
+ *
+ * @param disp Display.
+ * @return True from pbl_display_update() until the callback.
+ */
+bool pbl_display_update_in_progress(const struct pbl_display *disp);
+
+/** @} */

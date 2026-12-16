@@ -1,9 +1,13 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#define _GNU_SOURCE
+
 #include "posix.h"
 
 #include <string.h>
+
+#include <pbl/kernel/time.h>
 
 #include <kernel.h>
 #include <pthread.h>
@@ -20,14 +24,18 @@
 
 struct pbl_thread *pbl_cur;
 
+void arch_cur_set(struct pbl_thread *t) {
+  pbl_cur = t;
+}
+
 pthread_mutex_t posix_cpu = PTHREAD_MUTEX_INITIALIZER;
 bool posix_switch_pending;
 bool posix_in_isr;
 
+// The cleanup handler pushed in prv_thread_main() gives posix_cpu back.
 static void prv_exit(struct posix_thread *pt) {
   pthread_cond_destroy(&pt->wake);
   free(pt);
-  pthread_mutex_unlock(&posix_cpu);
   pthread_exit(nullptr);
 }
 
@@ -40,7 +48,8 @@ void posix_park(struct posix_thread *pt) {
   }
 }
 
-// A cancelled thread leaves its condition wait owning posix_cpu; give it back.
+// Gives posix_cpu back whenever a kernel pthread ends, cancelled or exited.
+// Nothing else may unlock it on the way out, or the next owner loses it.
 static void prv_release_cpu(void *arg) {
   (void)arg;
   pthread_mutex_unlock(&posix_cpu);
@@ -48,6 +57,11 @@ static void prv_release_cpu(void *arg) {
 
 static void *prv_thread_main(void *arg) {
   struct posix_thread *pt = arg;
+#ifdef __APPLE__
+  pthread_setname_np(pt->name);
+#else
+  pthread_setname_np(pthread_self(), pt->name);
+#endif
   pthread_mutex_lock(&posix_cpu);
   pthread_cleanup_push(prv_release_cpu, nullptr);
   posix_park(pt);
@@ -57,21 +71,19 @@ static void *prv_thread_main(void *arg) {
   return nullptr;
 }
 
-void arch_init(void) {
+// The cycle counter counts nanoseconds of the host's monotonic clock
+void arch_early_init(void) {
+  pbl_cycles_per_sec_set(1000000000U);
 }
 
 void arch_thread_init(struct pbl_thread *t, void (*entry)(void *), void *arg) {
   struct posix_thread *pt = calloc(1, sizeof(*pt));
-  KERNEL_ASSERT(pt != nullptr);
+  PBL_ASSERTN(pt != nullptr);
   pthread_cond_init(&pt->wake, nullptr);
   pt->entry = entry;
   pt->arg = arg;
+  strncpy(pt->name, t->name, sizeof(pt->name) - 1);
   t->backend.arch.pt = pt;
-}
-
-void arch_thread_regions_set(struct pbl_thread *t, const MpuRegion *const *regions) {
-  (void)t;
-  (void)regions;
 }
 
 void posix_run(struct pbl_thread *t) {
@@ -88,10 +100,11 @@ void posix_run(struct pbl_thread *t) {
 void posix_switch(void) {
   posix_switch_pending = false;
   struct pbl_thread *prev = pbl_cur;
-  struct pbl_thread *next = sched_switch_in();
+  struct pbl_thread *next = sched_next;
   if (next == prev) {
     return;
   }
+  arch_cur_set(next);
   struct posix_thread *pt = prev->backend.arch.pt;
   posix_run(next);
   if (prev->backend.state == PBL_THREAD_DEAD) {
@@ -109,7 +122,6 @@ void arch_switch_request(void) {
 
 void arch_thread_exit(void) {
   // pbl_thread_abort() already switched away and ended this pthread.
-  pthread_mutex_unlock(&posix_cpu);
   pthread_exit(nullptr);
 }
 
@@ -131,10 +143,35 @@ bool arch_in_isr(void) {
   return posix_in_isr;
 }
 
-void arch_irq_disable(void) {
+// Threads only yield the CPU when they block, which no heap operation does.
+void arch_heap_lock(void) {
 }
 
-void arch_irq_enable(void) {
+void arch_heap_unlock(void) {
+}
+
+static unsigned int s_irq_locked;
+
+unsigned int arch_irq_lock(void) {
+  unsigned int key = s_irq_locked;
+  s_irq_locked = 1;
+  return key;
+}
+
+void posix_irq_reset(void) {
+  s_irq_locked = 0;
+  irq_reset_for_test();
+}
+
+bool arch_irq_is_locked(void) {
+  return s_irq_locked != 0;
+}
+
+void arch_irq_unlock(unsigned int key) {
+  s_irq_locked = key;
+  if (key != 0) {
+    return;
+  }
   if (!posix_in_isr && posix_switch_pending && pbl_kernel_is_started()) {
     posix_switch();
   }
@@ -143,9 +180,4 @@ void arch_irq_enable(void) {
 void arch_thread_saved_regs(const struct pbl_thread *t, struct pbl_thread_saved_regs *regs) {
   (void)t;
   *regs = (struct pbl_thread_saved_regs){};
-}
-
-void arch_thread_info_regs(const struct pbl_thread *t, uint32_t regs[PBL_THREAD_REG_COUNT]) {
-  (void)t;
-  memset(regs, 0, sizeof(uint32_t) * PBL_THREAD_REG_COUNT);
 }

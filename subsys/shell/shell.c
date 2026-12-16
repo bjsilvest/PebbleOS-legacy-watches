@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <pbl/services/system_task.h>
+#include <pbl/kernel/work.h>
 #include <pbl/shell/backend.h>
 #include <pbl/shell/shell.h>
 
@@ -15,102 +15,63 @@
 #define ESC_START 1
 #define ESC_CSI   2
 
-static const struct pbl_shell_cmd *prv_array_get(const struct pbl_shell_cmd *cmds, size_t idx) {
-  return (cmds[idx].syntax != nullptr) ? &cmds[idx] : nullptr;
+PBL_ITERABLE_SECTION_DECLARE(const struct pbl_shell_cmd, shell_root);
+PBL_ITERABLE_SECTION_DECLARE(const struct pbl_shell_subcmd_entry, shell_subcmds);
+
+// A set is a one-entry array without a name, its help naming the set.
+static bool prv_is_set(const struct pbl_shell_cmd *subcmd) {
+  return subcmd->syntax == nullptr && subcmd->help != nullptr;
 }
 
-#ifndef PBL_NO_LINKER_SCRIPT
-// The linker script gathers the root commands sorted by name, and the entries of each set
-// between the set's two markers.
-
-extern const struct pbl_shell_cmd __pbl_shell_root_cmds_start[];
-extern const struct pbl_shell_cmd __pbl_shell_root_cmds_end[];
-
-static const struct pbl_shell_cmd *prv_root_get(size_t idx) {
-  const struct pbl_shell_cmd *cmd = &__pbl_shell_root_cmds_start[idx];
-  return (cmd < __pbl_shell_root_cmds_end) ? cmd : nullptr;
-}
-
-static const struct pbl_shell_cmd *prv_subcmd_get(const struct pbl_shell_cmd *subcmd, size_t idx) {
-  return prv_array_get(subcmd, idx);
-}
-#else
-// Without the linker script the commands are gathered unsorted, and the entries of a set apart
-// from each other, each naming its set: pick them by name when looked up.
-
-extern const struct pbl_shell_cmd __pbl_shell_root_cmds_start[] PBL_UNSORTED_SECTION_START(
-    pbl_shroot);
-extern const struct pbl_shell_cmd __pbl_shell_root_cmds_end[] PBL_UNSORTED_SECTION_END(pbl_shroot);
-extern const struct pbl_shell_cmd __pbl_shell_sets_start[] PBL_UNSORTED_SECTION_START(pbl_shset);
-extern const struct pbl_shell_cmd __pbl_shell_sets_end[] PBL_UNSORTED_SECTION_END(pbl_shset);
-extern const struct pbl_shell_subcmd_entry __pbl_shell_subcmds_start[] PBL_UNSORTED_SECTION_START(
-    pbl_shsub);
-extern const struct pbl_shell_subcmd_entry __pbl_shell_subcmds_end[] PBL_UNSORTED_SECTION_END(
-    pbl_shsub);
-
-// The idx-th command of a set, or of the root commands if @p set is NULL, in no order.
-static const struct pbl_shell_cmd *prv_unsorted_get(const char *set, size_t idx) {
-  if (set == nullptr) {
-    return (&__pbl_shell_root_cmds_start[idx] < __pbl_shell_root_cmds_end)
-               ? &__pbl_shell_root_cmds_start[idx]
-               : nullptr;
+// @p cmd if its name sorts between those of @p prev and @p next, else @p next.
+static const struct pbl_shell_cmd *prv_pick(const struct pbl_shell_cmd *cmd,
+                                            const struct pbl_shell_cmd *prev,
+                                            const struct pbl_shell_cmd *next) {
+  if (prev != nullptr && strcmp(cmd->syntax, prev->syntax) <= 0) {
+    return next;
   }
-  for (const struct pbl_shell_subcmd_entry *e = __pbl_shell_subcmds_start;
-       e < __pbl_shell_subcmds_end; e++) {
-    if (strcmp(e->set, set) == 0 && idx-- == 0) {
-      return &e->cmd;
-    }
+  if (next != nullptr && strcmp(cmd->syntax, next->syntax) >= 0) {
+    return next;
   }
-  return nullptr;
+  return cmd;
 }
 
-static const struct pbl_shell_cmd *prv_sorted_get(const char *set, size_t idx) {
-  const struct pbl_shell_cmd *prev = nullptr;
+// The command of a level after @p prev, or its first one if @p prev is NULL. Commands gathered
+// from many files come in name order, whatever order the linker left them in.
+static const struct pbl_shell_cmd *prv_next(const struct pbl_shell_cmd *parent,
+                                            const struct pbl_shell_cmd *prev) {
+  const struct pbl_shell_cmd *next = nullptr;
+  const struct pbl_shell_cmd *subcmd;
 
-  for (size_t n = 0; n <= idx; n++) {
-    const struct pbl_shell_cmd *next = nullptr;
-    const struct pbl_shell_cmd *cmd;
-    for (size_t i = 0; (cmd = prv_unsorted_get(set, i)) != nullptr; i++) {
-      if ((prev == nullptr || strcmp(cmd->syntax, prev->syntax) > 0) &&
-          (next == nullptr || strcmp(cmd->syntax, next->syntax) < 0)) {
-        next = cmd;
-      }
-    }
-    if (next == nullptr) {
-      return nullptr;
-    }
-    prev = next;
-  }
-
-  return prev;
-}
-
-static const struct pbl_shell_cmd *prv_root_get(size_t idx) {
-  return prv_sorted_get(nullptr, idx);
-}
-
-static const struct pbl_shell_cmd *prv_subcmd_get(const struct pbl_shell_cmd *subcmd, size_t idx) {
-  if (subcmd >= __pbl_shell_sets_start && subcmd < __pbl_shell_sets_end) {
-    return prv_sorted_get(subcmd->help, idx);
-  }
-  return prv_array_get(subcmd, idx);
-}
-#endif
-
-static const struct pbl_shell_cmd *prv_level_get(const struct pbl_shell_cmd *parent, size_t idx) {
   if (parent == nullptr) {
-    return prv_root_get(idx);
+    PBL_ITERABLE_SECTION_FOREACH(const struct pbl_shell_cmd, shell_root, cmd) {
+      next = prv_pick(cmd, prev, next);
+    }
+    return next;
   }
-  if (parent->subcmd == nullptr) {
+
+  subcmd = parent->subcmd;
+  if (subcmd == nullptr) {
     return nullptr;
   }
-  return prv_subcmd_get(parent->subcmd, idx);
+
+  if (!prv_is_set(subcmd)) {
+    next = (prev == nullptr) ? subcmd : prev + 1;
+    return (next->syntax != nullptr) ? next : nullptr;
+  }
+
+  PBL_ITERABLE_SECTION_FOREACH(const struct pbl_shell_subcmd_entry, shell_subcmds, e) {
+    if (strcmp(e->set, subcmd->help) == 0) {
+      next = prv_pick(&e->cmd, prev, next);
+    }
+  }
+  return next;
 }
 
 static const struct pbl_shell_cmd *prv_find(const struct pbl_shell_cmd *parent, const char *name) {
   const struct pbl_shell_cmd *cmd;
 
-  for (size_t i = 0; (cmd = prv_level_get(parent, i)) != nullptr; i++) {
+  for (cmd = prv_next(parent, nullptr); cmd != nullptr; cmd = prv_next(parent, cmd)) {
     if (strcmp(cmd->syntax, name) == 0) {
       return cmd;
     }
@@ -131,7 +92,7 @@ void pbl_shell_vfprintf(const struct pbl_shell *sh, const char *fmt, va_list arg
   char buf[CONFIG_SHELL_PRINTF_BUFF_SIZE];
   int len;
 
-  len = vsniprintf(buf, sizeof(buf), fmt, args);
+  len = vsnprintf(buf, sizeof(buf), fmt, args);
   if (len <= 0) {
     return;
   }
@@ -147,23 +108,38 @@ void pbl_shell_fprintf(const struct pbl_shell *sh, const char *fmt, ...) {
   va_end(args);
 }
 
+static void prv_vprintln(const struct pbl_shell *sh, const char *prefix, const char *fmt,
+                         va_list args) {
+  char buf[CONFIG_SHELL_PRINTF_BUFF_SIZE];
+  size_t pos = strlen(prefix);
+  size_t space = sizeof(buf) - pos - 2U;
+  int len;
+
+  memcpy(buf, prefix, pos);
+  len = vsnprintf(&buf[pos], space, fmt, args);
+  if (len > 0) {
+    pos += ((size_t)len < space) ? (size_t)len : space - 1U;
+  }
+  buf[pos++] = '\r';
+  buf[pos++] = '\n';
+
+  prv_write(sh, buf, pos);
+}
+
 void pbl_shell_print(const struct pbl_shell *sh, const char *fmt, ...) {
   va_list args;
 
   va_start(args, fmt);
-  pbl_shell_vfprintf(sh, fmt, args);
+  prv_vprintln(sh, "", fmt, args);
   va_end(args);
-  prv_puts(sh, "\r\n");
 }
 
 void pbl_shell_error(const struct pbl_shell *sh, const char *fmt, ...) {
   va_list args;
 
-  prv_puts(sh, "error: ");
   va_start(args, fmt);
-  pbl_shell_vfprintf(sh, fmt, args);
+  prv_vprintln(sh, "error: ", fmt, args);
   va_end(args);
-  prv_puts(sh, "\r\n");
 }
 
 void pbl_shell_hexdump(const struct pbl_shell *sh, const void *data, size_t len) {
@@ -192,14 +168,14 @@ static void prv_print_level(const struct pbl_shell *sh, const struct pbl_shell_c
   const struct pbl_shell_cmd *cmd;
   int width = 0;
 
-  for (size_t i = 0; (cmd = prv_level_get(parent, i)) != nullptr; i++) {
+  for (cmd = prv_next(parent, nullptr); cmd != nullptr; cmd = prv_next(parent, cmd)) {
     int len = strlen(cmd->syntax);
     if (len > width) {
       width = len;
     }
   }
 
-  for (size_t i = 0; (cmd = prv_level_get(parent, i)) != nullptr; i++) {
+  for (cmd = prv_next(parent, nullptr); cmd != nullptr; cmd = prv_next(parent, cmd)) {
     pbl_shell_print(sh, "  %-*s  %s", width, cmd->syntax, cmd->help ? cmd->help : "");
   }
 }
@@ -310,6 +286,18 @@ static int prv_execute(const struct pbl_shell *sh) {
   return cmd->handler(sh, argc, args);
 }
 
+static void prv_lock(const struct pbl_shell *sh) {
+  if (sh->api->lock != nullptr) {
+    sh->api->lock(sh);
+  }
+}
+
+static void prv_unlock(const struct pbl_shell *sh) {
+  if (sh->api->unlock != nullptr) {
+    sh->api->unlock(sh);
+  }
+}
+
 static void prv_print_prompt(const struct pbl_shell *sh) {
   prv_puts(sh, sh->prompt);
 }
@@ -319,6 +307,7 @@ static void prv_rx_process(void *data);
 static void prv_finish(const struct pbl_shell *sh, int ret) {
   struct pbl_shell_ctx *ctx = sh->ctx;
 
+  prv_lock(sh);
   ctx->len = 0;
   ctx->busy = false;
 
@@ -328,9 +317,13 @@ static void prv_finish(const struct pbl_shell *sh, int ret) {
 
   if (sh->prompt != nullptr && ctx->active) {
     prv_print_prompt(sh);
+  }
+  prv_unlock(sh);
+
+  if (sh->prompt != nullptr && ctx->active) {
     if (ctx->rx_head != ctx->rx_tail && !ctx->rx_scheduled) {
       ctx->rx_scheduled = true;
-      if (!system_task_add_callback(prv_rx_process, (void *)sh)) {
+      if (!pbl_sys_work_call(prv_rx_process, (void *)sh)) {
         ctx->rx_scheduled = false;
       }
     }
@@ -373,7 +366,7 @@ int pbl_shell_execute_line(const struct pbl_shell *sh, const char *line, size_t 
   memcpy(ctx->line, line, len);
   ctx->len = len;
 
-  if (!system_task_add_callback(prv_line_run, (void *)sh)) {
+  if (!pbl_sys_work_call(prv_line_run, (void *)sh)) {
     ctx->busy = false;
     return -ENOMEM;
   }
@@ -427,7 +420,7 @@ static void prv_complete(const struct pbl_shell *sh) {
   prefix = &ctx->line[start];
   plen = ctx->len - start;
 
-  for (size_t i = 0; (cmd = prv_level_get(parent, i)) != nullptr; i++) {
+  for (cmd = prv_next(parent, nullptr); cmd != nullptr; cmd = prv_next(parent, cmd)) {
     if (strncmp(cmd->syntax, prefix, plen) != 0) {
       continue;
     }
@@ -461,7 +454,7 @@ static void prv_complete(const struct pbl_shell *sh) {
   }
 
   prv_puts(sh, "\r\n");
-  for (size_t i = 0; (cmd = prv_level_get(parent, i)) != nullptr; i++) {
+  for (cmd = prv_next(parent, nullptr); cmd != nullptr; cmd = prv_next(parent, cmd)) {
     if (strncmp(cmd->syntax, prefix, plen) == 0) {
       pbl_shell_print(sh, "  %s", cmd->syntax);
     }
@@ -493,8 +486,11 @@ static void prv_handle_char(const struct pbl_shell *sh, char c) {
   switch (c) {
     case '\r':
     case '\n':
+      ctx->busy = true;
       prv_puts(sh, "\r\n");
+      prv_unlock(sh);
       prv_run(sh);
+      prv_lock(sh);
       break;
     case 0x03:
       prv_puts(sh, "^C\r\n");
@@ -530,12 +526,13 @@ static void prv_rx_process(void *data) {
 
   ctx->rx_scheduled = false;
 
+  prv_lock(sh);
   if (!ctx->active) {
-    ctx->active = true;
     ctx->len = 0;
     ctx->esc = ESC_NONE;
     prv_puts(sh, "\r\n");
     prv_print_prompt(sh);
+    ctx->active = true;
   }
 
   while (!ctx->busy && ctx->rx_tail != ctx->rx_head) {
@@ -543,6 +540,7 @@ static void prv_rx_process(void *data) {
     ctx->rx_tail = (ctx->rx_tail + 1) % CONFIG_SHELL_RX_BUFF_SIZE;
     prv_handle_char(sh, c);
   }
+  prv_unlock(sh);
 }
 
 static void prv_schedule_from_isr(const struct pbl_shell *sh) {
@@ -553,20 +551,25 @@ static void prv_schedule_from_isr(const struct pbl_shell *sh) {
   }
 
   ctx->rx_scheduled = true;
-  if (!system_task_add_callback_from_isr(prv_rx_process, (void *)sh)) {
+  if (!pbl_sys_work_call_from_isr(prv_rx_process, (void *)sh)) {
     ctx->rx_scheduled = false;
   }
 }
 
-void pbl_shell_start_from_isr(const struct pbl_shell *sh) {
-  sh->ctx->rx_tail = sh->ctx->rx_head;
-  sh->ctx->active = false;
-  prv_schedule_from_isr(sh);
+void pbl_shell_start(const struct pbl_shell *sh) {
+  sh->ctx->rx_scheduled = true;
+  if (!pbl_sys_work_call(prv_rx_process, (void *)sh)) {
+    sh->ctx->rx_scheduled = false;
+  }
 }
 
-void pbl_shell_stop(const struct pbl_shell *sh) {
-  sh->ctx->active = false;
-  sh->ctx->rx_tail = sh->ctx->rx_head;
+bool pbl_shell_at_prompt(const struct pbl_shell *sh) {
+  return sh->ctx->active && !sh->ctx->busy;
+}
+
+void pbl_shell_redraw(const struct pbl_shell *sh) {
+  prv_print_prompt(sh);
+  prv_write(sh, sh->ctx->line, sh->ctx->len);
 }
 
 void pbl_shell_input_from_isr(const struct pbl_shell *sh, char c) {

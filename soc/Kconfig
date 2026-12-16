@@ -4,66 +4,60 @@
 choice
     prompt "SoC"
     help
-      SoC family. Real boards pick a vendor SoC; QEMU boards pick
-      SOC_QEMU and then choose the emulated core.
+      SoC. Real boards pick their SoC line; QEMU boards pick the core of
+      the Pebble QEMU machine.
 
-config SOC_NRF52
-    bool "Nordic nRF52"
-    select HAL_NORDIC
-    select CPU_CORTEX_M4
-    select CPU_HAS_FPU
-
-config SOC_SF32LB52
-    bool "SiFli SF32LB52"
-    select HAL_SIFLI
-    select CPU_STAR_MC1
-    select CPU_HAS_FPU
-    select RAMFUNC
-
-config SOC_QEMU
-    bool "QEMU emulated"
-
-config SOC_POSIX
-    bool "POSIX host"
-    select ARCH_POSIX
-    help
-      Run the firmware as a native application on a POSIX host
-      (Linux, macOS), with emulated peripherals.
+rsource "*/Kconfig.soc"
 
 endchoice
+
+config SOC_HAS_IDLE_STATES
+    bool
+    help
+      The SoC defines its idle states in pbl_soc_idle_states. Without
+      it, the kernel provides a single state that waits for an
+      interrupt.
+
+config SOC_HAS_MPU_REGIONS
+    bool
+    select MPU
+    help
+      The SoC declares MPU regions in pbl_soc_mpu_regions, which it
+      needs, such as for the memory attributes of its buses.
+
+config SOC_HAS_RESET
+    bool
+    help
+      The SoC implements pbl_soc_reset(), which the kernel uses instead
+      of the architecture's reset.
+
+config SOC_HAS_POWER_OFF
+    bool
+    help
+      The SoC implements pbl_soc_power_off(), which the kernel uses to
+      power off when no power-off handler does.
+
+config SOC_HAS_UNIQUE_ID
+    bool
+    help
+      The SoC has a unique ID, a unique-id cell of the block holding it
+      (pbl/drivers/socinfo.h).
 
 config SOC
     string
     default "NRF52" if SOC_NRF52
+    default "NRF54L" if SOC_NRF54L
     default "SF32LB52" if SOC_SF32LB52
+    default "SF32LB57" if SOC_SF32LB57
+    default "STM32H747" if SOC_STM32H747_M7 || SOC_STM32H747_M4
     help
       Stringified SoC name, for places that need the name as a token
       (e.g. sftool -c). Empty on QEMU and POSIX boards.
 
-config SDL
-    bool
-    depends on SOC_POSIX
-    help
-      SDL, for the host halves of the drivers of a native build that
-      need a window or its input. Selected by those drivers.
-
 config QEMU
     bool
-    default y if SOC_QEMU
     help
-      Derived alias for SOC_QEMU. Gates features that don't make
+      Derived alias for SOC_QEMU_PEBBLE. Gates features that don't make
       sense under emulation.
 
-choice
-    prompt "Emulated core"
-    depends on SOC_QEMU
-
-config SOC_QEMU_CORTEX_M4
-    bool "Cortex-M4"
-    select CPU_CORTEX_M4
-
-config SOC_QEMU_CORTEX_M33
-    bool "Cortex-M33"
-    select CPU_CORTEX_M33
-
-endchoice
+rsource "*/Kconfig"

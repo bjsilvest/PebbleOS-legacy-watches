@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <pbl/device.h>
+#include <pbl/drivers/intc.h>
 
 /**
  * @defgroup drivers_gpio GPIO
@@ -18,7 +19,7 @@
  * drain), so callers deal in logical levels.
  *
  * @code{.c}
- * static const struct pbl_gpio s_reset = PBL_GPIO(SF32LB_GPIO1, 28, PBL_GPIO_ACTIVE_LOW);
+ * static const struct pbl_gpio s_reset = PBL_GPIO(&dt_gpio1, 28, PBL_GPIO_ACTIVE_LOW);
  *
  * pbl_gpio_configure(&s_reset, PBL_GPIO_OUTPUT_ACTIVE);
  * pbl_gpio_set(&s_reset, false);
@@ -26,6 +27,27 @@
  * pbl_gpio_configure(&dev->int_gpio, PBL_GPIO_INPUT);
  * bool active = pbl_gpio_get(&dev->int_gpio) > 0;
  * @endcode
+ *
+ * A pin configured with neither @ref PBL_GPIO_INPUT nor @ref PBL_GPIO_OUTPUT, i.e.
+ * @ref PBL_GPIO_DISCONNECTED, is released: not driven and its input buffer off, with only the
+ * pulls of its wiring flags applied. The board then sets the level of the line, e.g. through
+ * @c GPIO_PULL_DOWN or an external pull.
+ *
+ * A port that can interrupt has a child interrupt controller whose line numbers are the pin
+ * numbers. Drivers whose pin is described as a GPIO, such as buttons, get its line with
+ * pbl_gpio_to_irq():
+ *
+ * @code{.c}
+ * struct pbl_irq_spec irq;
+ *
+ * pbl_gpio_to_irq(&dev->gpio, PBL_IRQ_TYPE_EDGE_BOTH, &irq);
+ * pbl_intc_request(&irq, prv_handler, dev);
+ * @endcode
+ *
+ * A port may have hogs, as the GPIO hogs of Linux: pins it configures itself when it is
+ * initialized, as an input or as an output at a level, for lines no driver takes, e.g. the reset
+ * of a part that is not used. They are defined with PBL_GPIO_HOG_DEFINE(), whatever the driver
+ * of the port, and need @c CONFIG_GPIO_HOG. A hogged pin is not for consumers.
  * @{
  */
 
@@ -49,6 +71,8 @@
  * Passed to pbl_gpio_configure(), OR'ed with the wiring flags.
  * @{
  */
+/** Not driven, input buffer off; only the wiring pulls apply. */
+#define PBL_GPIO_DISCONNECTED 0U
 /** Input. */
 #define PBL_GPIO_INPUT (1U << 4)
 /** Output, keeping the current level. */
@@ -72,23 +96,15 @@
 
 struct pbl_gpio_port;
 
-/** @brief Port driver operations. Levels and flags are physical. */
-struct pbl_gpio_port_ops {
-  /** Configure a pin. Returns 0 or a negative errno. */
-  int (*configure)(const struct pbl_gpio_port *port, uint8_t pin, uint32_t flags);
-  /** Read a pin. Returns 0 or 1, or a negative errno. */
-  int (*get)(const struct pbl_gpio_port *port, uint8_t pin);
-  /** Drive a pin. Returns 0 or a negative errno. */
-  int (*set)(const struct pbl_gpio_port *port, uint8_t pin, bool level);
-};
-
-/** @brief A GPIO controller. */
-struct pbl_gpio_port {
-  /** Device. */
-  struct pbl_device dev;
-  /** Driver operations. */
-  const struct pbl_gpio_port_ops *ops;
-};
+/**
+ * @brief Pin flags from the flags cell of a devicetree GPIO specifier.
+ *
+ * @param f Flags, those of <dt-bindings/gpio/gpio.h>.
+ */
+#define PBL_GPIO_DT_FLAGS(f)                                                                       \
+  ((((f) & 0x1U) ? PBL_GPIO_ACTIVE_LOW : 0U) |                                                     \
+   ((((f) & 0x6U) == 0x6U) ? PBL_GPIO_OPEN_DRAIN : 0U) | (((f) & 0x10U) ? PBL_GPIO_PULL_UP : 0U) | \
+   (((f) & 0x20U) ? PBL_GPIO_PULL_DOWN : 0U))
 
 /** @brief A pin as wired on the board. */
 struct pbl_gpio {
@@ -109,6 +125,9 @@ struct pbl_gpio {
  */
 #define PBL_GPIO(_port, _pin, _flags) {.port = (_port), .pin = (_pin), .flags = (_flags)}
 
+/** @brief Initializer for a struct pbl_gpio without a line. */
+#define PBL_GPIO_NONE PBL_GPIO(nullptr, 0, 0)
+
 /**
  * @brief Check whether a pin is connected.
  *
@@ -120,11 +139,28 @@ static inline bool pbl_gpio_is_connected(const struct pbl_gpio *gpio) {
 }
 
 /**
+ * @brief Check whether the calls on a GPIO may block, so must not be made from interrupts.
+ *
+ * @param gpio GPIO.
+ * @return True for a port behind a bus.
+ */
+bool pbl_gpio_can_sleep(const struct pbl_gpio *gpio);
+
+/**
+ * @brief Bring up the port of a pin, for a user that runs before the devices are initialized.
+ *
+ * @param gpio Pin.
+ * @return 0, or @c -ENODEV if the port failed to come up.
+ */
+int pbl_gpio_init(const struct pbl_gpio *gpio);
+
+/**
  * @brief Configure a pin.
  *
  * @param gpio Pin, on a ready port.
  * @param flags Configuration flags, OR'ed with the pin's wiring flags.
- * @return 0 or a negative errno.
+ * @return 0, @c -EINVAL if the pin is not on the port, @c -ENOTSUP if the port does not
+ * support the configuration, or another negative errno.
  */
 int pbl_gpio_configure(const struct pbl_gpio *gpio, uint32_t flags);
 
@@ -161,5 +197,15 @@ int pbl_gpio_get_raw(const struct pbl_gpio *gpio);
  * @return 0 or a negative errno.
  */
 int pbl_gpio_set_raw(const struct pbl_gpio *gpio, bool level);
+
+/**
+ * @brief Get the interrupt line of a pin.
+ *
+ * @param gpio Pin.
+ * @param type Trigger type, physical.
+ * @param[out] spec Line.
+ * @return 0, or @c -ENOTSUP if the port cannot interrupt.
+ */
+int pbl_gpio_to_irq(const struct pbl_gpio *gpio, uint32_t type, struct pbl_irq_spec *spec);
 
 /** @} */

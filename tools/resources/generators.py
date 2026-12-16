@@ -88,6 +88,17 @@ def build_pbpack(ball_path, output_path, is_system=False):
             pack.add_resource(reso.data)
     with open(output_path, "wb") as f:
         pack.serialize(f)
+    return pack.crc
+
+
+def set_pbpack_set_id(path, set_id):
+    """Mark an app's pack as one of a set, by the ID all packs of the set
+    share: the timestamp of its manifest, which is otherwise 0."""
+    with open(path, "rb") as f:
+        pack = ResourcePack.deserialize(f, is_system=False)
+    pack.timestamp = set_id
+    with open(path, "wb") as f:
+        pack.serialize(f)
 
 
 def build_builtin(ball_path, output_path, resource_id_include):
@@ -217,7 +228,7 @@ def build_font_header(ball_path, output_path):
             f'#define FONT_KEY_{key} "RESOURCE_ID_{key}"\n'
             for key in font_keys(ball_path)
         )
-        # See PBL-9335. This define was removed as it is no longer a
+        # This define was removed as it is no longer a
         # complete font; it looked like Gothic 14, so use that instead.
         f.write('#define FONT_KEY_FONT_FALLBACK "RESOURCE_ID_GOTHIC_14"\n')
 
@@ -248,7 +259,7 @@ def build_timeline_table(timeline_dict, output_path):
 //
 
 #include "resource/resource_ids.auto.h"
-#include "pbl/services/timeline/timeline_resources.h"
+#include "pebble/services/timeline/timeline_resources.h"
 
 #include <stdint.h>
 
@@ -312,7 +323,7 @@ def build_pfs_resource_table(file_definitions, output_path,
             last = "RESOURCE_ID_{}".format(d["resources"][-1])
             # FIXME: this offset is trivially computed at compile time; the
             # concept should just go away.
-            f.write(f'  {{ {first}, {last}, ({first} - 1), "{d["name"]}" }},\n')
+            f.write(f'  {{ {first}, {last}, ({first} - 1), "/{d["name"]}" }},\n')
         f.write("};\n")
 
 

@@ -5,23 +5,28 @@
 
 #include <stdint.h>
 
+#include <pbl/device.h>
+
 /**
  * @defgroup drivers_backlight Backlight
  * @ingroup drivers
- * @brief Backlight driver interface.
+ * @brief Backlight class.
+ *
+ * A backlight is a struct pbl_backlight device. The class keeps the brightness and color last
+ * applied, which drivers read from the state. Every call into the driver runs with the device lock
+ * held, a recursive mutex.
  *
  * @code{.c}
- * backlight_init();
- * backlight_set_brightness(60);
+ * pbl_backlight_set_brightness(BACKLIGHT, 60);
  * ...
- * backlight_set_brightness(0);
+ * pbl_backlight_set_brightness(BACKLIGHT, 0);
  * @endcode
  * @{
  */
 
 /**
  * @name Backlight colors
- * Colors for backlight_set_color(), as 0xRRGGBB. Not gamma-corrected.
+ * Colors for pbl_backlight_set_color(), as 0xRRGGBB. Not gamma-corrected.
  * @{
  */
 /** @brief Red. */
@@ -38,53 +43,64 @@
 #define BACKLIGHT_COLOR_WARM_WHITE 0xFFBFA2
 /** @} */
 
-/** @brief Initialize the backlight. */
-void backlight_init(void);
+/** @brief Maximum brightness. */
+#define PBL_BACKLIGHT_BRIGHTNESS_MAX 100U
+
+struct pbl_backlight;
+
+/** @brief The board's backlight. */
+extern const struct pbl_backlight *const BACKLIGHT;
 
 /**
- * @brief Set the backlight brightness.
+ * @brief Set the brightness.
  *
- * @param brightness Brightness from 0 (off) to 100.
+ * @param bl Backlight.
+ * @param brightness Brightness from 0 (off) to @ref PBL_BACKLIGHT_BRIGHTNESS_MAX; larger values
+ *                   are clamped.
+ * @return 0, -ENODEV if the backlight is not ready, or a negative errno.
  */
-void backlight_set_brightness(uint8_t brightness);
+int pbl_backlight_set_brightness(const struct pbl_backlight *bl, uint8_t brightness);
 
 /**
  * @brief Map a brightness to an opaque hardware level identifier.
  *
  * Two brightness values with the same identifier produce identical output, which lets callers
- * collapse steps the hardware cannot distinguish. Drivers with continuous control return the
- * input unchanged.
+ * collapse steps the hardware cannot distinguish. Backlights with continuous control return the
+ * brightness unchanged.
  *
- * @param brightness Brightness from 0 to 100.
+ * @param bl Backlight.
+ * @param brightness Brightness from 0 to @ref PBL_BACKLIGHT_BRIGHTNESS_MAX.
  * @return Hardware level identifier.
  */
-uint8_t backlight_get_level(uint8_t brightness);
+uint8_t pbl_backlight_get_level(const struct pbl_backlight *bl, uint8_t brightness);
 
 /**
- * @brief Re-apply the cached driver state to the hardware.
+ * @brief Re-apply the brightness and color to the hardware.
  *
- * A no-op if the driver believes the backlight is off.
+ * A no-op while the backlight is off, or on drivers that cannot re-apply without a visible
+ * glitch.
+ *
+ * @param bl Backlight.
+ * @return 0, -ENODEV if the backlight is not ready, or a negative errno.
  */
-void backlight_refresh(void);
+int pbl_backlight_refresh(const struct pbl_backlight *bl);
 
-#ifdef CONFIG_BACKLIGHT_HAS_COLOR
 /**
- * @brief Set the backlight color.
+ * @brief Set the color.
  *
- * Only on boards with @c CONFIG_BACKLIGHT_HAS_COLOR.
- *
+ * @param bl Backlight.
  * @param rgb_color Color as 0xRRGGBB, e.g. one of the @c BACKLIGHT_COLOR_* values.
+ * @return 0, -ENOTSUP if the backlight has no color, -ENODEV if it is not ready, or a negative
+ *         errno.
  */
-void backlight_set_color(uint32_t rgb_color);
+int pbl_backlight_set_color(const struct pbl_backlight *bl, uint32_t rgb_color);
 
 /**
- * @brief Get the backlight color.
+ * @brief Get the color.
  *
- * Only on boards with @c CONFIG_BACKLIGHT_HAS_COLOR.
- *
+ * @param bl Backlight.
  * @return Color as 0xRRGGBB.
  */
-uint32_t backlight_get_color(void);
-#endif
+uint32_t pbl_backlight_get_color(const struct pbl_backlight *bl);
 
 /** @} */

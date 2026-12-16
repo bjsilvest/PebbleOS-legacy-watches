@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SPI
+    bool "SPI"
+    help
+      SPI bus class (pbl/drivers/spi.h), selected by the drivers of the
+      devices on a SPI bus.
+
+if SPI
+
+rsource "Kconfig.nrf5"
+rsource "Kconfig.nrf54l"
+rsource "Kconfig.sf32lb57"
+
+config SPI_SHELL
+    bool "Shell commands"
+    default DRIVER_SHELL
+    depends on SHELL && DEVICE_NAMES
+    help
+      The spi shell command, to list the buses and run transfers.
+
+module = DRIVER_SPI
+module-str = SPI
+source "subsys/logging/Kconfig.template.log_level"
+
+endif # SPI

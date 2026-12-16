@@ -1,135 +1,101 @@
 # Architecture overview
 
-A guided tour of how PebbleOS is put together, deep-linking to the design
-prose that lives in the source tree. The in-source comments are canonical —
-these pages summarize and point, they do not duplicate.
+PebbleOS is a general purpose RTOS for embedded devices. It is the kernel,
+the drivers, the subsystems and the libraries; what runs on top of it is an
+application, built against PebbleOS from its own directory into a single
+image for one board. The Pebble watch firmware under `pebble/` is one such
+application, and so are the {doc}`samples <../samples/index>`. This page gives
+the overall picture; each layer has its own section with the details.
 
-## Layering
+## Layers
 
-PebbleOS runs on its own [kernel API](kernel.md) (`include/pbl/kernel`,
-implemented under `kernel/`). The main source layers, as described on the
-<a href="../apidoc/index.html">API reference</a> main page:
+```{mermaid}
+block-beta
+  columns 2
+  app["Application<br/>e.g. pebble/, samples/"]:2
+  subsys["Subsystems<br/>subsys/"] libs["Libraries<br/>lib/"]
+  drivers["Drivers<br/>drivers/"]:2
+  kernel["Kernel<br/>kernel/"]:2
+  soc["SoC and architecture<br/>soc/, kernel/arch/"]:2
 
-- `fw/applib` — application framework and UI, the API surface exposed to
-  watchapps ([SDK export](../development/sdk_export.md) describes how
-  functions get there).
-- `fw/services` — system services (Bluetooth, filesystem, activity, …).
-- `fw/kernel` — task management, events, memory.
-- `drivers/` — hardware drivers (public interfaces under
-  `include/pbl/drivers`), built on the [device model](device.md).
-- `subsys/` — OS subsystems shared beyond the firmware tree; currently
-  logging, cron, the Bluetooth backends, [CRC](crc.md), [input](input.md),
-  the [debug shell](shell.md) and the [task watchdog](task_watchdog.md),
-  included via the `pbl/logging/`, `pbl/cron/`, `pbl/bluetooth/`, `pbl/crc/`,
-  `pbl/input/`, `pbl/shell/` and `pbl/task_wdt/` header paths.
-
-Alongside these sit `fw/shell` (launcher/watchface UX flow),
-`fw/process_management` (app lifecycle) and `fw/comm` (phone
-communication).
-
-## Task model
-
-The firmware runs a fixed set of kernel threads, enumerated in
-`fw/kernel/pebble_tasks.h`: KernelMain, KernelBackground, Worker, App,
-the Bluetooth tasks (host, controller, HCI), NewTimers and
-[PULSE](../reference/pulse2/pulse2.md). `main()`
-(`fw/main.c`) performs SoC init and spawns KernelMain, which brings up
-the rest of the system.
-
-## Boot and firmware variants
-
-The bootloader is not part of this tree; it selects which firmware image to
-launch, coordinated through boot bits (see `BOOT_BIT_*` usage in
-`fw/main.c`) and the slot metadata in `fw/system/firmware_storage.h`.
-
-Normal firmware and PRF (Pebble Recovery Firmware — the minimal fallback
-image used to reinstall the main firmware) are separate compile-time
-variants: `pbl configure --variant=prf` (see
-[build options](../development/options.md)) applies `fw/prj_prf.conf` on
-top of the base config, disabling the JS engine and marking the image as
-recovery firmware.
-
-## Processes and apps
-
-- **App identity** — an installed app is referred to by several identifiers
-  (`AppInstallId`, `AppInstallEntry`, UUID, `PebbleProcessMd`); the comment
-  at the top of `fw/process_management/app_install_manager.h` explains
-  which to use where and which are deprecated.
-- **Shell flow** — which app launches at startup and what happens when an
-  app exits is a deliberately flat state machine rooted in the launcher and
-  the watchface; see the diagrammed comment at the top of
-  `fw/shell/normal/system_app_state_machine.c`.
-- **Privilege boundary** — third-party app and worker code runs unprivileged
-  (processes built into the firmware stay privileged); anything
-  touching OS state crosses into the kernel through a `sys_*` syscall
-  (declared in `fw/syscall/syscall.h`) defined with `DEFINE_SYSCALL`
-  from `fw/syscall/syscall_internal.h`, which raises privileges on
-  entry and drops them on return unless the caller was already privileged.
-
-## Memory layout
-
-`fw/linker/pebbleos.ld` ("Section concepts!" comment) documents the
-flash/RAM picture: VMA vs LMA, the kernel data/bss/stack/heap region, and
-the fixed app region where third-party app code, data and heap live.
-`fw/linker/memory.ld` explains how SRAM is carved between kernel, app
-and worker regions, and `fw/linker/regions.ld` notes the MPU
-power-of-two constraints.
-
-## Bluetooth
-
-`fw/comm/ble/` is the host-side BLE layer and carries substantial design
-prose:
-
-- `gap_le_connect.c` — connection management and the "connection intent"
-  abstraction that virtualizes the link across multiple clients.
-- `gap_le_advert.c` — round-robin scheduling of multiple advertising jobs
-  onto a controller that only holds one payload at a time (the comment
-  predates the current controllers, but the scheduler it describes is still
-  in use).
-- `gap_le_connect_params.c` — a primer on connection intervals, slave
-  latency and supervision timeouts, and why the firmware deviates from the
-  spec-recommended parameter-update pause for iOS.
-
-Beneath it sits NimBLE (`third_party/nimble`), glued in by
-`subsys/bluetooth/`. The HCI transport is chosen per SoC (`BT_HCI`): the
-NimBLE controller on the nRF52 radio, the SiFli LCPU over IPC on SF32LB52,
-and a fake controller on QEMU that acknowledges every command so the host
-runs without a radio. On QEMU the phone link is the emulator's serial
-channel, `fw/comm/qemu/`.
-
-## Storage
-
-PFS, the Pebble File System, lives in `fw/services/filesystem/`. The API
-and on-flash layout are documented in `pfs.h`; the wear-leveling strategy
-(round-robin page allocation tracking the last written page) is described
-alongside the allocator in `pfs.c`.
-
-## Drivers
-
-- **Accelerometer** — `include/pbl/drivers/accel.h` explains the split
-  between the dumb low-level driver and the accel service that owns
-  buffering, clients and subsampling, so the same service code runs on any
-  accel part.
-- **Flash** — `drivers/flash/README.md` documents the two flash APIs:
-  the main one, and a coredump-only path that must work without OS services.
-
-## Coredumps
-
-The on-flash coredump image format (header plus chunked records, including
-per-thread register sets) is documented in `fw/kernel/core_dump.c`.
-
-## Design documents
-
-Longer design documents live as their own pages:
-
-```{toctree}
-:maxdepth: 1
-activity/index.md
-crc.md
-device.md
-input.md
-kernel.md
-kernel_internals.md
-shell.md
-task_watchdog.md
+  classDef app fill:#fa4a36,stroke:#fa4a36,color:#ffffff
+  classDef system fill:#fd8a7c,stroke:#fd8a7c,color:#171717
+  classDef base fill:#525252,stroke:#525252,color:#ffffff
+  class app app
+  class subsys,libs system
+  class drivers,kernel,soc base
 ```
+
+From the bottom up:
+
+SoC and architecture
+: Each supported SoC (`soc/`) provides its early init, clocks, interrupts
+  and memory layout. The kernel has a Cortex-M port and a host port, which
+  runs PebbleOS as a native program for simulation and tests.
+
+{doc}`Kernel <../kernel/index>`
+: PebbleOS's own preemptive kernel: threads, synchronization, work queues,
+  timers, interrupts, memory protection and syscalls.
+
+{doc}`Drivers <../drivers/index>`
+: Many device classes (display, flash, sensors, buses, …) on top of a
+  common device model. Each class has one interface and a driver per part.
+
+{doc}`Subsystems <../subsystems/index>` and {doc}`libraries <../libraries/index>`
+: Self-contained building blocks, such as Bluetooth LE, file systems,
+  logging, settings, the shell, input handling and generic utilities.
+
+Application
+: The code that provides `main()`, in C or in {doc}`Rust <../development/build_system/rust>`;
+  see {doc}`../development/build_system/applications`.
+
+The public interfaces of each layer live under `include/pbl/`, documented
+in the API reference. The Pebble firmware keeps its own headers under
+`pebble/include/pebble/`. Code PebbleOS builds on but does not maintain is
+described in {doc}`../third_party/index`.
+
+## Configuration
+
+Everything is chosen at build time; see {doc}`../development/build_system/index`.
+
+- **Kconfig** selects what is built. A board's defconfig only selects its
+  SoC, boot chain and console; driver classes, subsystems and optional
+  kernel features are enabled by the application.
+- **Devicetree** describes the hardware of a board, and of the
+  {doc}`add-ons <../addons/index>` plugged into it. Its devices decide which
+  drivers are built and their instances.
+- **CMake** builds every enabled directory as a library and links them,
+  with the application, into one image.
+
+A **board** describes one device, or one revision of it: its SoC and its
+peripherals. {doc}`../boards/index` lists them, from real hardware to
+emulated and host boards.
+
+## Execution model
+
+Everything runs as kernel threads, scheduled preemptively by priority.
+Interrupts hand off to threads, often through a work queue. The system work
+queues run deferred work for the drivers and subsystems; an application
+creates its own threads and queues as it needs.
+
+With `CONFIG_USERSPACE`, threads can run unprivileged, confined by the MPU
+to their own memory, and reach the system through
+{doc}`syscalls <../kernel/syscalls>`. Without it, every thread runs
+privileged.
+
+## Boot
+
+The kernel owns the reset vector. It sets up memory and the SoC, prints the
+boot banner, and starts the scheduler with the main thread. Before `main()`
+runs on it, logging and the task watchdog are running, when enabled, and
+every device the board defines has been initialized. {doc}`../kernel/boot`
+details the steps.
+
+A build may flash other images with the application, such as a bootloader;
+see {ref}`application-images`.
+
+## The Pebble firmware
+
+The watch firmware under `pebble/` is the largest application. It adds the
+watch's services, the application framework and SDK, and the apps on top of
+PebbleOS; see {doc}`../pebble/index`.

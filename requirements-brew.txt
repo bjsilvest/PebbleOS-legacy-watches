@@ -2,7 +2,9 @@ freetype
 gettext
 llvm
 cmake
+dtc
 lcov
+libusb
 ninja
 node
 librsvg

@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menu "Input"
+
+rsource "Kconfig.adbs_a320"
+rsource "Kconfig.adc_keys"
+rsource "Kconfig.gpio_keys"
+rsource "Kconfig.rotary_encoder"
+rsource "Kconfig.tca8418"
+rsource "Kconfig.sdl"
+
+rsource "touch/Kconfig"
+
+endmenu

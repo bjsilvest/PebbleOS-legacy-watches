@@ -4,21 +4,18 @@
 #pragma once
 
 #include <stdarg.h>
+#include <stdatomic.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <pbl/kernel/compiler.h>
 
-#include <console/dbgserial.h>
-#include <system/die.h>
-#include <system/reboot_reason.h>
-#include <system/status_codes.h>
-
 /**
  * @defgroup logging Logging
  * @ingroup subsys
- * @brief Leveled logging to the serial console (or PULSE) and to flash.
+ * @brief Leveled logging to the serial console and to flash.
  *
  * Use the level-named macros: PBL_LOG_ERR() and PBL_LOG_WRN() for errors and warnings,
  * PBL_LOG_DBG() for routine lifecycle and state-transition messages, and PBL_LOG_INFO() only for
@@ -52,15 +49,6 @@
  * Other files of the same module use PBL_LOG_MODULE_DECLARE() with the same arguments.
  * @{
  */
-
-/**
- * @brief Expand a 64-bit value into two 32-bit arguments, high word first.
- *
- * Hashed logs only take 32-bit arguments; print the result with two conversions.
- *
- * @param x 64-bit value.
- */
-#define SPLIT_64_BIT_ARG(x) (uint32_t)((x >> 32) & 0xFFFFFFFF), (uint32_t)(x & 0xFFFFFFFF)
 
 /** @brief Size of the buffer a log message is formatted into, header included. */
 #define LOG_BUFFER_LENGTH 128
@@ -184,6 +172,35 @@ void pbl_log_filtered_sync(uint8_t log_level, const char *src_filename, int src_
                            const char *fmt, ...) PBL_FORMAT_PRINTF(4, 5);
 
 /**
+ * @brief Log a message from a fault handler, sent before returning.
+ *
+ * For contexts where OS services can't be trusted: never filtered, never recorded to flash, and
+ * formatted on a small stack buffer. Prefer PBL_LOG_FAULT().
+ *
+ * @param src_filename Source file name.
+ * @param src_line_number Source line number.
+ * @param fmt printf-style format.
+ * @param ... Format arguments.
+ */
+void pbl_log_fault(const char *src_filename, int src_line_number, const char *fmt, ...)
+    PBL_FORMAT_PRINTF(3, 4);
+
+/**
+ * @brief Log data as xxd-style lines of 16 bytes, sent before returning.
+ *
+ * Each line has the offset, the bytes in hex and their printable ASCII characters. Prefer the
+ * PBL_LOG_HEXDUMP macros, which filter by level.
+ *
+ * @param log_level Level, one of the @c LOG_LEVEL_ values.
+ * @param src_filename Source file path.
+ * @param src_line_number Source line number.
+ * @param data Data to dump.
+ * @param length Length of @p data in bytes.
+ */
+void pbl_log_hexdump(uint8_t log_level, const char *src_filename, int src_line_number,
+                     const void *data, size_t length);
+
+/**
  * @brief Format a message as a binary log record.
  *
  * The record holds a timestamp, the level, the line number, the last 15 characters of the file
@@ -244,22 +261,6 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
 #define DEFAULT_LOG_LEVEL LOG_LEVEL_DEBUG
 #endif
 
-/**
- * @def FLASH_LOG_LEVEL
- * @brief Highest level written to the flash log, from the @c CONFIG_FLASH_LOG_LEVEL_ choice.
- */
-#if defined(CONFIG_FLASH_LOG_LEVEL_ERROR)
-#define FLASH_LOG_LEVEL LOG_LEVEL_ERROR
-#elifdef CONFIG_FLASH_LOG_LEVEL_WARNING
-#define FLASH_LOG_LEVEL LOG_LEVEL_WARNING
-#elifdef CONFIG_FLASH_LOG_LEVEL_DEBUG
-#define FLASH_LOG_LEVEL LOG_LEVEL_DEBUG
-#elifdef CONFIG_FLASH_LOG_LEVEL_DEBUG_VERBOSE
-#define FLASH_LOG_LEVEL LOG_LEVEL_DEBUG_VERBOSE
-#else
-#define FLASH_LOG_LEVEL LOG_LEVEL_INFO
-#endif
-
 #ifdef CONFIG_LOG_HASHED
 #include <pbl/logging/log_hashing.h>
 #endif
@@ -316,28 +317,6 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
 #define LOG_COLOR_FOR_VERBOSE LOG_COLOR_GREY
 /** @} */
 
-#ifndef STRINGIFY
-/**
- * @brief Turn the argument into a string literal without expanding it.
- *
- * @param a Argument.
- */
-#define STRINGIFY_NX(a) #a
-/**
- * @brief Turn the expansion of the argument into a string literal.
- *
- * @param a Argument.
- */
-#define STRINGIFY(a) STRINGIFY_NX(a)
-#endif // STRINGIFY
-
-/**
- * @brief Turn the expansion of a status code into a string literal.
- *
- * @param s Status code.
- */
-#define STATUS_STRING(s) STRINGIFY(s)
-
 /** @cond INTERNAL_HIDDEN */
 // Per-module compile-time log level and name. PBL_LOG_MODULE_DEFINE /
 // PBL_LOG_MODULE_DECLARE override these tentative definitions, e.g.
@@ -347,7 +326,7 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
 [[maybe_unused]] static const int16_t _pbl_log_module_level;
 [[maybe_unused]] static const char *const _pbl_log_module_name;
 // Runtime level of modules with CONFIG_<module>_LOG_LEVEL_RUNTIME, NULL otherwise.
-[[maybe_unused]] static int16_t *const _pbl_log_module_runtime_level;
+[[maybe_unused]] static _Atomic int16_t *const _pbl_log_module_runtime_level;
 
 #define _PBL_LOG_PLACEHOLDER_1            0,
 #define _PBL_LOG_IS_ENABLED(cfg)          _PBL_LOG_IS_ENABLED1(cfg)
@@ -375,15 +354,15 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
 // Runtime modules keep every message and filter on a shared level variable,
 // initialized to the configured level.
 #define _PBL_LOG_MODULE_DEFINE_0(name, level) _PBL_LOG_MODULE_STATIC(name, level)
-#define _PBL_LOG_MODULE_DEFINE_1(name, level)      \
-  int16_t _pbl_log_runtime_level_##name = (level); \
+#define _PBL_LOG_MODULE_DEFINE_1(name, level)              \
+  _Atomic int16_t _pbl_log_runtime_level_##name = (level); \
   _PBL_LOG_MODULE_DECLARE_1(name, level)
 
 #define _PBL_LOG_MODULE_DECLARE_0(name, level) _PBL_LOG_MODULE_STATIC(name, level)
-#define _PBL_LOG_MODULE_DECLARE_1(name, level)                           \
-  extern int16_t _pbl_log_runtime_level_##name;                          \
-  [[maybe_unused]] static int16_t *const _pbl_log_module_runtime_level = \
-      &_pbl_log_runtime_level_##name;                                    \
+#define _PBL_LOG_MODULE_DECLARE_1(name, level)                                   \
+  extern _Atomic int16_t _pbl_log_runtime_level_##name;                          \
+  [[maybe_unused]] static _Atomic int16_t *const _pbl_log_module_runtime_level = \
+      &_pbl_log_runtime_level_##name;                                            \
   _PBL_LOG_MODULE_STATIC(name, LOG_LEVEL_DEBUG_VERBOSE)
 /** @endcond */
 
@@ -429,10 +408,10 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
  * @param name Module name.
  * @return Current level.
  */
-#define PBL_LOG_MODULE_LEVEL_GET(name)                                 \
-  ({                                                                   \
-    extern int16_t _pbl_log_runtime_level_##name;                      \
-    __atomic_load_n(&_pbl_log_runtime_level_##name, __ATOMIC_RELAXED); \
+#define PBL_LOG_MODULE_LEVEL_GET(name)                                          \
+  ({                                                                            \
+    extern _Atomic int16_t _pbl_log_runtime_level_##name;                       \
+    atomic_load_explicit(&_pbl_log_runtime_level_##name, memory_order_relaxed); \
   })
 /**
  * @brief Set the runtime level of a module built with @c CONFIG_<module>_LOG_LEVEL_RUNTIME.
@@ -442,10 +421,10 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
  * @param name Module name.
  * @param level New level, one of the @c LOG_LEVEL_ values.
  */
-#define PBL_LOG_MODULE_LEVEL_SET(name, level)                                    \
-  do {                                                                           \
-    extern int16_t _pbl_log_runtime_level_##name;                                \
-    __atomic_store_n(&_pbl_log_runtime_level_##name, (level), __ATOMIC_RELAXED); \
+#define PBL_LOG_MODULE_LEVEL_SET(name, level)                                             \
+  do {                                                                                    \
+    extern _Atomic int16_t _pbl_log_runtime_level_##name;                                 \
+    atomic_store_explicit(&_pbl_log_runtime_level_##name, (level), memory_order_relaxed); \
   } while (0)
 
 /**
@@ -458,7 +437,7 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
 #define PBL_SHOULD_LOG(level)                                                             \
   ((level) <= (_pbl_log_module_level != 0 ? _pbl_log_module_level : DEFAULT_LOG_LEVEL) && \
    (_pbl_log_module_runtime_level == nullptr ||                                           \
-    (level) <= __atomic_load_n(_pbl_log_module_runtime_level, __ATOMIC_RELAXED)))
+    (level) <= atomic_load_explicit(_pbl_log_module_runtime_level, memory_order_relaxed)))
 
 /**
  * @def PBL_LOG_COLOR
@@ -527,8 +506,19 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
   } while (0)
 #endif
 #else // !CONFIG_LOG
-#define PBL_LOG_COLOR(level, color, fmt, ...)
-#define PBL_LOG_COLOR_SYNC(level, color, fmt, ...)
+/** @cond INTERNAL_HIDDEN */
+static inline void _pbl_log_unused(const char *fmt, ...) PBL_FORMAT_PRINTF(1, 2);
+static inline void _pbl_log_unused(const char *fmt, ...) {
+}
+/** @endcond */
+// Arguments stay used, and the format checked, but nothing is evaluated.
+#define PBL_LOG_COLOR(level, color, fmt, ...) \
+  do {                                        \
+    if (0) {                                  \
+      _pbl_log_unused(fmt, ##__VA_ARGS__);    \
+    }                                         \
+  } while (0)
+#define PBL_LOG_COLOR_SYNC(level, color, fmt, ...) PBL_LOG_COLOR(level, color, fmt, ##__VA_ARGS__)
 #endif // CONFIG_LOG
 
 // Level-named macros (async)
@@ -579,6 +569,14 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
  */
 #define PBL_LOG_VERBOSE(fmt, ...) \
   PBL_LOG_COLOR(LOG_LEVEL_DEBUG_VERBOSE, LOG_COLOR_FOR_VERBOSE, fmt, ##__VA_ARGS__)
+
+/**
+ * @brief Log a message from a fault handler, sent before returning.
+ *
+ * @param fmt printf-style format, a string literal.
+ * @param ... Format arguments.
+ */
+#define PBL_LOG_FAULT(fmt, ...) pbl_log_fault(__FILE_NAME__, __LINE__, fmt, ##__VA_ARGS__)
 
 // Level-named sync macros
 /**
@@ -631,32 +629,66 @@ int pbl_log_get_bin_format(char *buffer, int buffer_len, const uint8_t log_level
   PBL_LOG_COLOR_SYNC(LOG_LEVEL_DEBUG_VERBOSE, LOG_COLOR_FOR_VERBOSE, fmt, ##__VA_ARGS__)
 
 /**
- * @def RETURN_STATUS
- * @brief Return a status code, logging a warning if it is a failure.
+ * @def PBL_LOG_HEXDUMP
+ * @brief Hex dump data with an explicit level, sent before returning.
  *
- * @param st Status code.
- */
-/**
- * @def RETURN_STATUS_UP
- * @brief Return a status code to the caller, turning @c E_INVALID_ARGUMENT into @c E_INTERNAL.
+ * Prefer the level-named macros.
  *
- * An invalid argument passed down by this layer is an internal error for its caller.
- *
- * @param st Status code.
+ * @param level Level, one of the @c LOG_LEVEL_ values.
+ * @param data Data to dump.
+ * @param length Length of @p data in bytes.
  */
 #ifdef CONFIG_LOG
-#define RETURN_STATUS(st)           \
-  do {                              \
-    if (FAILED(st)) {               \
-      PBL_LOG_WRN("%d", (int)(st)); \
-    }                               \
-    return st;                      \
+#define PBL_LOG_HEXDUMP(level, data, length)                         \
+  do {                                                               \
+    if (PBL_SHOULD_LOG(level)) {                                     \
+      pbl_log_hexdump(level, __FILE_NAME__, __LINE__, data, length); \
+    }                                                                \
   } while (0)
+#else
+#define PBL_LOG_HEXDUMP(level, data, length) \
+  do {                                       \
+    if (0) {                                 \
+      (void)(data);                          \
+      (void)(length);                        \
+    }                                        \
+  } while (0)
+#endif
 
-#define RETURN_STATUS_UP(st) return ((st) != E_INVALID_ARGUMENT ? (st) : E_INTERNAL)
-#else // CONFIG_LOG
-#define RETURN_STATUS(st)    return (st)
-#define RETURN_STATUS_UP(st) return ((st) == E_INVALID_ARGUMENT ? E_INTERNAL : (st))
-#endif // CONFIG_LOG
+/**
+ * @brief Hex dump data as an error.
+ *
+ * @param data Data to dump.
+ * @param length Length of @p data in bytes.
+ */
+#define PBL_LOG_HEXDUMP_ERR(data, length) PBL_LOG_HEXDUMP(LOG_LEVEL_ERROR, data, length)
+/**
+ * @brief Hex dump data as a warning.
+ *
+ * @param data Data to dump.
+ * @param length Length of @p data in bytes.
+ */
+#define PBL_LOG_HEXDUMP_WRN(data, length) PBL_LOG_HEXDUMP(LOG_LEVEL_WARNING, data, length)
+/**
+ * @brief Hex dump data as an attention-worthy event.
+ *
+ * @param data Data to dump.
+ * @param length Length of @p data in bytes.
+ */
+#define PBL_LOG_HEXDUMP_INFO(data, length) PBL_LOG_HEXDUMP(LOG_LEVEL_INFO, data, length)
+/**
+ * @brief Hex dump data as a routine debug message.
+ *
+ * @param data Data to dump.
+ * @param length Length of @p data in bytes.
+ */
+#define PBL_LOG_HEXDUMP_DBG(data, length) PBL_LOG_HEXDUMP(LOG_LEVEL_DEBUG, data, length)
+/**
+ * @brief Hex dump data as a verbose debug message.
+ *
+ * @param data Data to dump.
+ * @param length Length of @p data in bytes.
+ */
+#define PBL_LOG_HEXDUMP_VERBOSE(data, length) PBL_LOG_HEXDUMP(LOG_LEVEL_DEBUG_VERBOSE, data, length)
 
 /** @} */

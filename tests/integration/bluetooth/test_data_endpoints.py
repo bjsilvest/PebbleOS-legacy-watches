@@ -10,6 +10,7 @@ import struct
 import time
 
 import pytest
+from harness.errors import WatchTimeout
 from harness.helpers.ui import protocol_screenshot
 
 pytestmark = pytest.mark.integration_boards("qemu_emery", "getafix@dvt2")
@@ -37,6 +38,9 @@ DLS_SEND_ENABLE = 0x0A
 DLS_SET_SEND_ENABLE = 0x8B
 # Data logging's tag for native analytics heartbeats.
 DLS_TAG_HEARTBEAT = 87
+DLS_DRAIN_QUIET_S = 2
+DLS_DRAIN_TIMEOUT_S = 60
+HEARTBEAT_LOGGED_TIMEOUT_S = 5
 
 GET_BYTES_FILE = 0x03
 GET_BYTES_INFO = 0x01
@@ -68,7 +72,7 @@ def test_ping_from_phone(dut, phone, ui):
 
 def test_ping_from_watch(prompt, phone):
     since = phone.inbox.mark()
-    prompt("ping")
+    prompt("pebble ping")
     ping = phone.inbox.wait(PING_ENDPOINT, lambda p: p[0] == PING, 10, since)
     assert struct.unpack_from(">I", ping, 1)[0] == WATCH_PING_COOKIE
     phone.send(PING_ENDPOINT, struct.pack(">BI", PONG, WATCH_PING_COOKIE))
@@ -83,26 +87,56 @@ def test_health_sync(phone):
 
 
 def _dls_sessions(prompt):
-    """``dls list``: session id -> (tag, bytes)."""
+    """``pebble dls list``: session id -> (tag, bytes)."""
     sessions = {}
-    for line in prompt("dls list"):
+    for line in prompt("pebble dls list"):
         if m := re.match(r"session_id : (\d+), tag: (\d+), bytes: (\d+)", line):
             sessions[int(m.group(1))] = (int(m.group(2)), int(m.group(3)))
     return sessions
 
 
+def _dls_drain(prompt, phone):
+    """Have the phone take everything pending. Each boot starts new
+    sessions, so a watch that rebooted without a phone to send them to
+    can have its session table full."""
+    since = phone.inbox.mark()
+    prompt("pebble dls send")
+    deadline = time.monotonic() + DLS_DRAIN_TIMEOUT_S
+    while time.monotonic() < deadline:
+        try:
+            message, since = phone.inbox.next(
+                DATA_LOGGING_ENDPOINT,
+                lambda p: p[0] in (DLS_OPEN, DLS_DATA),
+                DLS_DRAIN_QUIET_S,
+                since,
+            )
+        except WatchTimeout:
+            return
+        phone.send(DATA_LOGGING_ENDPOINT, bytes([DLS_ACK, message[1]]))
+
+
 def test_data_logging(prompt, phone):
     """What the watch logs goes to the phone, session by session, and is
     dropped from the watch once the phone has it."""
+    _dls_drain(prompt, phone)
+    before = _dls_sessions(prompt)
     prompt("analytics heartbeat")
-    sessions = _dls_sessions(prompt)
-    pending = {
-        s for s, (tag, size) in sessions.items() if tag == DLS_TAG_HEARTBEAT and size
-    }
-    assert pending, f"no heartbeat logged: {sessions}"
-    (session,) = pending
+    # The heartbeat gets to data logging after the command returns.
+    deadline = time.monotonic() + HEARTBEAT_LOGGED_TIMEOUT_S
+    while True:
+        sessions = _dls_sessions(prompt)
+        grown = {
+            s
+            for s, (tag, size) in sessions.items()
+            if tag == DLS_TAG_HEARTBEAT and size > before.get(s, (tag, 0))[1]
+        }
+        if grown or time.monotonic() > deadline:
+            break
+        time.sleep(0.1)
+    assert grown, f"no heartbeat logged: {sessions}"
+    (session,) = grown
 
-    prompt("dls send")
+    prompt("pebble dls send")
     deadline = time.monotonic() + 30
     since = 0
     data = b""

@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+class: rtc
+type: struct pbl_rtc
+include: pbl/drivers/rtc.h
+driver-include: pbl/drivers/rtc/driver.h
+roles:
+  rtc: RTC

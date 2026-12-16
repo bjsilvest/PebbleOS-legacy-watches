@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig DMA
+    bool "DMA controllers"
+    help
+      DMA controller class (pbl/drivers/dma.h), selected by the drivers
+      that move data through DMA channels.
+
+if DMA
+
+rsource "Kconfig.sf32lb"
+rsource "Kconfig.stm32h7"
+rsource "Kconfig.stm32h7_bdma"
+
+endif # DMA

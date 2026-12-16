@@ -1,0 +1,323 @@
+/* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include "pp_private.h"
+
+#include <errno.h>
+
+#include <pbl/kernel/assert.h>
+#include <pbl/kernel/malloc.h>
+#include <pbl/kernel/mutex.h>
+#include <pbl/logging/logging.h>
+#include <pbl/pp/main.h>
+
+PBL_LOG_MODULE_DEFINE(pp, CONFIG_PP_LOG_LEVEL);
+
+PBL_ITERABLE_SECTION_DECLARE(const struct pbl_pp_session_listener, pp_listeners);
+
+static PBL_MUTEX_DEFINE(s_lock);
+
+static struct pbl_pp_session *s_sessions;
+
+void pbl_pp__lock(void) {
+  pbl_mutex_lock(&s_lock, PBL_FOREVER);
+}
+
+void pbl_pp__unlock(void) {
+  pbl_mutex_unlock(&s_lock);
+}
+
+void pbl_pp__assert_locked(void) {
+  pbl_mutex_assert_held(&s_lock, true);
+}
+
+bool pbl_pp__session_is_open(const struct pbl_pp_session *session) {
+  return (session != nullptr) && list_contains((ListNode *)s_sessions, &session->node);
+}
+
+const struct pbl_pp_transport *pbl_pp_session_get_transport(const struct pbl_pp_session *session) {
+  const struct pbl_pp_transport *transport = nullptr;
+
+  pbl_pp__lock();
+  if (pbl_pp__session_is_open(session)) {
+    transport = session->transport;
+  }
+  pbl_pp__unlock();
+
+  return transport;
+}
+
+static void prv_notify(struct pbl_pp_session *session, enum pbl_pp_session_event event) {
+  PBL_ITERABLE_SECTION_FOREACH(const struct pbl_pp_session_listener, pp_listeners, l) {
+    l->callback(session, event, l->user_data);
+  }
+}
+
+static void prv_log_event(const struct pbl_pp_session *session, bool is_open) {
+  static const char destinations[] = {
+    [PBL_PP_DESTINATION_SYSTEM] = 'S',
+    [PBL_PP_DESTINATION_HYBRID] = 'H',
+  };
+
+  PBL_LOG_INFO("Session event: is_open=%d, destination=%c, transport=%s", is_open,
+               destinations[session->destination], session->transport->name);
+}
+
+static int prv_close_system_session(void) {
+  struct pbl_pp_session *existing = nullptr;
+
+  pbl_pp__lock();
+  for (struct pbl_pp_session *s = s_sessions; s != nullptr;
+       s = (struct pbl_pp_session *)s->node.next) {
+    if (!s->transport->shared) {
+      existing = s;
+      break;
+    }
+  }
+  const struct pbl_pp_transport *transport = (existing != nullptr) ? existing->transport : nullptr;
+  pbl_pp__unlock();
+
+  if (existing == nullptr) {
+    return 0;
+  }
+  if (transport->close == nullptr) {
+    PBL_LOG_ERR("System session on %s cannot be closed", transport->name);
+    return -EBUSY;
+  }
+
+  PBL_LOG_INFO("Closing the system session on %s", transport->name);
+  transport->close(existing);
+
+  return 0;
+}
+
+struct pbl_pp_session *pbl_pp_session_open(const struct pbl_pp_transport *transport,
+                                           enum pbl_pp_destination destination) {
+  struct pbl_pp_session *session;
+
+  if (!transport->shared && prv_close_system_session() != 0) {
+    return nullptr;
+  }
+
+  session = pbl_malloc(sizeof(*session));
+  if (session == nullptr) {
+    PBL_LOG_ERR("Out of memory for a session");
+    return nullptr;
+  }
+
+  *session = (struct pbl_pp_session){
+    .transport = transport,
+    .destination = destination,
+  };
+
+  pbl_pp__lock();
+  s_sessions = (struct pbl_pp_session *)list_prepend((ListNode *)s_sessions, &session->node);
+  pbl_pp__unlock();
+
+  prv_log_event(session, true);
+  pbl_pp__version_request(session);
+  prv_notify(session, PBL_PP_SESSION_OPENED);
+
+  return session;
+}
+
+void pbl_pp_session_close(struct pbl_pp_session *session) {
+  pbl_pp__lock();
+  PBL_ASSERTN(pbl_pp__session_is_open(session));
+  pbl_pp__unlock();
+
+  prv_log_event(session, false);
+  prv_notify(session, PBL_PP_SESSION_CLOSED);
+
+  pbl_pp__receive_drop(session);
+
+  pbl_pp__lock();
+  pbl_pp__send_queue_drop(session);
+  list_remove(&session->node, (ListNode **)&s_sessions, nullptr);
+  pbl_pp__unlock();
+
+  pbl_free(session);
+}
+
+struct pbl_pp_session *pbl_pp_session_get_system(void) {
+  struct pbl_pp_session *best = nullptr;
+
+  pbl_pp__lock();
+  for (struct pbl_pp_session *s = s_sessions; s != nullptr;
+       s = (struct pbl_pp_session *)s->node.next) {
+    if (best == nullptr || s->transport->priority > best->transport->priority) {
+      best = s;
+    }
+  }
+  pbl_pp__unlock();
+
+  return best;
+}
+
+struct pbl_pp_session *pbl_pp_session_get_app(void) {
+  struct pbl_pp_session *hybrid = nullptr;
+
+  pbl_pp__lock();
+  for (struct pbl_pp_session *s = s_sessions; s != nullptr;
+       s = (struct pbl_pp_session *)s->node.next) {
+    if (s->destination != PBL_PP_DESTINATION_HYBRID) {
+      continue;
+    }
+
+    if (hybrid == nullptr || s->transport->priority > hybrid->transport->priority) {
+      hybrid = s;
+    }
+  }
+  pbl_pp__unlock();
+
+  return hybrid;
+}
+
+int pbl_pp_session_get_destination(const struct pbl_pp_session *session,
+                                   enum pbl_pp_destination *destination) {
+  int ret = -ENOTCONN;
+
+  pbl_pp__lock();
+  if (pbl_pp__session_is_open(session)) {
+    *destination = session->destination;
+    ret = 0;
+  }
+  pbl_pp__unlock();
+
+  return ret;
+}
+
+enum pbl_pp_remote_os pbl_pp_session_get_remote_os(const struct pbl_pp_session *session) {
+  enum pbl_pp_remote_os os = PBL_PP_REMOTE_OS_UNKNOWN;
+
+  pbl_pp__lock();
+  if (pbl_pp__session_is_open(session)) {
+    os = session->remote_os;
+  }
+  pbl_pp__unlock();
+
+  return os;
+}
+
+void pbl_pp__session_set_remote_os(struct pbl_pp_session *session, enum pbl_pp_remote_os os) {
+  bool is_open;
+
+  pbl_pp__lock();
+  is_open = pbl_pp__session_is_open(session);
+  if (is_open) {
+    session->remote_os = os;
+  }
+  pbl_pp__unlock();
+
+  if (is_open) {
+    prv_notify(session, PBL_PP_SESSION_REMOTE_INFO);
+  }
+}
+
+uint32_t pbl_pp_session_get_capabilities(const struct pbl_pp_session *session) {
+  uint32_t capabilities = 0U;
+
+  pbl_pp__lock();
+  if (pbl_pp__session_is_open(session)) {
+    capabilities = session->capabilities;
+  }
+  pbl_pp__unlock();
+
+  return capabilities;
+}
+
+bool pbl_pp_session_has_capability(const struct pbl_pp_session *session,
+                                   enum pbl_pp_capability capability) {
+  return (pbl_pp_session_get_capabilities(session) & capability) != 0U;
+}
+
+void pbl_pp_session_set_capabilities(struct pbl_pp_session *session, uint32_t capabilities) {
+  bool is_open;
+
+  pbl_pp__lock();
+  is_open = pbl_pp__session_is_open(session);
+  if (is_open) {
+    session->capabilities = capabilities;
+  }
+  pbl_pp__unlock();
+
+  if (is_open) {
+    prv_notify(session, PBL_PP_SESSION_CAPABILITIES);
+  }
+}
+
+void pbl_pp_session_reset(struct pbl_pp_session *session) {
+  const struct pbl_pp_transport *transport = pbl_pp_session_get_transport(session);
+
+  if (transport == nullptr) {
+    PBL_LOG_WRN("Session already closed");
+    return;
+  }
+  if (transport->reset == nullptr) {
+    PBL_LOG_WRN("%s cannot reset sessions", transport->name);
+    return;
+  }
+
+  transport->reset(session);
+}
+
+void pbl_pp_session_set_responsiveness(struct pbl_pp_session *session,
+                                       struct pbl_bt_responsiveness_req *req,
+                                       enum pbl_bt_response_time_state state,
+                                       uint16_t max_period_secs) {
+  const struct pbl_pp_transport *transport = pbl_pp_session_get_transport(session);
+
+  if (transport != nullptr && transport->set_responsiveness != nullptr) {
+    transport->set_responsiveness(session, req, state, max_period_secs);
+  }
+}
+
+static void prv_send_next_cb(void *data) {
+  struct pbl_pp_session *session = data;
+  const struct pbl_pp_transport *transport = nullptr;
+
+  pbl_pp__lock();
+  if (pbl_pp__session_is_open(session)) {
+    session->send_next_pending = false;
+    transport = session->transport;
+  }
+  pbl_pp__unlock();
+
+  if (transport != nullptr) {
+    transport->send_next(session);
+  }
+}
+
+void pbl_pp_session_send_next(struct pbl_pp_session *session) {
+  bool schedule;
+
+  pbl_pp__lock();
+  schedule = pbl_pp__session_is_open(session) && !session->send_next_pending;
+  if (schedule) {
+    session->send_next_pending = true;
+  }
+  pbl_pp__unlock();
+
+  if (schedule) {
+    pbl_pp_main_call(prv_send_next_cb, session);
+  }
+}
+
+void pbl_pp__send_next_now(struct pbl_pp_session *session) {
+  const struct pbl_pp_transport *transport = pbl_pp_session_get_transport(session);
+
+  if (transport != nullptr) {
+    transport->send_next(session);
+  }
+}
+
+bool pbl_pp__in_send_task(void) {
+  return pbl_pp_main_is_current();
+}
+
+#if UNITTEST
+bool pbl_pp__send_next_is_pending(const struct pbl_pp_session *session) {
+  return session->send_next_pending;
+}
+#endif

@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+class: reset
+type: struct pbl_reset_controller
+include: pbl/drivers/reset.h
+driver-include: pbl/drivers/reset/driver.h
+provides:
+  reset: "PBL_RESET(&{sym}, {0})"

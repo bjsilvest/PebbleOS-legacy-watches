@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_FAMILY_QEMU
+    bool
+    help
+      QEMU machines, selected by the machine.
+
+rsource "*/Kconfig"

@@ -7,6 +7,14 @@
 set(PBL_FIRMWARE_PY ${PBL_BASE}/tools/cmake/firmware.py)
 set(PBL_GENERATE_PY ${PBL_BASE}/tools/cmake/generate.py)
 
+# The page a WebAssembly build is served in: SHELL, an Emscripten shell
+# file, with FILES next to it. Without one, Emscripten's own page.
+function(pbl_emscripten_page)
+  cmake_parse_arguments(arg "" "SHELL" "FILES" ${ARGN})
+  set_property(GLOBAL PROPERTY PBL_EMSCRIPTEN_SHELL ${arg_SHELL})
+  set_property(GLOBAL PROPERTY PBL_EMSCRIPTEN_FILES ${arg_FILES})
+endfunction()
+
 # Without the linker script, the image is a host executable: no images.
 function(pbl_link_native)
   get_property(object_libs GLOBAL PROPERTY PBL_OBJECT_LIBS)
@@ -33,7 +41,7 @@ function(pbl_link_native)
   )
   target_sources(pebbleos PRIVATE $<TARGET_OBJECTS:pbl_host>)
 
-  if(APPLE)
+  if(APPLE OR EMSCRIPTEN)
     target_link_libraries(pebbleos PRIVATE pbl_interface ${static_libs} ${PBL_LIBC_LIBS})
   else()
     target_link_libraries(pebbleos PRIVATE pbl_interface
@@ -43,7 +51,32 @@ function(pbl_link_native)
   target_link_options(pebbleos PRIVATE ${link_options})
   # As on the target, code nothing calls is dropped, along with what only it
   # refers to.
-  if(APPLE)
+  if(EMSCRIPTEN)
+    # A page: kernel threads are fibers, which need Asyncify, and the system
+    # resources are preloaded where the flash driver looks for them.
+    set_target_properties(pebbleos PROPERTIES SUFFIX .html)
+    target_link_options(pebbleos PRIVATE
+      -sASYNCIFY
+      -sASYNCIFY_STACK_SIZE=65536
+      -sSTACK_SIZE=1048576
+      -sINITIAL_MEMORY=134217728
+      -sALLOW_MEMORY_GROWTH
+    )
+    if(PBL_PBPACK)
+      target_link_options(pebbleos PRIVATE --preload-file ${PBL_PBPACK}@/system_resources.pbpack)
+      set_property(TARGET pebbleos APPEND PROPERTY LINK_DEPENDS ${PBL_PBPACK})
+    endif()
+    get_property(shell GLOBAL PROPERTY PBL_EMSCRIPTEN_SHELL)
+    if(shell)
+      target_link_options(pebbleos PRIVATE --shell-file ${shell})
+      set_property(TARGET pebbleos APPEND PROPERTY LINK_DEPENDS ${shell})
+    endif()
+    get_property(files GLOBAL PROPERTY PBL_EMSCRIPTEN_FILES)
+    foreach(file ${files})
+      cmake_path(GET file FILENAME name)
+      configure_file(${file} ${PROJECT_BINARY_DIR}/${name} COPYONLY)
+    endforeach()
+  elseif(APPLE)
     # Packed structs hold pointers at unaligned offsets, which chained fixups
     # cannot rebase.
     target_link_options(pebbleos PRIVATE -Wl,-dead_strip -Wl,-no_fixup_chains)
@@ -113,6 +146,10 @@ function(pbl_link_firmware)
   )
   get_property(link_options GLOBAL PROPERTY PBL_LINK_OPTIONS)
   target_link_options(pebbleos PRIVATE ${link_options})
+  if(NOT CONFIG_XIP)
+    # Code and data share the RAM the image runs from
+    target_link_options(pebbleos PRIVATE -Wl,--no-warn-rwx-segments)
+  endif()
   set_property(TARGET pebbleos APPEND PROPERTY LINK_DEPENDS ${ldscript})
   add_custom_target(pbl_linker_script DEPENDS ${ldscript})
   add_dependencies(pebbleos pbl_linker_script)
@@ -121,6 +158,13 @@ function(pbl_link_firmware)
   set(hex ${PROJECT_BINARY_DIR}/pebbleos.hex)
   set(bin ${PROJECT_BINARY_DIR}/pebbleos.bin)
   set(objcopy_args -S -R .stack -R .priv_bss -R .bss -R .retained)
+  # An image that runs from RAM is stored in its flash partition
+  set(hex_args "")
+  if(NOT CONFIG_XIP)
+    math(EXPR load_offset
+      "${CONFIG_FLASH_BASE} + ${CONFIG_FLASH_OFFSET} + ${CONFIG_FIRMWARE_OFFSET} - ${CONFIG_SRAM_BASE}")
+    set(hex_args --change-addresses=${load_offset})
+  endif()
 
   if(CONFIG_PBLBOOT)
     # The bootloader expects an image header ahead of the firmware.
@@ -144,7 +188,7 @@ function(pbl_link_firmware)
       WORKING_DIRECTORY ${PBL_BASE} VERBATIM)
   else()
     add_custom_command(OUTPUT ${hex}
-      COMMAND ${CMAKE_OBJCOPY} ${objcopy_args} -O ihex ${elf} ${hex}
+      COMMAND ${CMAKE_OBJCOPY} ${objcopy_args} ${hex_args} -O ihex ${elf} ${hex}
       DEPENDS pebbleos VERBATIM)
     add_custom_command(OUTPUT ${bin}
       COMMAND ${CMAKE_OBJCOPY} ${objcopy_args} -O binary ${elf} ${bin}
@@ -153,42 +197,20 @@ function(pbl_link_firmware)
 
   set(artifacts ${hex} ${bin})
 
-  set(syscalls_stamp ${PROJECT_BINARY_DIR}/pebbleos.syscalls)
-  add_custom_command(
-    OUTPUT ${syscalls_stamp}
-    COMMAND ${PBL_TOOLCHAIN_ENV} ${PYTHON_EXECUTABLE} ${PBL_FIRMWARE_PY} check-syscalls
-            --elf ${elf} --objdump ${CMAKE_OBJDUMP}
-    COMMAND ${CMAKE_COMMAND} -E touch ${syscalls_stamp}
-    DEPENDS pebbleos ${PBL_FIRMWARE_PY}
-    WORKING_DIRECTORY ${PBL_BASE}
-    COMMENT "Checking syscall privilege checks"
-    VERBATIM
-  )
-  list(APPEND artifacts ${syscalls_stamp})
-
-  # Hashed log strings: the dictionary the console and the bundle use to
-  # turn hashes back into messages.
-  set(loghash ${PROJECT_BINARY_DIR}/fw/loghash_dict.json)
-  if(CONFIG_LOG_HASHED)
-    set(fw_loghash ${PROJECT_BINARY_DIR}/pebbleos_loghash_dict.json)
+  if(CONFIG_USERSPACE)
+    set(syscalls_stamp ${PROJECT_BINARY_DIR}/pebbleos.syscalls)
     add_custom_command(
-      OUTPUT ${fw_loghash}
-      COMMAND ${PBL_TOOLCHAIN_ENV} ${PYTHON_EXECUTABLE} ${PBL_GENERATE_PY} loghash
-              --elf ${elf} --output ${fw_loghash}
-      DEPENDS pebbleos ${PBL_GENERATE_PY}
+      OUTPUT ${syscalls_stamp}
+      COMMAND ${PBL_TOOLCHAIN_ENV} ${PYTHON_EXECUTABLE} ${PBL_FIRMWARE_PY} check-syscalls
+              --elf ${elf} --objdump ${CMAKE_OBJDUMP}
+              --legacy ${PBL_BASE}/pebble/syscall/legacy_syscalls.txt
+      COMMAND ${CMAKE_COMMAND} -E touch ${syscalls_stamp}
+      DEPENDS pebbleos ${PBL_FIRMWARE_PY} ${PBL_BASE}/pebble/syscall/legacy_syscalls.txt
       WORKING_DIRECTORY ${PBL_BASE}
-      COMMENT "Checking and hashing log strings"
+      COMMENT "Checking syscall definitions"
       VERBATIM
     )
-    add_custom_command(
-      OUTPUT ${loghash}
-      COMMAND ${PBL_TOOLCHAIN_ENV} ${PYTHON_EXECUTABLE} ${PBL_GENERATE_PY} loghash-merge
-              --output ${loghash} ${fw_loghash}
-      DEPENDS ${fw_loghash} ${PBL_GENERATE_PY}
-      WORKING_DIRECTORY ${PBL_BASE}
-      VERBATIM
-    )
-    list(APPEND artifacts ${loghash})
+    list(APPEND artifacts ${syscalls_stamp})
   endif()
 
   if(PBL_PBPACK)
@@ -209,6 +231,11 @@ function(pbl_link_firmware)
     list(APPEND artifacts ${sizes_stamp})
   endif()
   add_custom_target(pbl_firmware ALL DEPENDS ${artifacts})
+  pbl_images(${hex})
+  # So is the log dictionary, which the logging subsystem builds.
+  if(TARGET pbl_log_dict)
+    add_dependencies(pbl_firmware pbl_log_dict)
+  endif()
 
   # The merged catalog is a target of its own, declared where its recipe is.
   get_property(pot GLOBAL PROPERTY PBL_POT_TARGET)
@@ -225,7 +252,7 @@ function(pbl_link_firmware)
     list(APPEND bundle_args --resources ${PBL_PBPACK} --layouts ${PBL_LAYOUTS})
   endif()
   if(CONFIG_LOG_HASHED)
-    list(APPEND bundle_args --loghash ${loghash})
+    list(APPEND bundle_args --loghash ${PBL_LOG_DICT})
   endif()
   add_custom_target(bundle
     COMMAND ${PBL_TOOLCHAIN_ENV} ${PYTHON_EXECUTABLE} ${PBL_FIRMWARE_PY} bundle ${bundle_args}
@@ -242,6 +269,8 @@ function(pbl_link_firmware)
   if(CMAKE_GENERATOR MATCHES "Ninja")
     get_filename_component(toolchain_root ${CMAKE_C_COMPILER} DIRECTORY)
     get_filename_component(toolchain_root ${toolchain_root} DIRECTORY)
+    execute_process(COMMAND ${CMAKE_C_COMPILER} -dumpmachine
+      OUTPUT_VARIABLE toolchain_target OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
     add_custom_target(sbom
       COMMAND ${PBL_TOOLCHAIN_ENV} ${PYTHON_EXECUTABLE} ${PBL_BASE}/tools/cmake/sbom.py generate
               --ninja ${CMAKE_MAKE_PROGRAM}
@@ -251,6 +280,7 @@ function(pbl_link_firmware)
               --board ${PBL_BOARD_NORMALIZED}
               --variant ${VARIANT}
               --toolchain-root ${toolchain_root}
+              --toolchain-target ${toolchain_target}
               --compiler-version ${CMAKE_C_COMPILER_VERSION}
               --output ${PROJECT_BINARY_DIR}/pebbleos.cdx.json
       DEPENDS pbl_firmware
@@ -259,6 +289,29 @@ function(pbl_link_firmware)
       VERBATIM
     )
   endif()
+
+  # --- Footprint reports --------------------------------------------------
+
+  set(footprint_cmd ${PYTHON_EXECUTABLE} ${PBL_BASE}/tools/footprint/footprint.py
+                    --elf ${elf} --base ${PBL_BASE})
+  foreach(kind rom ram)
+    string(TOUPPER ${kind} kind_upper)
+    add_custom_target(${kind}_report
+      COMMAND ${footprint_cmd} ${kind}
+      DEPENDS pebbleos
+      COMMENT "Reporting ${kind_upper} usage"
+      USES_TERMINAL
+      VERBATIM
+    )
+  endforeach()
+  add_custom_target(footprint
+    COMMAND ${footprint_cmd} all --output-dir ${PROJECT_BINARY_DIR}/footprint
+            --title "${PBL_BOARD_NORMALIZED} ${VARIANT}"
+    DEPENDS pebbleos
+    COMMENT "Writing the footprint reports"
+    USES_TERMINAL
+    VERBATIM
+  )
 
   # --- QEMU flash images --------------------------------------------------
 
@@ -280,5 +333,18 @@ function(pbl_link_firmware)
       WORKING_DIRECTORY ${PBL_BASE}
       VERBATIM
     )
+    # What the SDK emulates the platform with, next to its headers.
+    if(PBL_PBPACK)
+      add_custom_target(sdk_emulator
+        COMMAND ${PYTHON_EXECUTABLE} ${PBL_BASE}/tools/cmake/sdk_emulator.py
+                --platform ${PBL_PLATFORM_NAME} --elf ${elf}
+                --spi-flash ${PROJECT_BINARY_DIR}/qemu_spi_flash.bin
+                --layouts ${PBL_LAYOUTS}
+                --output ${PROJECT_BINARY_DIR}/sdk/${PBL_PLATFORM_NAME}/qemu
+        DEPENDS qemu_image_spi
+        COMMENT "Packaging the emulator into ${PROJECT_BINARY_DIR}/sdk"
+        VERBATIM
+      )
+    endif()
   endif()
 endfunction()

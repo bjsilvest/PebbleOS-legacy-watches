@@ -5,30 +5,16 @@
 
 #include <process_management/app_install_types.h>
 
-AppInstallId app_cache_get_next_eviction(void) {
-  return 0;
-}
+AppInstallId app_cache_get_next_eviction(void);
 
-void app_cache_init(void) {
-  return;
-}
+void app_cache_init(void);
 
-status_t app_cache_add_entry(AppInstallId app_id) {
-  return 0;
-}
+int app_cache_add_entry(AppInstallId app_id);
 
-status_t app_cache_entry_exists(AppInstallId app_id) {
-  return true;
-}
+bool app_cache_entry_exists(AppInstallId app_id);
 
-status_t app_cache_app_launched(AppInstallId app_id) {
-  return 0;
-}
+int app_cache_app_launched(AppInstallId app_id);
 
-status_t app_cache_remove_entry(AppInstallId app_id) {
-  return 0;
-}
+int app_cache_remove_entry(AppInstallId app_id);
 
-void app_cache_flush(void) {
-  return;
-}
+void app_cache_flush(void);

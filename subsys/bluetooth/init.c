@@ -1,90 +1,72 @@
 /* SPDX-FileCopyrightText: 2025 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include "gh3x2x_tuning_service.h"
-#include "nimble_store.h"
+#include "adv/adv.h"
+#include "clients/op_queue.h"
+#include "responsiveness.h"
+#include "shell.h"
+#include "store.h"
 
+#include <errno.h>
+
+#include <pbl/bluetooth/gatts.h>
 #include <pbl/bluetooth/id_addr.h>
 #include <pbl/bluetooth/init.h>
+#include <pbl/kernel/assert.h>
+#include <pbl/kernel/fatal.h>
 #include <pbl/kernel/sem.h>
-#include <pbl/kernel/thread.h>
 #include <pbl/kernel/types.h>
 #include <pbl/logging/logging.h>
-#include <pbl/task_wdt/task_wdt.h>
 
-#include <comm/bt_lock.h>
 #include <host/ble_hs.h>
 #include <host/ble_hs_stop.h>
 #include <host/util/util.h>
-#include <kernel/pebble_tasks.h>
 #include <nimble/nimble_port.h>
-#include <services/bas/ble_svc_bas.h>
-#include <services/dis/ble_svc_dis.h>
+#include <nimble/nimble_port_pebble.h>
 #include <services/gap/ble_svc_gap.h>
 #include <services/gatt/ble_svc_gatt.h>
-#include <system/passert.h>
 
 PBL_LOG_MODULE_DEFINE(bt, CONFIG_BT_LOG_LEVEL);
 
-static const uint32_t s_bt_stack_start_stop_timeout_ms = 10000;
+#define START_STOP_TIMEOUT_MS 10000U
 
-extern void pebble_pairing_service_init(void);
-extern void ppog_reversed_service_init(void);
-extern void nimble_discover_init(void);
-extern void nimble_gattc_op_queue_init(void);
-
-#if NIMBLE_CFG_CONTROLLER
-static struct pbl_thread *s_ll_task_handle;
-PBL_THREAD_STACK_DEFINE(s_ll_task_stack, 1384);
-#endif
-static struct pbl_thread *s_host_task_handle;
-PBL_THREAD_STACK_DEFINE(s_host_task_stack, 5000);
 static PBL_SEM_DEFINE(s_host_started, 0, 1);
 static PBL_SEM_DEFINE(s_host_stopped, 0, 1);
-static struct pbl_bt_dis_info s_dis_info;
 static struct ble_hs_stop_listener s_listener;
 
-typedef enum {
-  DriverStateStopped,
-  DriverStateStarting,
-  DriverStateStarted,
-  DriverStateStopping,
-} DriverState;
+enum state {
+  STATE_STOPPED,
+  STATE_STARTING,
+  STATE_STARTED,
+  STATE_STOPPING,
+};
 
-// Host start/stop run to completion or crash on timeout, so this stays in sync
-// with the vendor's ble_hs_enabled_state (Stopped<->OFF, Started<->ON).
-static DriverState s_driver_state = DriverStateStopped;
+// Starting and stopping run to completion or stop the system, so this follows the host's own
+// state.
+static enum state s_state = STATE_STOPPED;
+// What setting the identity address up gave, when the host last synchronized.
+static int s_addr_rc;
 
-static void prv_sync_cb(void) {
-  PBL_LOG_DBG("NimBLE host synchronized");
-  pbl_sem_give(&s_host_started);
-  pbl_bt_handle_host_resynced();
-}
-
-static void prv_reset_cb(int reason) {
-  PBL_LOG_WRN("NimBLE host reset (reason: 0x%04x)", (uint16_t)reason);
-#ifdef CONFIG_BT_HCI_SF32LB52
-  // Controller stopped answering HCI. Crash so the coredump captures LCPU RAM
-  // (core_dump wakes the LCPU itself); the reboot cold-recovers the controller.
-  PBL_CROAK("NimBLE host reset 0x%04x; captured LCPU RAM", (uint16_t)reason);
-#endif
-}
+#define LL_MAX_TX_OCTETS  251
+#define LL_MAX_TX_TIME_US 2120
 
 static int prv_ensure_addr(void) {
-#ifdef CONFIG_BT_ID_ADDR
-  struct pbl_bt_addr addr;
-  enum pbl_bt_id_addr_type type;
+#ifdef CONFIG_NIMBLE_ID_ADDR
+  ble_addr_t addr;
   int rc;
 
-  rc = pbl_bt_id_addr_get(&addr, &type);
+  rc = pbl_bt_id_addr_get(&addr);
+  if (rc == -ENOENT) {
+    return ble_hs_util_ensure_addr(0);
+  }
   if (rc != 0) {
     PBL_LOG_ERR("No identity address (%d)", rc);
     return BLE_HS_ENOADDR;
   }
 
   // A public one is programmed into the controller by its transport.
-  if (type == PBL_BT_ID_ADDR_RANDOM_STATIC) {
-    rc = ble_hs_id_set_rnd(addr.octets);
+  if (addr.type == BLE_ADDR_RANDOM) {
+    rc = ble_hs_id_set_rnd(addr.val);
     if (rc != 0) {
       return rc;
     }
@@ -94,21 +76,35 @@ static int prv_ensure_addr(void) {
   return ble_hs_util_ensure_addr(0);
 }
 
-static void prv_host_task_main(void *unused) {
-  PBL_LOG_DBG("NimBLE host task started");
+static void prv_sync_cb(void) {
+  int rc;
 
-  ble_hs_cfg.sync_cb = prv_sync_cb;
-  ble_hs_cfg.reset_cb = prv_reset_cb;
+  PBL_LOG_DBG("NimBLE host synchronized");
 
-  PBL_ASSERTN(pbl_task_wdt_add(nullptr, CONFIG_TASK_WDT_TIMEOUT_MS, nullptr, nullptr) >= 0);
-
-  struct ble_npl_eventq *evq = nimble_port_get_dflt_eventq();
-  while (1) {
-    pbl_task_wdt_set_waiting(true);
-    struct ble_npl_event *ev = ble_npl_eventq_get(evq, BLE_NPL_TIME_FOREVER);
-    pbl_task_wdt_set_waiting(false);
-    ble_npl_event_run(ev);
+  // Controllers default to 27-byte LL PDUs when transmitting.
+  rc = ble_gap_write_sugg_def_data_len(LL_MAX_TX_OCTETS, LL_MAX_TX_TIME_US);
+  if (rc != 0) {
+    PBL_LOG_WRN("Failed to set the default data length (0x%04x)", (uint16_t)rc);
   }
+
+  // The host forgets a random address when it resets, so it is set each time.
+  s_addr_rc = prv_ensure_addr();
+  if (s_addr_rc != 0) {
+    PBL_LOG_ERR("Failed to ensure address: 0x%04x", (uint16_t)s_addr_rc);
+  }
+
+  pbl_sem_give(&s_host_started);
+#ifdef CONFIG_BT_ADV
+  pbl_bt__adv_handle_sync();
+#endif
+}
+
+static void prv_reset_cb(int reason) {
+  PBL_LOG_WRN("NimBLE host reset (reason: 0x%04x)", (uint16_t)reason);
+#ifdef CONFIG_BT_HOST_RESET_PANIC
+  // The core dump has the controller's state, and the reboot recovers it.
+  pbl_panic("NimBLE host reset 0x%04x", (uint16_t)reason);
+#endif
 }
 
 static void prv_ble_hs_stop_cb(int status, void *arg) {
@@ -117,129 +113,88 @@ static void prv_ble_hs_stop_cb(int status, void *arg) {
 
 // ----------------------------------------------------------------------------------------
 void pbl_bt_init(void) {
-  bt_lock_init();
-
-  nimble_discover_init();
-  nimble_gattc_op_queue_init();
+  pbl_bt__gattc_op_queue_init();
 
   nimble_port_init();
-  nimble_store_init();
-
-  struct pbl_thread_attr host_attr = {
-    .name = "NimbleHost",
-    .entry = prv_host_task_main,
-    .prio = PBL_PRIO_MAX - 1,
-    .privileged = true,
-    .stack = s_host_task_stack,
-    .stack_size = sizeof(s_host_task_stack),
-  };
-
-  s_host_task_handle = pebble_task_create(PebbleTask_BTHost, &host_attr);
-  PBL_ASSERTN(s_host_task_handle);
-
-#if NIMBLE_CFG_CONTROLLER
-  struct pbl_thread_attr ll_attr = {
-    .name = "NimbleLL",
-    .entry = nimble_port_ll_task_func,
-    .prio = PBL_PRIO_MAX,
-    .privileged = true,
-    .stack = s_ll_task_stack,
-    .stack_size = sizeof(s_ll_task_stack),
-  };
-
-  s_ll_task_handle = pebble_task_create(PebbleTask_BTController, &ll_attr);
-  PBL_ASSERTN(s_ll_task_handle);
+  pbl_bt__store_init();
+  pbl_bt__responsiveness_init();
+#ifdef CONFIG_SHELL
+  pbl_bt__shell_init();
 #endif
+
+  ble_hs_cfg.sync_cb = prv_sync_cb;
+  ble_hs_cfg.reset_cb = prv_reset_cb;
+
+  nimble_port_pebble_init();
 }
 
-bool pbl_bt_start(struct pbl_bt_config *config) {
+// Stops the host and waits for it, unless it is stopped already.
+static void prv_stop_host(void) {
+  bool stopped;
   int rc;
-  bool f_rc;
 
-  if (s_driver_state == DriverStateStarted) {
-    PBL_LOG_WRN("Driver already started; skipping start");
-    return true;
+  s_state = STATE_STOPPING;
+  (void)pbl_sem_take(&s_host_stopped, PBL_NO_WAIT);
+
+  // No callback follows a refusal.
+  rc = ble_hs_stop(&s_listener, prv_ble_hs_stop_cb, nullptr);
+  if (rc == 0) {
+    stopped = (pbl_sem_take(&s_host_stopped, PBL_MSEC(START_STOP_TIMEOUT_MS)) == 0);
+    PBL_ASSERT(stopped, "NimBLE host stop timed out");
+  } else if (rc != BLE_HS_EALREADY) {
+    PBL_LOG_ERR("Failed to stop the NimBLE host: 0x%04x", (uint16_t)rc);
   }
 
-  if (s_driver_state != DriverStateStopped) {
-    PBL_LOG_ERR("Unexpected driver state %u; refusing to start", (unsigned)s_driver_state);
-    return false;
+  s_state = STATE_STOPPED;
+  (void)ble_gatts_reset();
+}
+
+int pbl_bt_start(const uint8_t irk[16]) {
+  int rc;
+
+  if (s_state == STATE_STARTED) {
+    return 0;
   }
 
-  s_driver_state = DriverStateStarting;
-  // Drain a stale host_started signal (e.g. from an autonomous host re-sync)
-  // so we wait for *this* start to sync.
-  (void)(pbl_sem_take(&s_host_started, PBL_NO_WAIT) == 0);
+  if (s_state != STATE_STOPPED) {
+    return -EBUSY;
+  }
 
-  s_dis_info = config->dis_info;
-  ble_svc_dis_model_number_set(s_dis_info.model_number);
-  ble_svc_dis_serial_number_set(s_dis_info.serial_number);
-  ble_svc_dis_firmware_revision_set(s_dis_info.fw_revision);
-  ble_svc_dis_software_revision_set(s_dis_info.sw_revision);
-  ble_svc_dis_manufacturer_name_set(s_dis_info.manufacturer);
+  s_state = STATE_STARTING;
+  // One left by a host that synchronized again on its own.
+  (void)pbl_sem_take(&s_host_started, PBL_NO_WAIT);
+
+  pbl_bt__store_set_local_irk(irk);
 
   ble_svc_gap_init();
   ble_svc_gatt_init();
-  ble_svc_dis_init();
-  pebble_pairing_service_init();
-  ble_svc_bas_init();
-  ppog_reversed_service_init();
-
-#ifdef CONFIG_BT_GH3X2X_TUNING_SERVICE
-  gh3x2x_tuning_service_init();
-#endif
+  rc = pbl_bt_gatts_add_services();
+  if (rc != 0) {
+    (void)ble_gatts_reset();
+    s_state = STATE_STOPPED;
+    return -EIO;
+  }
 
   ble_hs_sched_start();
-  f_rc = (pbl_sem_take(&s_host_started, PBL_MSEC(s_bt_stack_start_stop_timeout_ms)) == 0);
-  if (!f_rc) {
+  if (pbl_sem_take(&s_host_started, PBL_MSEC(START_STOP_TIMEOUT_MS)) != 0) {
     // core_dump wakes the LCPU itself, so its RAM is captured here too.
-    PBL_CROAK("NimBLE host start timed out");
+    pbl_panic("NimBLE host start timed out");
   }
 
-  rc = prv_ensure_addr();
-  if (rc != 0) {
-    PBL_LOG_ERR("Failed to ensure address: 0x%04x", (uint16_t)rc);
-    goto err;
+  if (s_addr_rc != 0) {
+    prv_stop_host();
+    return -EADDRNOTAVAIL;
   }
 
-  s_driver_state = DriverStateStarted;
-  return true;
+  s_state = STATE_STARTED;
 
-err:
-  s_driver_state = DriverStateStopping;
-  (void)(pbl_sem_take(&s_host_stopped, PBL_NO_WAIT) == 0);
-  rc = ble_hs_stop(&s_listener, prv_ble_hs_stop_cb, nullptr);
-  if (rc == BLE_HS_EALREADY) {
-    s_driver_state = DriverStateStopped;
-    return false;
-  } else if (rc != 0) {
-    PBL_LOG_ERR("Failed to stop NimBLE host after start failure: 0x%04x", (uint16_t)rc);
-    return false;
-  }
-
-  f_rc = (pbl_sem_take(&s_host_stopped, PBL_MSEC(s_bt_stack_start_stop_timeout_ms)) == 0);
-  PBL_ASSERT(f_rc, "NimBLE host stop timed out after start failure");
-
-  s_driver_state = DriverStateStopped;
-  (void)ble_gatts_reset();
-
-  return false;
+  return 0;
 }
 
 void pbl_bt_stop(void) {
-  bool f_rc;
+  if (s_state != STATE_STARTED) {
+    return;
+  }
 
-  s_driver_state = DriverStateStopping;
-  (void)(pbl_sem_take(&s_host_stopped, PBL_NO_WAIT) == 0);
-  ble_hs_stop(&s_listener, prv_ble_hs_stop_cb, nullptr);
-  f_rc = (pbl_sem_take(&s_host_stopped, PBL_MSEC(s_bt_stack_start_stop_timeout_ms)) == 0);
-  PBL_ASSERT(f_rc, "NimBLE host stop timed out");
-  s_driver_state = DriverStateStopped;
-
-  ble_gatts_reset();
-
-  nimble_store_unload();
-}
-
-void pbl_bt_power_down_controller_on_boot(void) {
+  prv_stop_host();
 }

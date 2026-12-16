@@ -81,12 +81,30 @@ def cmd_check_syscalls(args):
         [args.objdump, "-t", args.elf], check=True, capture_output=True, text=True
     ).stdout
     addrs = {}
+    funcs = {}
     for line in symbols.splitlines():
-        m = re.match(r"^([0-9a-f]{8}) .*\s(\S+)$", line)
+        m = re.match(r"^([0-9a-f]{8}) (.{7}) .*\s(\S+)$", line)
         if m:
-            addrs.setdefault(m.group(2), int(m.group(1), 16))
+            addrs.setdefault(m.group(3), int(m.group(1), 16))
+            if "F" in m.group(2):
+                funcs[m.group(3)] = int(m.group(1), 16)
     start = addrs["__syscall_text_start__"]
+    checked = addrs["__syscall_checked_text_start__"]
     end = addrs["__syscall_text_end__"]
+
+    with open(args.legacy) as f:
+        legacy = {ln.strip() for ln in f if ln.strip() and not ln.startswith("#")}
+    unlisted = sorted(n for n, a in funcs.items() if start <= a < checked and n not in legacy)
+    if unlisted:
+        sys.exit(
+            "New syscalls must be defined with PBL_SYSCALL, not DEFINE_SYSCALL: "
+            + ", ".join(unlisted)
+        )
+    converted = sorted(n for n, a in funcs.items() if checked <= a < end and n in legacy)
+    if converted:
+        sys.exit(
+            f"Defined with PBL_SYSCALL, remove from {args.legacy}: " + ", ".join(converted)
+        )
 
     disasm = subprocess.run(
         [args.objdump, "-d", "--no-show-raw-insn", args.elf],
@@ -101,7 +119,7 @@ def cmd_check_syscalls(args):
         m = func_re.match(line)
         if m:
             func = m.group(1)
-        elif "<syscall_internal_check_return_address>" in line:
+        elif "<arch_syscall_returns_to_user>" in line:
             callers.add(func)
 
     bad = sorted(
@@ -121,7 +139,7 @@ def cmd_bundle(args):
 
     config = read_config(args.config)
     version_string, version_ts, version_commit = version_info()
-    fw_type = "recovery" if enabled(config, "CONFIG_RECOVERY_FW") else "normal"
+    fw_type = "recovery" if enabled(config, "CONFIG_FIRMWARE_AREA_RECOVERY") else "normal"
     slot = args.slot if fw_type == "normal" and args.slot != -1 else None
 
     bundle = mkbundle.PebbleBundle()
@@ -162,21 +180,28 @@ def cmd_qemu_image_micro(args):
     img.tobinfile(args.output, start=0x00000000, end=flash_end - 1)
 
 
-def cmd_qemu_image_spi(args):
-    config = read_config(args.config)
-    if enabled(config, "CONFIG_QEMU"):
-        # QEMU generic boards: resources at offset 0x620000 in 32MB flash
-        resources_begin = 0x620000
-        image_size = 0x2000000
-    else:
-        resources_begin = 0x280000
-        image_size = 0x400000
+def qemu_resources_offset(config_path):
+    sys.path.insert(0, os.path.join(REPO_ROOT, "tools", "libs", "pbl-cli"))
+    from pbl import flash_layout
+    from pbl.build import BuildDir
 
-    pprint(f"Writing SPI flash image to {args.output}")
+    build = BuildDir(os.path.dirname(os.path.abspath(config_path)), REPO_ROOT)
+    regions = flash_layout.regions(build)
+    if "SYSTEM_RESOURCES_BANK_0" not in regions:
+        sys.exit("qemu-image-spi: the board has no system-resources-bank-0 partition")
+    return regions["SYSTEM_RESOURCES_BANK_0"][0]
+
+
+def cmd_qemu_image_spi(args):
+    image_size = 32 * 1024 * 1024
     resources = b""
+    resources_begin = 0
     if args.pbpack:
         with open(args.pbpack, "rb") as f:
             resources = f.read()
+        resources_begin = qemu_resources_offset(args.config)
+
+    pprint(f"Writing SPI flash image to {args.output}")
     with open(args.output, "wb") as f:
         # Pad the region ahead of the system resources with 0xff
         f.write(b"\xff" * resources_begin)
@@ -196,6 +221,7 @@ def main():
     p = sub.add_parser("check-syscalls")
     p.add_argument("--elf", required=True)
     p.add_argument("--objdump", required=True)
+    p.add_argument("--legacy", required=True)
     p.set_defaults(func=cmd_check_syscalls)
 
     p = sub.add_parser("bundle")

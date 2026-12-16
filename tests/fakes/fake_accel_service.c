@@ -6,10 +6,10 @@
 #include <stdlib.h>
 #include <time.h>
 
-#include <pbl/services/accel_manager.h>
+#include <pbl/kernel/assert.h>
 
 #include <applib/accel_service_private.h>
-#include <system/passert.h>
+#include <pebble/services/accel_manager.h>
 
 static AccelDataHandler s_handler;
 static AccelRawDataHandler s_raw_handler;

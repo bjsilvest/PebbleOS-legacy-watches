@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menu "System timer"
+
+rsource "Kconfig.arm_systick"
+rsource "Kconfig.qemu"
+rsource "Kconfig.nrf5_rtc"
+rsource "Kconfig.nrf_grtc"
+rsource "Kconfig.sf32lb_lptim"
+rsource "Kconfig.stm32_lptim"
+rsource "Kconfig.posix"
+
+endmenu

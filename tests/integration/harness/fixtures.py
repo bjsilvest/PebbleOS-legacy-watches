@@ -1,13 +1,16 @@
 # SPDX-FileCopyrightText: 2026 Core Devices LLC
 # SPDX-License-Identifier: Apache-2.0
 
+import contextlib
 import os
+import sys
 
 import pytest
 
 from harness.connections import Capability
 from harness.device import DeviceConfig
 from harness.device.factory import get_device
+from harness.errors import HarnessError
 from harness.logs import LogFile
 from harness.plugin import results_dir_for
 
@@ -57,23 +60,68 @@ def lab_setup(request):
     return request.config.pbl_setup
 
 
+@contextlib.contextmanager
+def _holding(locks):
+    from pbl import lock
+
+    try:
+        with lock.holding(locks):
+            yield
+    except lock.LockError as e:
+        pytest.exit(str(e), returncode=pytest.ExitCode.USAGE_ERROR)
+
+
 @pytest.fixture(scope="session")
-def ppk2(lab_setup):
-    """The PPK2 powering the watch, if the setup has one."""
-    if lab_setup.ppk2 is None:
+def device_locks(lab_setup):
+    """Hold the device's serial ports and debug probe, against other
+    sessions: what flashing it takes."""
+    with _holding(lab_setup.device_locks()):
+        yield
+
+
+@pytest.fixture(scope="session")
+def lab_locks(lab_setup, device_locks):
+    """Hold the ports the setup uses, but the supply's, against other
+    sessions."""
+    with _holding(lab_setup.locks()):
+        yield
+
+
+@pytest.fixture(scope="session")
+def supply(lab_setup, lab_locks):
+    """The supply powering the watch (:class:`pbl.power.Supply`), if the
+    setup has one: through the ``pbl power`` daemon holding it, else held
+    for the session."""
+    if lab_setup.supply_port is None:
         yield None
         return
-    from harness.helpers.power import Ppk2
+    from pbl import power
+    from pbl.power import daemon
 
-    supply = Ppk2(lab_setup.ppk2, lab_setup.voltage_mv)
+    key, what = lab_setup.supply_lock()
     try:
+        held = lab_setup.check_daemon() is not None
+        supply = daemon.Client(key) if held else None
+    except power.PowerError as e:
+        raise HarnessError(str(e)) from None
+    if held:
         yield supply
-    finally:
-        supply.close()
+        return
+    with _holding([(key, what)]):
+        try:
+            supply = power.open_supply(
+                lab_setup.supply_type, lab_setup.supply_port, lab_setup.voltage_mv
+            )
+        except power.PowerError as e:
+            raise HarnessError(str(e)) from None
+        try:
+            yield supply
+        finally:
+            supply.close()
 
 
 @pytest.fixture(scope="session")
-def device_object(request, build, results_dir, lab_setup, ppk2):
+def device_object(request, build, results_dir, lab_setup, lab_locks, supply):
     """The device, not launched."""
     from harness.build import Build
 
@@ -93,8 +141,9 @@ def device_object(request, build, results_dir, lab_setup, ppk2):
             flash_command=config.getoption("flash_command"),
             qemu_rtc=config.getoption("qemu_rtc"),
             bt_hci=lab_setup.bt_hci,
+            bt_addr=config.getoption("bt_addr"),
             ble_controller=lab_setup.phone.controller if lab_setup.phone else None,
-            power_supply=ppk2,
+            power_supply=supply,
             main_build=Build(main_build) if main_build else None,
         )
     )
@@ -123,8 +172,12 @@ def dut(unlaunched_dut):
 
 @pytest.fixture
 def test_results_dir(request):
-    """This test's own results directory."""
+    """This test's own results directory, a ``rerunN`` one inside it for
+    each rerun."""
     path = results_dir_for(request.config, request.node.nodeid)
+    reruns = getattr(request.node, "execution_count", 1) - 1
+    if reruns > 0:
+        path = os.path.join(path, f"rerun{reruns}")
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -138,6 +191,7 @@ def _device_test_session(request):
         return
 
     dut = request.getfixturevalue("dut")
+    dut.ensure_connected()
     results = request.getfixturevalue("test_results_dir")
     dut.initialize_log_files(request.node.nodeid)
     start = dut.logs.mark()
@@ -165,7 +219,7 @@ def _device_test_session(request):
 
 @pytest.fixture
 def prompt(dut):
-    """Run a prompt command on the device: ``prompt("version")``."""
+    """Run a prompt command on the device: ``prompt("pebble version")``."""
     if not dut.has(Capability.PROMPT):
         pytest.skip("no connection offers the prompt")
     return dut.prompt
@@ -193,6 +247,7 @@ def snapshot(request, build, test_results_dir):
     return Snapshot(
         golden_dir,
         build.board,
+        build.platform,
         module,
         test_results_dir,
         update=request.config.getoption("update_golden"),
@@ -200,20 +255,23 @@ def snapshot(request, build, test_results_dir):
 
 
 @pytest.fixture
-def power(ppk2, dut, test_results_dir):
-    """Current measurement through the PPK2."""
-    if ppk2 is None:
+def power(supply, dut, test_results_dir):
+    """Current measurement through the supply powering the watch."""
+    if supply is None:
         pytest.skip("no power supply: add one to the lab, or pass --ppk2 PORT")
+    if not supply.measures:
+        pytest.skip(f"a {type(supply).__name__} cannot measure current")
     from harness.helpers.power import Power
 
-    return Power(ppk2, dut, test_results_dir)
+    return Power(supply, dut, test_results_dir)
 
 
 @pytest.fixture
 def phones(dut, lab_setup, test_results_dir):
     """Make phones: ``phones()`` is the setup's phone. A Bumble phone can
     also be another phone to the watch (``address``, ``name``) and host the
-    PPoGATT service itself (``ppogatt="forward"``). They start each test with
+    PPoGATT service itself (``ppogatt="forward"``). They run Android, or iOS
+    with ANCS and AMS (``os="ios"``). They start each test with
     no bonds, which they keep for the rest of it."""
     from harness.helpers.phone import forget_bonds, make_phone
 
@@ -251,3 +309,87 @@ def main_bundle(request):
     if not bundles:
         pytest.fail(f"no firmware bundle in {path}: run 'pbl build bundle' there")
     return FirmwareBundle(bundles[-1])
+
+
+@pytest.fixture(scope="session")
+def usb_target(request, build, lab_setup, device_locks, results_dir):
+    """The build's USB device on the host's bus
+    (:class:`harness.helpers.usb.UsbTarget`), flashed first with
+    --flash-before."""
+    from harness.helpers import usb as usb_helpers
+
+    if not build.config.get("CONFIG_USB_DEVICE"):
+        pytest.skip("the build has no USB device")
+    try:
+        import usb.backend.libusb1
+    except ImportError:
+        pytest.skip("pyusb is not installed")
+    if usb.backend.libusb1.get_backend() is None:
+        pytest.skip("libusb is not installed")
+
+    if request.config.getoption("flash_before"):
+        os.makedirs(results_dir, exist_ok=True)
+        usb_helpers.flash(
+            build,
+            lab_setup.serial[0] if lab_setup.serial else None,
+            os.path.join(results_dir, "flash.log"),
+        )
+
+    match = (
+        usb_helpers.is_test_function if build.config.get("CONFIG_USB_TEST") else None
+    )
+    return usb_helpers.UsbTarget(
+        build.config["CONFIG_USB_DEVICE_VID"],
+        build.config["CONFIG_USB_DEVICE_PID"],
+        match,
+        lab_setup.usb,
+    )
+
+
+@pytest.fixture
+def usb_msc(usb_target):
+    """The mass storage interface (:class:`harness.helpers.msc.BulkOnly`),
+    taken from the host's driver: skipped where libusb cannot."""
+    import usb.core
+
+    from harness.helpers.msc import BulkOnly
+
+    try:
+        msc = BulkOnly(usb_target.find(timeout=15.0))
+    except usb.core.USBError as e:
+        pytest.skip(f"the host keeps the mass storage interface ({e})")
+    try:
+        yield msc
+    finally:
+        msc.release()
+
+
+@pytest.fixture
+def host_disk(usb_target):
+    """The disk the host makes of the device (:class:`harness.helpers.msc.HostDisk`),
+    on macOS."""
+    from harness.helpers.msc import HostDisk, screen_locked
+
+    if sys.platform != "darwin":
+        pytest.skip("host disk tests run on macOS")
+    if screen_locked():
+        pytest.skip("macOS does not mount new disks while the screen is locked")
+    if usb_target.location is None:
+        pytest.skip("the lab file gives no USB location for the device")
+    usb_target.find(timeout=15.0)
+    return HostDisk(usb_target.location)
+
+
+@pytest.fixture
+def usb_function(usb_target):
+    """The USB test function (:class:`harness.helpers.usb.TestFunction`),
+    configured, its counters cleared."""
+    from harness.helpers.usb import TestFunction
+
+    fn = TestFunction(usb_target.find(timeout=15.0))
+    fn.configure()
+    fn.reset_stats()
+    try:
+        yield fn
+    finally:
+        fn.release()

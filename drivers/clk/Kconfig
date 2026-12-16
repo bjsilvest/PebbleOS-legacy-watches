@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig CLK
+    bool "Clock controllers"
+    help
+      Clock controller class (pbl/drivers/clk.h), selected by the drivers
+      that take clocks.
+
+if CLK
+
+config CLK_SHELL
+    bool "Clock shell commands"
+    default DRIVER_SHELL
+    depends on SHELL && DEVICE_NAMES
+    help
+      The clk shell command: list clocks and rates, and sample, hold and
+      inspect calibrated clocks.
+
+module = DRIVER_CLK
+module-str = Clock controllers
+source "subsys/logging/Kconfig.template.log_level"
+
+rsource "Kconfig.fixed"
+rsource "Kconfig.sf32lb"
+rsource "Kconfig.stm32h7"
+rsource "Kconfig.nrf52"
+rsource "Kconfig.nrf54l"
+rsource "Kconfig.cal"
+rsource "Kconfig.sf32lb52_pmuc"
+rsource "Kconfig.sf32lb52_hxt"
+rsource "Kconfig.sf32lb57_pmuc"
+rsource "Kconfig.sf32lb_lpsys_rcc"
+rsource "Kconfig.sf32lb52_rtc"
+
+endif # CLK

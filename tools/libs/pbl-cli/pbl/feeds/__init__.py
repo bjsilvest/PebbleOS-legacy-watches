@@ -6,7 +6,7 @@
 A feed writes what the phone app would into the running emulator, so a
 feature that depends on the phone can be exercised without one. Every
 module in this package that defines :class:`Feed` subclasses contributes a
-``pbl feed <name>`` subcommand; adding a feed is adding a file here.
+``pbl emulator feed <name>`` subcommand; adding a feed is adding a file here.
 """
 
 import importlib
@@ -20,7 +20,7 @@ from pbl.errors import CommandError
 
 
 class BlobDb(IntEnum):
-    """The firmware's blob DB ids (see pbl/services/blob_db/api.h)."""
+    """The firmware's blob DB ids (see pebble/services/blob_db/api.h)."""
 
     TEST = 0x00
     PINS = 0x01
@@ -105,7 +105,7 @@ class Watch:
 
 
 class Feed(ABC):
-    #: The ``pbl feed <name>`` subcommand.
+    #: The ``pbl emulator feed <name>`` subcommand.
     name = None
     help = None
     description = None

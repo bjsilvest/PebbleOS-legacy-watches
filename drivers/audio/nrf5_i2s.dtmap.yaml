@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+compatible: nordic,nrf52832-i2s
+config: AUDIO_NRF5_I2S
+class: dai
+define: PBL_AUDIO_NRF5_I2S_DEFINE
+args:
+  - name: true
+  - reg: 0
+  - irq: 0
+  - clock: 0
+  - gpio: sck
+  - gpio: sck
+    as: psel
+  - gpio: lrck
+  - gpio: lrck
+    as: psel
+  - gpio: mck
+  - gpio: mck
+    as: psel
+  - gpio: sdout
+    default: PBL_GPIO(nullptr, 0, 0)
+  - gpio: sdout
+    as: psel
+    default: PBL_SOC_NRF_PSEL_DISCONNECTED
+  - gpio: sdin
+    default: PBL_GPIO(nullptr, 0, 0)
+  - gpio: sdin
+    as: psel
+    default: PBL_SOC_NRF_PSEL_DISCONNECTED

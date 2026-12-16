@@ -5,12 +5,20 @@ config REGULATOR
     bool
     help
       Power rail class (pbl/drivers/regulator.h), selected by the drivers
-      that provide regulators.
+      that use regulators.
 
-config REGULATOR_NPM1300
-    bool "Nordic nPM1300 regulators"
-    default y
-    depends on MFD_NPM1300
-    select REGULATOR
-    help
-      Support for the BUCK and LDSW rails of the Nordic nPM1300 PMIC.
+rsource "Kconfig.nrf54l"
+rsource "Kconfig.sf32lb52_pmuc"
+rsource "Kconfig.sf32lb57_pmuc"
+
+if REGULATOR
+
+rsource "Kconfig.npm1300"
+rsource "Kconfig.stm32h7_pwr"
+rsource "Kconfig.fixed"
+
+module = DRIVER_REGULATOR
+module-str = Regulator
+source "subsys/logging/Kconfig.template.log_level"
+
+endif # REGULATOR

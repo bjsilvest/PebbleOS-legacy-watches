@@ -5,8 +5,10 @@ import json
 import os
 import struct
 
+import pebble_project
 from pebble_package import LibraryPackage
-from pebble_sdk_platform import pebble_platforms
+from pebble_project import ProjectError
+from pebble_sdk_platform import pebble_platforms, sdk_component
 from pebble_sdk_version import set_env_sdk_version
 from resources.types.resource_object import ResourceObject
 from waflib import Logs
@@ -74,15 +76,16 @@ def _get_supported_platforms(ctx):
         "include",
         "include/pebble.h",
     ]
-    supported_platforms = os.listdir(ctx.env.PEBBLE_SDK_ROOT)
+    # A directory of the SDK that is not a platform holds what platforms
+    # share: the headers and library of an ABI, the tools.
+    supported_platforms = [
+        name for name in os.listdir(ctx.env.PEBBLE_SDK_ROOT) if name in pebble_platforms
+    ]
 
     invalid_platforms = []
     for platform in supported_platforms:
-        pebble_sdk_platform = ctx.root.find_node(ctx.env.PEBBLE_SDK_ROOT).find_node(
-            platform
-        )
         for node in sdk_check_nodes:
-            if pebble_sdk_platform.find_node(node) is None and (
+            if sdk_component(ctx.env.PEBBLE_SDK_ROOT, platform, node) is None and (
                 ctx.root.find_node(ctx.env.PEBBLE_SDK_COMMON).find_node(node)
                 is None
             ):
@@ -140,6 +143,8 @@ def configure_platform(ctx, platform):
     pebble_sdk_root = get_node_from_abspath(ctx, ctx.env.PEBBLE_SDK_ROOT)
     ctx.env.PLATFORM = pebble_platforms[platform]
     ctx.env.PEBBLE_SDK_PLATFORM = pebble_sdk_root.find_node(str(platform)).abspath()
+    # What the platforms of an ABI share, unless the platform has its own.
+    ctx.env.PEBBLE_SDK_ABI = pebble_sdk_root.make_node(ctx.env.PLATFORM["ABI"]).abspath()
     ctx.env.PLATFORM_NAME = ctx.env.PLATFORM["NAME"]
 
     for attribute in ["DEFINES"]:  # Attributes with list values
@@ -150,8 +155,8 @@ def configure_platform(ctx, platform):
 
     ctx.msg(f"Found Pebble SDK for {platform} in:", ctx.env.PEBBLE_SDK_PLATFORM)
 
-    process_info = pebble_sdk_root.find_node(str(platform)).find_node(
-        "include/pebble_process_info.h"
+    process_info = find_sdk_component(ctx, ctx.env, "include").find_node(
+        "pebble_process_info.h"
     )
     set_env_sdk_version(ctx, process_info)
 
@@ -165,15 +170,19 @@ def configure_platform(ctx, platform):
 
 def find_sdk_component(ctx, env, component):
     """
-    This method finds an SDK component, either in the platform SDK folder, or the 'common' folder
+    This method finds an SDK component, either in the platform SDK folder, the folder of the
+    platform's ABI, or the 'common' folder
     :param ctx: the Context object
     :param env: the environment which contains platform SDK folder path for the current platform
     :param component: the SDK component being sought
     :return: the path to the SDK component being sought
     """
-    return ctx.root.find_node(env.PEBBLE_SDK_PLATFORM).find_node(
-        component
-    ) or ctx.root.find_node(env.PEBBLE_SDK_COMMON).find_node(component)
+    for directory in (env.PEBBLE_SDK_PLATFORM, env.PEBBLE_SDK_ABI, env.PEBBLE_SDK_COMMON):
+        node = ctx.root.find_node(directory)
+        found = node and node.find_node(component)
+        if found:
+            return found
+    return None
 
 
 def get_node_from_abspath(ctx, path):
@@ -306,35 +315,14 @@ def process_package(ctx, package, root_lib_node=None):
             return libinfo, resources_json, dependencies
 
 
-def truncate_to_32_bytes(name):
-    """
-    This method takes an input string and returns a 32-byte truncated string if the input string is
-    longer than 32 bytes
-    :param name: the string to truncate
-    :return: the truncated string, if the input string was > 32 bytes, or else the original input
-    string
-    """
-    return name[:30] + ".." if len(name) > 32 else name
+truncate_to_32_bytes = pebble_project.truncate_to_32_bytes
 
 
 def validate_message_keys_object(ctx, project_info, info_json_type):
-    """
-    Verify that the appropriately-named message key object is present in the project info file
-    :param ctx: the ConfigureContext object
-    :param project_info: JSON object containing project info
-    :param info_json_type: string containing the name of the file used to extract project info
-    :return: N/A
-    """
-    if "appKeys" in project_info and info_json_type == "package.json":
-        ctx.fatal(
-            "Project contains an invalid object `appKeys` in package.json. Please use "
-            "`messageKeys` instead."
-        )
-    if "messageKeys" in project_info and info_json_type == "appinfo.json":
-        ctx.fatal(
-            "Project contains an invalid object `messageKeys` in appinfo.json. Please use "
-            "`appKeys` instead."
-        )
+    try:
+        pebble_project.validate_message_keys_object(project_info, info_json_type)
+    except ProjectError as e:
+        ctx.fatal(str(e))
 
 
 def validate_resource_not_larger_than(
@@ -414,3 +402,35 @@ def wrap_task_name_with_platform(self):
         name = self.env.PLATFORM_NAME + " | " + name
 
     return f"{name}: {src_str}{sep}{tgt_str}"
+
+
+bundled_file_paths = pebble_project.bundled_file_paths
+
+
+def warn_undeclared_microphone(project_info, sources):
+    """
+    Warn when the app's C code starts the microphone without the permission the phone app needs to
+    allow it.
+    :param project_info: the project info appinfo.json is written from
+    :param sources: the app's C source nodes
+    :return: N/A
+    """
+    warning = pebble_project.undeclared_microphone_warning(
+        project_info, [(node.name, node.read()) for node in sources]
+    )
+    if warning:
+        Logs.warn(warning)
+
+
+def validate_manifest_version(ctx, project_info):
+    try:
+        pebble_project.validate_manifest_version(project_info)
+    except ProjectError as e:
+        ctx.fatal(str(e))
+
+
+def validate_plugin(ctx, project_info):
+    try:
+        pebble_project.validate_plugin(project_info, ctx.path.abspath())
+    except ProjectError as e:
+        ctx.fatal(str(e))

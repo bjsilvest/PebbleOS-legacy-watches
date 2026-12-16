@@ -197,8 +197,8 @@ Due to storage constraints, `legacy-lite` includes the following changes compare
 
 ## Branches
 
-- `main`: Core's `main` branch from when this repository was made, with
-  this page.
+- `main`: Core's PebbleOS 4.48.3, unmodified apart from this repository's
+  own pages. The ports are on the branches below.
 - `legacy`: the build for Pebble Time, Pebble Time Steel, Pebble Time Round and
   Pebble 2.
 - `legacy-lite`: the Pebble Classic and Pebble Steel's cut-down build of

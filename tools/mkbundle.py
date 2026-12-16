@@ -61,6 +61,8 @@ class PebbleBundle:
         self.has_children = False
         self.has_license = False
         self.has_jstooling = False
+        # Loose files written under their own path in the bundle: arcname -> path on disk
+        self.named_files = {}
 
     def add_firmware(
         self,
@@ -105,7 +107,9 @@ class PebbleBundle:
         self.has_firmware = True
         return True
 
-    def add_resources(self, resources_path, resources_timestamp, sdk_version=None):
+    def add_resources(
+        self, resources_path, resources_timestamp, sdk_version=None, layouts_path=None
+    ):
         if self.has_resources:
             raise RuntimeError("Added multiple resource packs to a single bundle")
 
@@ -125,7 +129,7 @@ class PebbleBundle:
             and sdk_version["major"] >= 5
             and sdk_version["minor"] > 19
         ):
-            timeline_resource_path = os.path.join(
+            timeline_resource_path = layouts_path or os.path.join(
                 "build", self.subfolder, "layouts.json"
             )
 
@@ -138,6 +142,21 @@ class PebbleBundle:
 
         self.has_resources = True
         return True
+
+    def add_resource_pack(self, path, min_width, min_height):
+        """A pack of the same resources for displays of at least a size, for
+        whatever installs the bundle to send in place of the default one."""
+        check_paths(path)
+        self.bundle_files.append(path)
+        self.bundle_manifest.setdefault("resourcePacks", []).append(
+            {
+                "name": os.path.basename(path),
+                "minWidth": min_width,
+                "minHeight": min_height,
+                "size": flen(path),
+                "crc": stm32crc(path),
+            }
+        )
 
     def add_loghash(self, loghash_path):
         if self.has_loghash:
@@ -255,8 +274,13 @@ class PebbleBundle:
         self.has_jsapp = True
         return True
 
+    def add_named_file(self, path, arcname):
+        check_paths(path)
+        self.named_files[arcname] = path
+        return True
+
     def write(self, out_path=None, verbose=False):
-        if not (self.has_firmware or self.has_watchapp):
+        if not (self.has_firmware or self.has_watchapp or self.named_files):
             raise RuntimeError("Bundle must contain either a firmware or watchapp")
 
         if not out_path:
@@ -279,7 +303,12 @@ class PebbleBundle:
                 else:
                     z.write(f, os.path.basename(f))
 
-            if not self.has_children:
+            for arcname, path in self.named_files.items():
+                z.write(path, arcname)
+
+            # Without a binary there is nothing for a manifest to describe; a root manifest.json
+            # would read as an aplite build.
+            if not self.has_children and (self.has_firmware or self.has_watchapp):
                 self.bundle_manifest["type"] = self.type
                 z.writestr("manifest.json", json.dumps(self.bundle_manifest))
 
@@ -328,7 +357,9 @@ def make_firmware_bundle(
     bundle.write(outfile, verbose)
 
 
-def make_watchapp_bundle(timestamp, appinfo, binaries, js, outfile=None, verbose=False):
+def make_watchapp_bundle(
+    timestamp, appinfo, binaries, js, outfile=None, verbose=False, named_files=None
+):
     """Makes a pbw for an watch app, which includes a firmware, a resource
     pack and optionally a list of javascript files.
 
@@ -342,8 +373,17 @@ def make_watchapp_bundle(timestamp, appinfo, binaries, js, outfile=None, verbose
         'worker_bin' -- (optional) path to the worker binary file
         'sdk_version' -- version of SDK used to build binary
         'subfolder' -- path to subfolder in PBW for platform binary
+        'resource_packs' -- (optional) the resources for larger displays, as
+                            {'file', 'minWidth', 'minHeight'}
+        'layouts' -- (optional) path to the platform's layouts.json, by default
+                     build/<subfolder>/layouts.json if it exists
+        'platform' -- (optional) what the platform the binary was built for is
+                      like, for the subfolder's manifest. Whoever installs the
+                      pbw matches the binary to a watch by it.
     js -- (optional) a list of paths to javascript files to be included
     outfile -- path to write the pbw to
+    named_files -- (optional) {path in the pbw: path on disk} of loose files, such as a plugin
+        script or a bundled config page. With these, a bundle needs no binaries: a plugin-only pbw.
     """
     bundle = PebbleBundle()
 
@@ -352,12 +392,17 @@ def make_watchapp_bundle(timestamp, appinfo, binaries, js, outfile=None, verbose
 
     bundle.add_jsapp(js)
 
-    if len(binaries) < 1:
+    for arcname, path in (named_files or {}).items():
+        bundle.add_named_file(os.path.expanduser(path), arcname)
+
+    if len(binaries) < 1 and not named_files:
         raise RuntimeError("Cannot bundle watchapp without binaries")
 
     for binary in binaries:
         bundle.has_children = True
         platform_bundle = PebbleBundle(subfolder=binary["subfolder"])
+        if binary.get("platform"):
+            platform_bundle.bundle_manifest["platform"] = binary["platform"]
 
         if binary["watchapp"]:
             watchapp_path = os.path.expanduser(binary["watchapp"])
@@ -375,8 +420,14 @@ def make_watchapp_bundle(timestamp, appinfo, binaries, js, outfile=None, verbose
         if binary["resources"]:
             resources_path = os.path.expanduser(binary["resources"])
             platform_bundle.add_resources(
-                resources_path, timestamp, binary["sdk_version"]
+                resources_path, timestamp, binary["sdk_version"], binary.get("layouts")
             )
+            for pack in binary.get("resource_packs") or []:
+                platform_bundle.add_resource_pack(
+                    os.path.expanduser(pack["file"]),
+                    pack["minWidth"],
+                    pack["minHeight"],
+                )
 
         bundle.bundle_files.append(platform_bundle)
 

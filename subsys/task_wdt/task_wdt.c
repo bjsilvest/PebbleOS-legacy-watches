@@ -8,23 +8,23 @@
 #include <string.h>
 
 #include <pbl/drivers/watchdog.h>
+#include <pbl/kernel/assert.h>
+#include <pbl/kernel/compiler.h>
 #include <pbl/kernel/debug.h>
+#include <pbl/kernel/fatal.h>
 #include <pbl/kernel/irq.h>
-#include <pbl/kernel/sched.h>
 #include <pbl/kernel/thread.h>
+#include <pbl/kernel/time.h>
 #include <pbl/kernel/types.h>
+#include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
 #include <pbl/task_wdt/task_wdt.h>
 #include <pbl/util/math.h>
 
-#include <system/die.h>
-#include <system/passert.h>
-#include <system/reboot_reason.h>
-
 PBL_LOG_MODULE_DEFINE(task_wdt, CONFIG_TASK_WDT_LOG_LEVEL);
 
 #define NUM_CHANNELS CONFIG_TASK_WDT_CHANNELS
-static_assert(NUM_CHANNELS <= 8, "the reboot reason records the channels as 8-bit masks");
+static_assert(NUM_CHANNELS <= 8, "the channels are reported as 8-bit masks");
 #ifdef CONFIG_WATCHDOG
 static_assert(CONFIG_TASK_WDT_CHECK_PERIOD_MS < CONFIG_WATCHDOG_TIMEOUT_MS / 2,
               "the hardware watchdog must outlast the check period");
@@ -39,6 +39,7 @@ struct channel {
   void *user_data;
   bool active;
   bool waiting;
+  bool woken;
   bool expired;
 };
 
@@ -56,6 +57,9 @@ static bool s_suspended;
 static bool s_suspend_timed;
 static pbl_tick_t s_suspend_until;
 static bool s_stalled;
+#ifdef CONFIG_DEBUGGER_AWARE
+static bool s_debugger;
+#endif
 
 static struct pbl_thread s_thread;
 PBL_THREAD_STACK_DEFINE(s_stack, CONFIG_TASK_WDT_THREAD_STACK_SIZE);
@@ -67,6 +71,23 @@ static inline bool prv_reached(pbl_tick_t now, pbl_tick_t when) {
 static void prv_feed_locked(struct channel *ch, pbl_tick_t now) {
   ch->deadline = now + ch->timeout;
   ch->expired = false;
+}
+
+//! A waiting thread is idle only while blocked: once woken it must run within
+//! its timeout like a busy one, or a starved thread would never expire.
+static bool prv_idle_locked(struct channel *ch, pbl_tick_t now) {
+  if (!ch->waiting) {
+    return false;
+  }
+  if (pbl_thread_state(ch->thread) != PBL_THREAD_READY) {
+    ch->woken = false;
+    return true;
+  }
+  if (!ch->woken) {
+    ch->woken = true;
+    prv_feed_locked(ch, now);
+  }
+  return false;
 }
 
 static void prv_feed_all_locked(pbl_tick_t now) {
@@ -102,7 +123,7 @@ static size_t prv_collect_expired(struct expired *expired, uint8_t *fed_mask,
       continue;
     }
     *active_mask |= 1u << i;
-    if (ch->waiting || !prv_reached(now, ch->deadline)) {
+    if (prv_idle_locked(ch, now) || !prv_reached(now, ch->deadline)) {
       *fed_mask |= 1u << i;
       continue;
     }
@@ -125,21 +146,25 @@ static size_t prv_collect_expired(struct expired *expired, uint8_t *fed_mask,
   return num_expired;
 }
 
-static bool prv_reboot_reason_is_ours(void) {
-  RebootReason current;
-  reboot_reason_get(&current);
-  return current.code == RebootReasonCode_Unknown || current.code == RebootReasonCode_Watchdog;
+PBL_WEAK void pbl_task_wdt_stalled(const struct pbl_task_wdt_stall *stall) {
+}
+
+PBL_WEAK void pbl_task_wdt_recovered(void) {
+}
+
+[[noreturn]] PBL_WEAK void pbl_task_wdt_expired(void) {
+  pbl_panic("Task watchdog expired");
 }
 
 //! Logs every expired channel, gives each callback a chance to recover the
-//! thread and records the highest-priority stuck thread, which is the most
-//! likely culprit when several are stuck, in the reboot reason.
+//! thread and reports the highest-priority stuck thread, which is the most
+//! likely culprit when several are stuck.
 //! @return the longest time since a check first found a channel expired.
 static pbl_tick_t prv_report(const struct expired *expired, size_t num_expired, uint8_t fed_mask,
                              uint8_t active_mask) {
-  RebootReason reason = {
-    .code = RebootReasonCode_Watchdog,
-    .data8 = {fed_mask, active_mask},
+  struct pbl_task_wdt_stall stall = {
+    .fed_mask = fed_mask,
+    .active_mask = active_mask,
   };
   pbl_prio_t worst_prio = 0;
   bool have_worst = false;
@@ -165,38 +190,73 @@ static pbl_tick_t prv_report(const struct expired *expired, size_t num_expired, 
     if (!have_worst || prio > worst_prio) {
       have_worst = true;
       worst_prio = prio;
-      reason.watchdog.stuck_task_pc = regs.pc;
-      reason.watchdog.stuck_task_lr = regs.lr;
-      reason.watchdog.stuck_task_callback = (uint32_t)(uintptr_t)work;
+      stall.pc = regs.pc;
+      stall.lr = regs.lr;
+      stall.work = work;
     }
     if (e->expired_for > max_expired_for) {
       max_expired_for = e->expired_for;
     }
   }
 
-  if (prv_reboot_reason_is_ours()) {
-    reboot_reason_clear();
-    reboot_reason_set(&reason);
-  }
+  pbl_task_wdt_stalled(&stall);
 
   return max_expired_for;
+}
+
+//! Whether a debugger is attached, stopping the hardware watchdog meanwhile when it would keep
+//! counting while the CPU is stopped.
+static bool prv_debugger_attached(void) {
+#ifdef CONFIG_DEBUGGER_AWARE
+  bool attached = pbl_debugger_attached();
+  if (attached != s_debugger) {
+    s_debugger = attached;
+    if (attached) {
+      PBL_LOG_SYNC_INFO("Task watchdog: debugger attached, not resetting");
+#ifdef CONFIG_WATCHDOG_RUNS_WHILE_HALTED
+      (void)pbl_watchdog_stop(WATCHDOG);
+#endif
+    } else {
+      PBL_LOG_SYNC_INFO("Task watchdog: debugger detached");
+#ifdef CONFIG_WATCHDOG_RUNS_WHILE_HALTED
+      (void)pbl_watchdog_start(WATCHDOG);
+#endif
+    }
+  }
+  return attached;
+#else
+  return false;
+#endif
+}
+
+static void prv_feed_hw(bool debugger) {
+#ifdef CONFIG_WATCHDOG_RUNS_WHILE_HALTED
+  // Stopped for the debugger: feeding restarts it
+  if (debugger) {
+    return;
+  }
+#else
+  (void)debugger;
+#endif
+#ifdef CONFIG_WATCHDOG
+  (void)pbl_watchdog_feed(WATCHDOG);
+#endif
 }
 
 static uint32_t prv_check(void) {
   struct expired expired[NUM_CHANNELS];
   uint8_t fed_mask;
   uint8_t active_mask;
+  bool debugger = prv_debugger_attached();
 
   size_t num_expired = prv_collect_expired(expired, &fed_mask, &active_mask);
   if (num_expired == 0) {
     if (s_stalled) {
       s_stalled = false;
-      if (prv_reboot_reason_is_ours()) {
-        reboot_reason_clear();
-      }
+      pbl_task_wdt_recovered();
       PBL_LOG_SYNC_WRN("Task watchdog: recovered from a stall");
     }
-    watchdog_feed();
+    prv_feed_hw(debugger);
     return CONFIG_TASK_WDT_CHECK_PERIOD_MS;
   }
 
@@ -204,17 +264,21 @@ static uint32_t prv_check(void) {
   pbl_tick_t expired_for = prv_report(expired, num_expired, fed_mask, active_mask);
   if (expired_for >= pbl_ms_to_ticks(CONFIG_TASK_WDT_GRACE_MS)) {
 #ifdef CONFIG_WATCHDOG
-    // The orderly teardown system_reset() performs from thread context could
-    // block on the stuck thread and lose the core dump; a locked-out
-    // scheduler makes it skip straight to the dump.
-    pbl_irq_lock();
-    reset_due_to_software_failure();
+    if (debugger) {
+      PBL_LOG_SYNC_ERR("Task watchdog: expired, not resetting (debugger attached)");
+    } else {
+      // The orderly teardown pbl_reboot() performs from thread context could
+      // block on the stuck thread and lose the core dump; a locked-out
+      // scheduler makes it skip straight to the dump.
+      pbl_irq_lock();
+      pbl_task_wdt_expired();
+    }
 #else
     PBL_LOG_SYNC_ERR("Task watchdog: expired, not resetting (CONFIG_WATCHDOG=n)");
 #endif
   }
-  watchdog_feed();
-  return MIN(CONFIG_TASK_WDT_GRACE_MS, CONFIG_TASK_WDT_CHECK_PERIOD_MS);
+  prv_feed_hw(debugger);
+  return PBL_MIN(CONFIG_TASK_WDT_GRACE_MS, CONFIG_TASK_WDT_CHECK_PERIOD_MS);
 }
 
 static void prv_thread_entry(void *arg) {
@@ -234,7 +298,7 @@ void pbl_task_wdt_init(void) {
   struct pbl_thread_attr attr = {
     .name = "TaskWDT",
     .entry = prv_thread_entry,
-    .prio = PBL_PRIO_MAX,
+    .prio = CONFIG_TASK_WDT_THREAD_PRIO,
     .privileged = true,
     .stack = s_stack,
     .stack_size = sizeof(s_stack),
@@ -325,6 +389,7 @@ void pbl_task_wdt_set_waiting(bool waiting) {
     struct channel *ch = &s_channels[i];
     if (ch->active && ch->thread == thread) {
       ch->waiting = waiting;
+      ch->woken = false;
       prv_feed_locked(ch, now);
     }
   }
@@ -368,3 +433,37 @@ void pbl_task_wdt_reset_for_test(void) {
   s_stalled = false;
 }
 #endif
+
+static void prv_workq_wait(struct pbl_workq *q, bool waiting) {
+  pbl_task_wdt_set_waiting(waiting);
+}
+
+static void prv_workq_done(struct pbl_workq *q) {
+  pbl_task_wdt_feed_self();
+}
+
+static const struct pbl_workq_ops s_workq_ops = {
+  .wait = prv_workq_wait,
+  .done = prv_workq_done,
+};
+
+static void *prv_workq_expired(int channel_id, void *user_data) {
+  return pbl_workq_current_fn(user_data);
+}
+
+int pbl_task_wdt_add_workq(struct pbl_workq *q, uint32_t timeout_ms,
+                           pbl_task_wdt_callback_t callback, void *user_data) {
+  struct pbl_thread *thread = pbl_workq_get_thread(q);
+  if (thread == nullptr) {
+    return -EINVAL;
+  }
+
+  const int channel_id =
+      pbl_task_wdt_add(thread, timeout_ms, callback != nullptr ? callback : prv_workq_expired,
+                       callback != nullptr ? user_data : q);
+
+  if (channel_id >= 0) {
+    pbl_workq_set_ops(q, &s_workq_ops);
+  }
+  return channel_id;
+}

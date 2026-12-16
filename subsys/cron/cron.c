@@ -2,15 +2,15 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include <pbl/cron/cron.h>
-#include <pbl/drivers/rtc.h>
+#include <pbl/kernel/assert.h>
 #include <pbl/kernel/mutex.h>
+#include <pbl/kernel/time.h>
+#include <pbl/kernel/work.h>
 #include <pbl/logging/logging.h>
-#include <pbl/services/new_timer/new_timer.h>
-#include <pbl/services/time.h>
 #include <pbl/util/math.h>
 #include <pbl/util/units.h>
 
-#include <system/passert.h>
+#include <pebble/services/time.h>
 
 PBL_LOG_MODULE_DEFINE(cron, CONFIG_CRON_LOG_LEVEL);
 
@@ -20,35 +20,33 @@ static PBL_MUTEX_DEFINE(s_list_mutex);
 // List of jobs sorted from soonest to farthest.
 static ListNode *s_scheduled_jobs;
 
-static void prv_timer_callback(void *data);
+static void prv_wakeup_fn(struct pbl_work *work);
 
 //! One-shot timer armed for the next job's execute time. Re-armed after every
-//! list mutation and every firing; stopped when no jobs are scheduled. It runs on
-//! the system tick, which drifts from the RTC in deep sleep, so it aims early by
-//! more than the drift and re-arms for what is left when it fires early; the
-//! margin lands it after the RTC second turns.
-#define CRON_ARM_EARLY_DIVISOR 256U
-#define CRON_ARM_MARGIN_MS     10U
-static TimerID s_wakeup_timer = TIMER_INVALID_ID;
+//! list mutation and every firing; stopped when no jobs are scheduled. The margin
+//! lands it after the second turns; it re-arms for what is left if it fires early.
+#define CRON_ARM_MARGIN_MS 10U
+//! Farther than this it fires early and re-arms.
+#define CRON_ARM_MAX_MS (UINT32_MAX / 2U)
+static PBL_DELAYED_WORK_DEFINE(s_wakeup_timer, prv_wakeup_fn);
 
 //! Arm (or stop) the wakeup timer for the head job. s_list_mutex must be held.
 static void prv_arm_wakeup(void) {
   if (s_scheduled_jobs == nullptr) {
-    new_timer_stop(s_wakeup_timer);
+    pbl_delayed_work_cancel(&s_wakeup_timer);
     return;
   }
-  time_t now;
-  uint16_t milliseconds;
-  rtc_get_time_ms(&now, &milliseconds);
+  uint64_t now_ms = pbl_realtime_ms();
+  time_t now = (time_t)(now_ms / 1000U);
+  uint16_t milliseconds = (uint16_t)(now_ms % 1000U);
   const time_t execute_time = ((struct pbl_cron_job *)s_scheduled_jobs)->cached_execute_time;
   uint64_t timeout_ms = 0;
   if (execute_time > now) {
     timeout_ms = (uint64_t)(execute_time - now) * 1000U - milliseconds;
-    timeout_ms -= timeout_ms / CRON_ARM_EARLY_DIVISOR;
     timeout_ms += CRON_ARM_MARGIN_MS;
   }
-  new_timer_start(s_wakeup_timer, (uint32_t)MIN(timeout_ms, UINT32_MAX), prv_timer_callback,
-                  nullptr, 0 /*flags*/);
+  pbl_delayed_work_reschedule(&pbl_sys_workq_high, &s_wakeup_timer,
+                              PBL_MSEC((uint32_t)PBL_MIN(timeout_ms, CRON_ARM_MAX_MS)));
 }
 
 // -------------------------------------------------------------------------------------------
@@ -64,10 +62,10 @@ static int prv_sort(void *a, void *b) {
 }
 
 // -------------------------------------------------------------------------------------------
-static void prv_timer_callback(void *data) {
+static void prv_run_due_jobs(void) {
   pbl_mutex_lock(&s_list_mutex, PBL_FOREVER);
   while (s_scheduled_jobs != nullptr &&
-         ((struct pbl_cron_job *)s_scheduled_jobs)->cached_execute_time <= rtc_get_time()) {
+         ((struct pbl_cron_job *)s_scheduled_jobs)->cached_execute_time <= pbl_realtime()) {
     struct pbl_cron_job *job = (struct pbl_cron_job *)s_scheduled_jobs;
     // Remove the job from the list, it's done.
     s_scheduled_jobs = list_pop_head(s_scheduled_jobs);
@@ -81,6 +79,10 @@ static void prv_timer_callback(void *data) {
   pbl_mutex_unlock(&s_list_mutex);
 }
 
+static void prv_wakeup_fn(struct pbl_work *work) {
+  prv_run_due_jobs();
+}
+
 // --------------------------------------------------------------------------------------------
 void pbl_cron_handle_clock_change(int32_t utc_time_delta, int32_t gmt_offset_delta,
                                   bool dst_changed) {
@@ -88,7 +90,7 @@ void pbl_cron_handle_clock_change(int32_t utc_time_delta, int32_t gmt_offset_del
 
   const bool must_recalc = gmt_offset_delta != 0 || dst_changed;
   // Because it's ABS, it'll be unsigned. This makes the compiler behave.
-  const uint32_t change_diff = ABS(utc_time_delta);
+  const uint32_t change_diff = PBL_ABS(utc_time_delta);
   // Need to re-build the list somewhere else
   ListNode *newlist = nullptr;
   while (s_scheduled_jobs != nullptr) {
@@ -99,7 +101,7 @@ void pbl_cron_handle_clock_change(int32_t utc_time_delta, int32_t gmt_offset_del
     if (!job->absolute && (must_recalc || change_diff >= job->clock_change_tolerance)) {
       job->cached_execute_time = pbl_cron_job_get_execute_time(job);
     }
-    PBL_LOG_DBG("Cron job rescheduled for %ld", job->cached_execute_time);
+    PBL_LOG_DBG("Cron job rescheduled for %ld", (long)job->cached_execute_time);
 
     newlist = list_sorted_add(newlist, &job->list_node, prv_sort, true);
   }
@@ -109,27 +111,23 @@ void pbl_cron_handle_clock_change(int32_t utc_time_delta, int32_t gmt_offset_del
   pbl_mutex_unlock(&s_list_mutex);
 
   // We want to run any tasks we've skipped over.
-  prv_timer_callback(nullptr);
+  prv_run_due_jobs();
 }
 
 void pbl_cron_handle_clock_correction(void) {
-  prv_timer_callback(nullptr);
+  prv_run_due_jobs();
 }
 
 // --------------------------------------------------------------------------------------------
 void pbl_cron_init(void) {
   s_scheduled_jobs = nullptr;
-
-  if (s_wakeup_timer == TIMER_INVALID_ID) {
-    s_wakeup_timer = new_timer_create();
-  }
 }
 
 // -------------------------------------------------------------------------------------------
 time_t pbl_cron_job_schedule(struct pbl_cron_job *job) {
   pbl_mutex_lock(&s_list_mutex, PBL_FOREVER);
 
-  const time_t now = rtc_get_time();
+  const time_t now = pbl_realtime();
   // Always update the execution time.
   job->absolute = false;
   job->cached_execute_time = pbl_cron_job_get_execute_time_from_epoch(job, now);
@@ -137,8 +135,8 @@ time_t pbl_cron_job_schedule(struct pbl_cron_job *job) {
   if (!prv_is_scheduled(job)) {
     s_scheduled_jobs = list_sorted_add(s_scheduled_jobs, &job->list_node, prv_sort, true);
   }
-  PBL_LOG_DBG("Cron job scheduled for %ld (%+ld)", job->cached_execute_time,
-              (job->cached_execute_time - now));
+  PBL_LOG_DBG("Cron job scheduled for %ld (%+ld)", (long)job->cached_execute_time,
+              (long)(job->cached_execute_time - now));
 
   prv_arm_wakeup();
   pbl_mutex_unlock(&s_list_mutex);
@@ -156,7 +154,7 @@ void pbl_cron_job_schedule_at(struct pbl_cron_job *job, time_t utc_time) {
   job->absolute = true;
   job->cached_execute_time = utc_time;
   s_scheduled_jobs = list_sorted_add(s_scheduled_jobs, &job->list_node, prv_sort, true);
-  PBL_LOG_DBG("Cron job scheduled at %ld", job->cached_execute_time);
+  PBL_LOG_DBG("Cron job scheduled at %ld", (long)job->cached_execute_time);
 
   prv_arm_wakeup();
   pbl_mutex_unlock(&s_list_mutex);
@@ -180,7 +178,7 @@ time_t pbl_cron_job_schedule_after(struct pbl_cron_job *job, struct pbl_cron_job
 
   // insert after in the list, which guarantees it gets executed after
   list_insert_after(&job->list_node, &new_job->list_node);
-  PBL_LOG_DBG("Cron job scheduled for %ld", job->cached_execute_time);
+  PBL_LOG_DBG("Cron job scheduled for %ld", (long)job->cached_execute_time);
 
   prv_arm_wakeup();
   pbl_mutex_unlock(&s_list_mutex);
@@ -234,7 +232,7 @@ void pbl_cron_clear_all_jobs(void) {
 void pbl_cron_deinit(void) {
   pbl_cron_clear_all_jobs();
 
-  new_timer_stop(s_wakeup_timer);
+  pbl_delayed_work_cancel(&s_wakeup_timer);
 }
 
 uint32_t pbl_cron_get_job_count(void) {
@@ -246,7 +244,7 @@ uint32_t pbl_cron_get_job_count(void) {
 }
 
 void pbl_cron_wakeup(void) {
-  prv_timer_callback(nullptr);
+  prv_run_due_jobs();
 }
 
 time_t pbl_cron_get_next_execute_time(void) {
@@ -295,7 +293,7 @@ static int prv_future_past_direction(int **dest_arr, const int *curr_arr) {
 
 // Increase the day in `cron_tm` to fit into the wday set in `cron`.
 // This doesn't take mday into account because that's way too hard and we won't need it.
-static bool prv_adjust_for_wday_spec(const struct pbl_cron_job *cron, struct tm *cron_tm) {
+static bool prv_adjust_for_wday_spec(const struct pbl_cron_job *cron, struct pbl_tm *cron_tm) {
   // If we're allowing any wday, we're not adjusting.
   if (cron->wday == PBL_CRON_WDAY_ANY || cron->wday == 0) {
     return false;
@@ -305,8 +303,8 @@ static bool prv_adjust_for_wday_spec(const struct pbl_cron_job *cron, struct tm 
   bool adjusted = false;
 
   // We need to update cron_tm's tm_wday for proper checking.
-  cron_tm->tm_mday += 1; // Adjustment because struct tm has mday 1-indexed for whatever reason
-  mktime(cron_tm);
+  cron_tm->tm_mday += 1; // Adjustment because struct pbl_tm has mday 1-indexed for whatever reason
+  pbl_mktime(cron_tm);
   cron_tm->tm_mday -= 1;
   // We have 1 week to find a fitting date
   for (int l = 0; l < PBL_DAY_PER_WEEK; l++) {
@@ -321,10 +319,21 @@ static bool prv_adjust_for_wday_spec(const struct pbl_cron_job *cron, struct tm 
   return adjusted;
 }
 
+// Does the local clock reading at `t` satisfy the job's spec?
+static bool prv_matches_spec(const struct pbl_cron_job *job, time_t t) {
+  struct pbl_tm tm;
+  pbl_localtime_r(&t, &tm);
+  return (job->minute == PBL_CRON_MINUTE_ANY || job->minute == tm.tm_min) &&
+         (job->hour == PBL_CRON_HOUR_ANY || job->hour == tm.tm_hour) &&
+         (job->mday == PBL_CRON_MDAY_ANY || job->mday == tm.tm_mday - 1) &&
+         (job->month == PBL_CRON_MONTH_ANY || job->month == tm.tm_mon) &&
+         (job->wday == PBL_CRON_WDAY_ANY || job->wday == 0 || (job->wday & (1 << tm.tm_wday)));
+}
+
 static time_t prv_get_execute_time_from_epoch(const struct pbl_cron_job *job, time_t local_epoch) {
-  struct tm current_tm;
-  // We work off of each element, so we need a struct tm.
-  localtime_r(&local_epoch, &current_tm);
+  struct pbl_tm current_tm;
+  // We work off of each element, so we need a struct pbl_tm.
+  pbl_localtime_r(&local_epoch, &current_tm);
 
   // Adjust to be zero-indexed
   current_tm.tm_mday -= 1;
@@ -336,7 +345,7 @@ static time_t prv_get_execute_time_from_epoch(const struct pbl_cron_job *job, ti
     current_tm.tm_sec = 1;
   }
   // Cron tm is based on the current tm
-  struct tm cron_tm = current_tm;
+  struct pbl_tm cron_tm = current_tm;
   // Don't listen to this stuff (yet)
   cron_tm.tm_gmtoff = 0;
   cron_tm.tm_isdst = 0;
@@ -430,8 +439,8 @@ static time_t prv_get_execute_time_from_epoch(const struct pbl_cron_job *job, ti
     // If the day has been adjusted, we need to re-set hour+minute+second.
     // Since we are definitely in the future on an adjustment, fields with 'any' should be
     // set to 0, otherwise set to the spec value.
-    cron_tm.tm_hour = MAX(job->hour, 0);
-    cron_tm.tm_min = MAX(job->minute, 0);
+    cron_tm.tm_hour = PBL_MAX(job->hour, 0);
+    cron_tm.tm_min = PBL_MAX(job->minute, 0);
     // Second is always 0 when we're in the future.
     cron_tm.tm_sec = 0;
   }
@@ -442,7 +451,7 @@ static time_t prv_get_execute_time_from_epoch(const struct pbl_cron_job *job, ti
   // Decide the DSTny (Adjust for DST transitions)
   cron_tm.tm_gmtoff = time_get_gmtoffset();
   cron_tm.tm_isdst = 0; // We'll do the DST adjust ourselves
-  time_t t = mktime(&cron_tm);
+  time_t t = pbl_mktime(&cron_tm);
 
   // Apply offset seconds
   t += job->offset_seconds;
@@ -454,11 +463,19 @@ static time_t prv_get_execute_time_from_epoch(const struct pbl_cron_job *job, ti
       // We want holed alarms to fire instantly, so set time to DST start time.
       t = time_get_dst_start();
     }
+  } else if (job->hour == PBL_CRON_HOUR_ANY) {
+    // t is the standard-time reading of the local time. In the overlap where DST ends, the same
+    // local time comes around once more an hour earlier, while DST is still on. A job that runs
+    // every hour (or minute) is due then too, so take that first occurrence if it is still ahead
+    // of us and reads the same on the clock (the one at the transition itself does not: it shows
+    // as the hour before). Jobs at a fixed hour, like alarms, keep firing at the second
+    // occurrence: the clock-change recompute at the transition would otherwise fire them twice.
+    const time_t first = t - time_get_dstoffset();
+    const bool ahead = job->may_be_instant ? (first >= local_epoch) : (first > local_epoch);
+    if (ahead && time_get_isdst(first - 1) && prv_matches_spec(job, first - job->offset_seconds)) {
+      t = first;
+    }
   }
-  // We could be in the overlap where DST ends, but we don't actually care about it.
-  // Why, you ask? This gives us the 'first' matching time if we ignore it.
-  // So 1:30 will give us the first 1:30, not the second one.
-  // Yes it's arbitrary. Yes it's confusing. But that's timekeeping and DST for you.
 
   return t;
 }
@@ -493,5 +510,5 @@ time_t pbl_cron_job_get_execute_time_from_epoch(const struct pbl_cron_job *job,
 }
 
 time_t pbl_cron_job_get_execute_time(const struct pbl_cron_job *job) {
-  return pbl_cron_job_get_execute_time_from_epoch(job, rtc_get_time());
+  return pbl_cron_job_get_execute_time_from_epoch(job, pbl_realtime());
 }

@@ -10,7 +10,7 @@
  *
  * A message is a header, whose version byte says which optional fields follow, and a body:
  * hashed (a message ID and its parameters), unhashed (file, line and text) or a plain string.
- * Without PULSE, messages are SLIP framed as END, message, CRC-32, END.
+ * Messages are SLIP framed as END, message, CRC-32, END.
  * @{
  */
 
@@ -223,7 +223,7 @@ typedef struct BinLogMessage_UnhashedBody {
 } BinLogMessage_UnhashedBody;
 
 /*
-int len = MAX(strlen(log_string), 255 - sizeof(BinLogMessage_Header_vX))
+int len = PBL_MAX(strlen(log_string), 255 - sizeof(BinLogMessage_Header_vX))
 typedef struct BinLogMessage_SimpleBody {
   uint8_t string[len];
   uint8_t padding[((sizeof(BinLogMessage_Header_vX) + len + 3) % 4)];
