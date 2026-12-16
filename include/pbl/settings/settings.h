@@ -251,6 +251,23 @@ int pbl_settings_set(struct pbl_settings_file *file, const void *key, size_t key
                      const void *val, size_t val_len);
 
 /**
+ * @brief Set the value of a record, with the given modification timestamp.
+ *
+ * For values which were changed earlier elsewhere, e.g. on the phone.
+ *
+ * @param file Settings file.
+ * @param key Key, at most @ref PBL_SETTINGS_KEY_MAX_LEN bytes.
+ * @param key_len Length of @p key in bytes.
+ * @param val Value.
+ * @param val_len Length of @p val in bytes, at most @ref PBL_SETTINGS_VAL_MAX_LEN. 0 deletes the
+ * record.
+ * @param timestamp Modification timestamp (UTC).
+ * @return Same as pbl_settings_set().
+ */
+int pbl_settings_set_with_timestamp(struct pbl_settings_file *file, const void *key, size_t key_len,
+                                    const void *val, size_t val_len, uint32_t timestamp);
+
+/**
  * @brief Mark a record as synced.
  *
  * The flag stays until the record is overwritten.

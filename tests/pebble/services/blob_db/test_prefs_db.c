@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <errno.h>
+
 #include <pbl/fs/fs.h>
 #include <pbl/util/size.h>
 #include <pbl/util/uuid.h>
@@ -19,6 +21,7 @@
 ////////////////////////////////////////////////////////////////
 #include <fake_kernel_services_notifications.h>
 #include <fake_pfs.h>
+#include <fake_rtc.h>
 #include <fake_spi_flash.h>
 #include <fake_sys_work.h>
 
@@ -80,6 +83,44 @@ void test_prefs_db__insert_is_not_sent_back(void) {
   cl_assert(is_dirty);
   cl_assert(fake_sys_work_count_callbacks() > 0);
   fake_sys_work_callbacks_invoke_pending();
+}
+
+void test_prefs_db__settings_insert_keeps_phone_time(void) {
+  const char *key = "lightTimeoutMs";
+  const time_t now = 1800000000;
+  uint32_t value = 1000;
+
+  fake_rtc_init(0, now);
+  settings_blob_db_init();
+
+  // A phone syncs a value changed a week ago
+  cl_assert_equal_i(
+      settings_blob_db_insert_with_timestamp((uint8_t *)key, sizeof("lightTimeoutMs"),
+                                             (uint8_t *)&value, sizeof(value), now - 7 * 86400),
+      0);
+  cl_assert_equal_i(backlight_get_timeout_ms(), 1000);
+
+  // Another phone syncs a value changed yesterday, which is newer
+  value = 2000;
+  cl_assert_equal_i(
+      settings_blob_db_insert_with_timestamp((uint8_t *)key, sizeof("lightTimeoutMs"),
+                                             (uint8_t *)&value, sizeof(value), now - 86400),
+      0);
+  cl_assert_equal_i(backlight_get_timeout_ms(), 2000);
+
+  // An older one is still refused, as is one older than a change made on the watch
+  value = 3000;
+  cl_assert_equal_i(
+      settings_blob_db_insert_with_timestamp((uint8_t *)key, sizeof("lightTimeoutMs"),
+                                             (uint8_t *)&value, sizeof(value), now - 2 * 86400),
+      -ESTALE);
+  backlight_set_timeout_ms(4000);
+  cl_assert_equal_i(
+      settings_blob_db_insert_with_timestamp((uint8_t *)key, sizeof("lightTimeoutMs"),
+                                             (uint8_t *)&value, sizeof(value), now - 1),
+      -ESTALE);
+  cl_assert_equal_i(backlight_get_timeout_ms(), 4000);
+  fake_sys_work_callbacks_cleanup();
 }
 
 void test_prefs_db__get_length(void) {
