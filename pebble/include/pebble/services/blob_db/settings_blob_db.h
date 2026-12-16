@@ -39,6 +39,22 @@ void settings_blob_db_init(void);
 int settings_blob_db_insert(const uint8_t *key, int key_len, const uint8_t *val, int val_len);
 
 /**
+ * @brief Store a shell preference the phone wrote through another database.
+ *
+ * The record is stored as synced, so it is not sent back to the phone. The in-memory preference is
+ * not updated.
+ *
+ * @param key Key data.
+ * @param key_len Length of @p key in bytes.
+ * @param val Value data.
+ * @param val_len Length of @p val in bytes.
+ * @retval 0 Stored.
+ * @retval -EINVAL Unknown preference or invalid length.
+ */
+int settings_blob_db_write_from_phone(const uint8_t *key, int key_len, const uint8_t *val,
+                                      int val_len);
+
+/**
  * @brief Get the length of a record in the settings database.
  *
  * The key is the setting name, with or without a trailing NUL.

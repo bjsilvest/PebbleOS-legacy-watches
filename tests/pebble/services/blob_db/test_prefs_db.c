@@ -8,6 +8,7 @@
 #include <clar.h>
 #include <pebble/services/activity/activity.h>
 #include <pebble/services/blob_db/prefs_db.h>
+#include <pebble/services/blob_db/settings_blob_db.h>
 #include <shell/prefs.h>
 #include <shell/prefs_private.h>
 
@@ -34,12 +35,51 @@ void event_put(PebbleEvent *event) {
 void language_pack_enable(bool enable) {
 }
 
+void alerts_preferences_lock(void) {
+}
+
+void alerts_preferences_unlock(void) {
+}
+
+void alerts_preferences_handle_blob_db_event(PebbleBlobDBEvent *event) {
+}
+
 void test_prefs_db__initialize(void) {
   fake_spi_flash_init(0, 0x1000000);
   fake_pfs_mount();
 }
 
 void test_prefs_db__cleanup(void) {
+}
+
+void test_prefs_db__insert_is_not_sent_back(void) {
+  // Written by the phone without the terminator the stored key has
+  const char *key = "lightTimeoutMs";
+  const uint32_t value = 42;
+  bool is_dirty;
+
+  settings_blob_db_init();
+
+  // A change made on the watch is sent to the phone
+  backlight_set_timeout_ms(1);
+  cl_assert_equal_i(settings_blob_db_is_dirty(&is_dirty), 0);
+  cl_assert(is_dirty);
+  cl_assert(fake_sys_work_count_callbacks() > 0);
+  fake_sys_work_callbacks_invoke_pending();
+
+  // One made by the phone is not
+  cl_assert_equal_i(prefs_db_insert((uint8_t *)key, strlen(key), (uint8_t *)&value, sizeof(value)),
+                    0);
+  cl_assert_equal_i(settings_blob_db_is_dirty(&is_dirty), 0);
+  cl_assert(!is_dirty);
+  cl_assert_equal_i(fake_sys_work_count_callbacks(), 0);
+
+  // Later ones on the watch still are
+  backlight_set_timeout_ms(2);
+  cl_assert_equal_i(settings_blob_db_is_dirty(&is_dirty), 0);
+  cl_assert(is_dirty);
+  cl_assert(fake_sys_work_count_callbacks() > 0);
+  fake_sys_work_callbacks_invoke_pending();
 }
 
 void test_prefs_db__get_length(void) {

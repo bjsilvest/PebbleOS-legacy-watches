@@ -446,6 +446,24 @@ int settings_blob_db_insert(const uint8_t *key, int key_len, const uint8_t *val,
   return status;
 }
 
+int settings_blob_db_write_from_phone(const uint8_t *key, int key_len, const uint8_t *val,
+                                      int val_len) {
+  // As for INSERTs: the phone would write back what is synced to it here, endlessly
+  s_suppress_change_callback = true;
+  const bool success = prefs_private_write_backing(key, key_len, val, val_len);
+  s_suppress_change_callback = false;
+
+  if (!success) {
+    return -EINVAL;
+  }
+
+  if (prv_canonical_shell_key(&key, &key_len)) {
+    (void)settings_blob_db_mark_synced(key, key_len);
+  }
+
+  return 0;
+}
+
 int settings_blob_db_get_len(const uint8_t *key, int key_len) {
   if (!s_initialized) {
     return -EIO;
