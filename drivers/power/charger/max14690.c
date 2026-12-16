@@ -58,7 +58,11 @@ struct mon_config {
 
 static const struct mon_config MON_VBAT = {3, 0b001};
 
-//! The interrupt handler has no context: one PMIC per board.
+//! Reported when the PMIC did not answer at init. A made-up low value would make the system try,
+//! and fail, to power off through the absent PMIC.
+#define BATTERY_NOMINAL_MV 3900
+
+//! The interrupt handler has no context: one PMIC per board. Null if it did not answer at init.
 static const struct pbl_charger_max14690 *s_pmic;
 
 //! Held from selecting a MON source until it is deselected.
@@ -200,13 +204,15 @@ static int prv_init(const struct pbl_charger *charger) {
     return ret;
   }
 
-  // Absent under emulation
+  // The system uses the charger throughout and asserts that it is ready: without the PMIC, as
+  // under emulation, come up with a nominal battery instead of failing.
   if (prv_read(pmic, REG_CHIP_ID, &chip_id) != 0) {
-    return -ENODEV;
+    PBL_LOG_ERR("MAX14690 not found; battery state unknown");
+    return 0;
   }
   if (chip_id != MAX14690_CHIP_ID) {
     PBL_LOG_ERR("MAX14690 whoami 0x%x, expecting 0x%x", chip_id, MAX14690_CHIP_ID);
-    return -ENODEV;
+    return 0;
   }
 
   s_pmic = pmic;
@@ -276,7 +282,8 @@ static uint32_t prv_read_mon_mv(const struct pbl_charger_max14690 *pmic,
 static int prv_get_measurements(const struct pbl_charger *charger,
                                 struct pbl_charger_measurements *meas) {
   // No current or temperature measurement
-  meas->voltage_mv = (int32_t)prv_read_mon_mv(prv_pmic(charger), &MON_VBAT);
+  meas->voltage_mv = (s_pmic != nullptr) ? (int32_t)prv_read_mon_mv(prv_pmic(charger), &MON_VBAT)
+                                         : BATTERY_NOMINAL_MV;
   meas->current_ua = 0;
   meas->temp_mc = 25000;
 

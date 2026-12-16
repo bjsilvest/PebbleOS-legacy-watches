@@ -52,6 +52,8 @@ REGION_ALIAS("REGION_ISR_STACK", RAM);
 __CCM_start__ = ORIGIN(CCM);
 __CCM_size__ = LENGTH(CCM);
 REGION_ALIAS("REGION_KERNEL_HEAP", CCM);
+__kernel_heap_end__ = ORIGIN(CCM) + LENGTH(CCM);
 #else
 REGION_ALIAS("REGION_KERNEL_HEAP", RAM);
+__kernel_heap_end__ = __kernel_ram_end__;
 #endif

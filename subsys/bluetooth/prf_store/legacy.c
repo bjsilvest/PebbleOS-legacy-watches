@@ -385,7 +385,9 @@ static void prv_set_stock_seen_crc(uint32_t crc) {
     PBL_LOG_ERR("Could not open %s: %d", STOCK_SPRF_SEEN_FILE, ret);
     return;
   }
-  if (pbl_fs_write(&file, &crc, sizeof(crc)) != (ssize_t)sizeof(crc)) {
+  // PFS files get their size before the first write.
+  if (pbl_fs_truncate(&file, sizeof(crc)) != 0 ||
+      pbl_fs_write(&file, &crc, sizeof(crc)) != (ssize_t)sizeof(crc)) {
     PBL_LOG_ERR("Could not write %s", STOCK_SPRF_SEEN_FILE);
   }
   pbl_fs_close(&file);

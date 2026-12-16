@@ -74,6 +74,7 @@ extern const uint8_t da1468x_controller_start[], da1468x_controller_end[];
 #define RX_RING_SIZE 64U
 
 static uint8_t s_rx_ring[RX_RING_SIZE];
+static uint8_t s_rx_dma_buf[RX_RING_SIZE];
 static volatile uint32_t s_rx_head;
 static volatile uint32_t s_rx_tail;
 static PBL_SEM_DEFINE(s_rx_ready, 0, 1);
@@ -350,6 +351,10 @@ static bool prv_boot_once(void) {
   pbl_gpio_configure(&BOARD_BT_CTS, PBL_GPIO_OUTPUT_ACTIVE);
 #endif
   prv_set_baud(CONFIG_BT_DA1468X_HCI_BAUD);
+  // A byte takes 10 us at 1 Mbaud, less than waking the reader can keep the
+  // next interrupt waiting. The bootrom phase needs the framing errors, which
+  // DMA does not report.
+  uart_start_rx_dma(BT_HCI_USART, s_rx_dma_buf, sizeof(s_rx_dma_buf));
   prv_collect_markers();
   if (!prv_hci_probe()) {
     uart_set_rx_interrupt_enabled(BT_HCI_USART, false);
@@ -359,6 +364,7 @@ static bool prv_boot_once(void) {
     return false;
   }
 
+  uart_stop_rx_dma(BT_HCI_USART);
   uart_set_rx_interrupt_enabled(BT_HCI_USART, false);
   prv_flush_rx();
   return true;

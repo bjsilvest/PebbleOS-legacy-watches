@@ -703,6 +703,11 @@ static int find_free_page(uint16_t *free_page, bool use_gc_allocator, bool use_p
     int num_erase_regions = s_pfs_page_count / PFS_PAGES_PER_ERASE_SECTOR;
     uint16_t start_region = start_pg / PFS_PAGES_PER_ERASE_SECTOR;
 
+    // A region with active pages costs two erases and two copies of those pages,
+    // one without any a single erase: only fall back to the first kind.
+    uint16_t gc_region = INVALID_PAGE;
+    uint32_t gc_sectors_active = 0;
+
     for (uint16_t region = 0; region < num_erase_regions; region++) {
       uint16_t curr_region = (region + start_region) % num_erase_regions;
 
@@ -715,14 +720,22 @@ static int find_free_page(uint16_t *free_page, bool use_gc_allocator, bool use_p
       if (next_page != INVALID_PAGE) {
         // we have found a page which is already erased
         break;
-      } else if (PBL_POPCOUNT(sectors_active) < PFS_PAGES_PER_ERASE_SECTOR) {
-        // we can erase this region and have at least 1 free page after
-        uint16_t sector_start_pg = curr_region * PFS_PAGES_PER_ERASE_SECTOR;
-        garbage_collect_sector(&next_page, sector_start_pg, sectors_active);
-        if (collected != nullptr) {
-          *collected = true;
-        }
+      } else if (sectors_active == 0) {
+        gc_region = curr_region;
+        gc_sectors_active = 0;
         break;
+      } else if (gc_region == INVALID_PAGE &&
+                 PBL_POPCOUNT(sectors_active) < PFS_PAGES_PER_ERASE_SECTOR) {
+        // we can erase this region and have at least 1 free page after
+        gc_region = curr_region;
+        gc_sectors_active = sectors_active;
+      }
+    }
+
+    if (next_page == INVALID_PAGE && gc_region != INVALID_PAGE) {
+      garbage_collect_sector(&next_page, gc_region * PFS_PAGES_PER_ERASE_SECTOR, gc_sectors_active);
+      if (collected != nullptr) {
+        *collected = true;
       }
     }
   }

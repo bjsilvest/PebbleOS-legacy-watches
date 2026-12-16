@@ -7,7 +7,7 @@
 Fills PRF, stock shared PRF storage and MFG info in a copy of the external
 flash image with random bytes, boots the firmware for a while, then checks
 those regions are byte-for-byte unchanged. Exits non-zero if any changed,
-or the firmware hit a flash guard assertion or crashed (wrote a core dump).
+or the firmware hit a flash guard assertion, crashed or never started.
 
 Targets:
   qemu_silk (default): the flint emulator machine, firmware loaded as ELF.
@@ -75,8 +75,9 @@ BOARDS["spalding"] = dict(
     BOARDS["snowy"], bootloader="c6288702d^:bin/boot/boot_spalding@1478015115.hex"
 )
 GUARD_MESSAGE = b"protected flash"
-CRASH_MESSAGE = b"Starting core dump"
-# Without core dumps: the stock bootloader's note after a software failure
+BOOT_MESSAGE = b"Booting PebbleOS"
+CRASH_MESSAGE = b"CD: starting"
+# The stock bootloader's note after a software failure, with or without a dump
 RESET_MESSAGE = b"Software failure caused a reset"
 
 
@@ -259,8 +260,11 @@ def main():
         guard_hits = log.count(GUARD_MESSAGE)
         print(f"flash guard assertions     {guard_hits}")
         ok &= guard_hits == 0
+        boots = log.count(BOOT_MESSAGE)
+        print(f"firmware boots             {boots}")
+        ok &= boots == 1
         crashes = max(log.count(CRASH_MESSAGE), log.count(RESET_MESSAGE))
-        print(f"crashes (core dumps)       {crashes}")
+        print(f"crashes                    {crashes}")
         ok &= crashes == 0
 
     print("PASS" if ok else "FAIL")

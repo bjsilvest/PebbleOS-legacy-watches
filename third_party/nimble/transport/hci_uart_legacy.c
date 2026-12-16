@@ -24,6 +24,8 @@
 #include <pbl/drivers/bluetooth/da1468x.h>
 #include <pbl/drivers/rtc.h>
 #include <pbl/soc/stm32/sleep.h>
+
+#include <host/ble_hs.h>
 #endif
 #ifdef CONFIG_BT_CONTROLLER_CC2564
 #include <pbl/bluetooth/le_crypto.h>
@@ -105,6 +107,9 @@ static volatile uint32_t s_acl_tx;
 static volatile uint32_t s_rx_overruns;
 // Times the receive ring filled and CTS held the controller off.
 static volatile uint32_t s_rx_pauses;
+// Writes forced on a held RTS since the controller last sent anything.
+static volatile uint32_t s_tx_stalls;
+#define TX_STALLS_MAX 2U
 #endif
 static volatile uint32_t s_acl_completed;
 static volatile uint8_t s_last_reply_len;
@@ -640,6 +645,7 @@ static void prv_rx_irq_handler(UARTDevice *dev, uint8_t data, const UARTRXErrorF
   if (err_flags->overrun_error) {
     s_rx_overruns++;
   }
+  s_tx_stalls = 0U;
 #endif
   uint32_t head = s_rx_head;
   uint32_t next = (head + 1U) % RX_RING_SIZE;
@@ -1446,6 +1452,7 @@ static void prv_write_irq(const uint8_t *data, size_t len) {
       }
       if (waited_ms >= TX_FLOW_TIMEOUT_MS) {
         s_tx_flow_forced++;
+        s_tx_stalls++;
         PBL_LOG_WRN("RTS held %lu ms: forcing %u of %u bytes, first %02x", (unsigned long)waited_ms,
                     (unsigned)s_tx_left, (unsigned)len, data[0]);
         prv_tx_poll_rest();
@@ -1596,7 +1603,21 @@ static void prv_write_mbuf(uint8_t type, struct os_mbuf *om) {
   for (struct os_mbuf *x = om; x != NULL; x = SLIST_NEXT(x, om_next)) {
     prv_write(x->om_data, x->om_len);
   }
+#ifdef CONFIG_BT_CONTROLLER_DA1468X
+  // Only commands time out in the host. With nothing but data to send, a
+  // controller that stopped would hold every writer up and the link open.
+  const bool stalled = s_tx_stalls >= TX_STALLS_MAX;
+  if (stalled) {
+    s_tx_stalls = 0U;
+  }
+#endif
   pbl_mutex_unlock(&s_tx_mutex);
+#ifdef CONFIG_BT_CONTROLLER_DA1468X
+  if (stalled && s_controller_state == ControllerStateReady && ble_hs_synced()) {
+    PBL_LOG_ERR("Controller stopped taking data: resetting");
+    ble_hs_sched_reset(BLE_HS_ETIMEOUT_HCI);
+  }
+#endif
 
   os_mbuf_free_chain(om);
 }

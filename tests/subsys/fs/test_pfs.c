@@ -155,6 +155,56 @@ void test_pfs__garbage_collection_when_full(void) {
   cl_assert_equal_i(pfs_close(fd), 0);
 }
 
+void test_pfs__garbage_collection_prefers_deleted_sectors(void) {
+  const uint16_t pages_per_sector = SECTOR_SIZE_BYTES / PFS_SECTOR_SIZE;
+  const uint16_t mixed_sector = 2;
+  const uint16_t deleted_sector = 5;
+  char name[10];
+  int num_files = 0;
+  int fd;
+
+  // Fill the filesystem with files of one page
+  pfs_format(true /* write erase headers */);
+  while (true) {
+    snprintf(name, sizeof(name), "f%d", num_files);
+    fd = pfs_open(name, OP_FLAG_WRITE, FILE_TYPE_STATIC, 10);
+    if (fd < 0) {
+      break;
+    }
+    pfs_close(fd);
+    num_files++;
+  }
+  cl_assert_equal_i(fd, -ENOSPC);
+
+  // Delete one page of a sector, and a whole sector further away
+  for (int i = 0; i < num_files; i++) {
+    snprintf(name, sizeof(name), "f%d", i);
+    fd = pfs_open(name, OP_FLAG_READ, 0, 0);
+    cl_assert(fd >= 0);
+    const uint16_t page = test_get_file_start_page(fd);
+    if (page == mixed_sector * pages_per_sector || page / pages_per_sector == deleted_sector) {
+      pfs_close_and_remove(fd);
+    } else {
+      pfs_close(fd);
+    }
+  }
+
+  // The deleted sector is used up before the one with active pages is collected
+  for (int i = 0; i < pages_per_sector; i++) {
+    snprintf(name, sizeof(name), "n%d", i);
+    fd = pfs_open(name, OP_FLAG_WRITE, FILE_TYPE_STATIC, 10);
+    cl_assert(fd >= 0);
+    cl_assert_equal_i(test_get_file_start_page(fd) / pages_per_sector, deleted_sector);
+    pfs_close(fd);
+  }
+
+  fd = pfs_open("last", OP_FLAG_WRITE, FILE_TYPE_STATIC, 10);
+  cl_assert(fd >= 0);
+  cl_assert_equal_i(test_get_file_start_page(fd), mixed_sector * pages_per_sector);
+  pfs_close(fd);
+  cl_assert_equal_i(pfs_open("full", OP_FLAG_WRITE, FILE_TYPE_STATIC, 10), -ENOSPC);
+}
+
 void test_pfs__open(void) {
   int fd = pfs_open("dne", OP_FLAG_READ, 0, 0);
   cl_assert(fd == -ENOENT);
