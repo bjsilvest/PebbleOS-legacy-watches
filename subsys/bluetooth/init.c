@@ -39,7 +39,8 @@ PBL_LOG_MODULE_DEFINE(bt, CONFIG_BT_LOG_LEVEL);
 // The CC2564 is held off for seconds before each of its start attempts.
 #define BT_HCI_UART_READY_TIMEOUT_MS 30000U
 #else
-#define BT_HCI_UART_READY_TIMEOUT_MS 8000U
+// The DA1468x takes about 5 s for each of its 3 boot attempts that fails.
+#define BT_HCI_UART_READY_TIMEOUT_MS 20000U
 #endif
 #endif
 
