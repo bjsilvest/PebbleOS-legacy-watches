@@ -4,6 +4,7 @@
 #include <errno.h>
 
 #include <pebble/services/blob_db/prefs_db.h>
+#include <pebble/services/blob_db/settings_blob_db.h>
 #include <process_management/app_install_manager.h>
 #include <shell/prefs_private.h>
 
@@ -14,12 +15,7 @@ void prefs_db_init(void) {
 }
 
 int prefs_db_insert(const uint8_t *key, int key_len, const uint8_t *val, int val_len) {
-  bool success = prefs_private_write_backing(key, key_len, val, val_len);
-  if (success) {
-    return 0;
-  } else {
-    return -EINVAL;
-  }
+  return settings_blob_db_write_from_phone(key, key_len, val, val_len);
 }
 
 int prefs_db_get_len(const uint8_t *key, int key_len) {

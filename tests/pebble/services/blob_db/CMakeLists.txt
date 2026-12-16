@@ -122,6 +122,7 @@ pbl_clar_test(test_prefs_db
   MODULES settings time rand
   SOURCES
     pebble/services/blob_db/prefs_db.c
+    pebble/services/blob_db/settings_blob_db.c
     pebble/shell/normal/prefs.c
     tests/stubs/stubs_system_resource.c
     tests/fakes/fake_accel_service.c
